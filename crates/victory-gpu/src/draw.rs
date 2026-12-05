@@ -873,12 +873,6 @@ fn sample_mask_on() -> bool {
     *ON.get_or_init(|| std::env::var_os("VICTORY_SAMPLE_MASK").is_none_or(|v| v != "0"))
 }
 
-/// The draws dropped since [`take_dropped`].
-#[cfg_attr(not(feature = "diagnostics"), allow(dead_code))]
-pub(crate) fn dropped_now() -> u64 {
-    DROPPED.load(Ordering::Relaxed).saturating_sub(DROPPED_TAKEN.load(Ordering::Relaxed))
-}
-
 /// Draws, mesh dispatches and dispatches recorded but not run on the host
 /// (no host pipeline) since the last call.
 pub(crate) fn take_dropped() -> u64 {
