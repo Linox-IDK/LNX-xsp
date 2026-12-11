@@ -119,6 +119,23 @@ fn name(upscaler: u32) -> &'static str {
     }
 }
 
+/// LNX-xsp: the F9 panel's upscaler line: the upscaler that answers and
+/// its render scale, `None` while the title's own runs.
+pub fn panel_label() -> Option<String> {
+    let taken = taken();
+    if taken == NOT_TAKEN || NOT_USED.get().is_some() {
+        return None;
+    }
+    let short = match upscaler_of(taken) {
+        DLSS => "DLSS",
+        FSR => "FSR",
+        DLSS_RR => "DLSS RR",
+        _ => return None,
+    };
+    let scale = f32::from_bits(taken as u32);
+    Some(if scale >= 0.98 { format!("{short} native") } else { format!("{short} {:.0}%", scale * 100.0) })
+}
+
 /// The upscaler of what is asked or taken.
 fn upscaler_of(taken: u64) -> u32 {
     (taken >> UPSCALER_SHIFT) as u32
