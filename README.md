@@ -14,6 +14,17 @@ LNX-xsp runs your own copy of a supported Xbox Series title (build 1.0.2.1) on W
 
 The previous LNX-xsp code (the VIctory-based one) is kept on the [`deprecated`](https://github.com/Linox-IDK/LNX-xsp/tree/deprecated) branch.
 
+## What's new
+
+**LNX-xsp 1.0** (11 Dec 2026): the first release on Gimzzy Larp V4.5.2.
+
+- Smoother play from threaded list recording, cleaner shadows (no square or stair-step blocks), and video memory that copes with 8 GB cards.
+- No more purple dots or outlines; frame generation says why it is off and comes back after menus and maps.
+- Ten crash and race fixes from LarpCity, and no copy error at startup.
+- The launcher finds the game by itself from its `MicrosoftGame.config`.
+
+Older updates and every detail: **[full changelog](docs/CHANGELOG.md)**.
+
 ## What this fork adds
 
 | Fix | From | Switch (in `bin\extra-env.txt`) | Shipped |
