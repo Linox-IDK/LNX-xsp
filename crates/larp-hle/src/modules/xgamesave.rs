@@ -65,6 +65,17 @@ const QUOTA: u64 = 256 << 20;
 /// What one update may write in all, as documented.
 const MAX_UPDATE: usize = 16 << 20;
 const MANIFEST: &str = "manifest";
+/// The number of blob names in the version's manifest (u32 LE), written and
+/// synced before it. A manifest cut at a string boundary still parses, with
+/// fewer names; the count tells it from a whole one. Not a number, so no blob
+/// file has this name. After LarpCity (larpcity/larp aa24b01, #5264, GPL-3.0).
+const BLOB_COUNT: &str = "blobs";
+
+/// `LARP_SAVE_BLOB_COUNT=0`: no `blobs` file is written or checked.
+fn blob_count_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LARP_SAVE_BLOB_COUNT").map_or(true, |v| v.trim() != "0"))
+}
 /// Readable part of a container's folder name, at most.
 const READABLE: usize = 100;
 
@@ -250,6 +261,15 @@ fn complete_version(dir: &Path, number: u64) -> std::io::Result<Result<(String, 
     if !dir.file_name().zip(expected.file_name()).is_some_and(|(a, b)| a.eq_ignore_ascii_case(b)) {
         return Ok(Err("manifest names another container"));
     }
+    // None: a version written before the count, read as before.
+    if blob_count_on() {
+        match std::fs::read(path.join(BLOB_COUNT)) {
+            Ok(count) if count == (blobs.len() as u32).to_le_bytes() => {}
+            Ok(_) => return Ok(Err("manifest cut short (its blob count does not match)")),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+    }
     for b in 0..blobs.len() {
         match std::fs::metadata(path.join(b.to_string())) {
             Ok(m) if m.is_file() => {}
@@ -425,6 +445,9 @@ fn commit(
         }
     }
     let names: Vec<&str> = blobs.iter().map(|(n, _)| *n).collect();
+    if blob_count_on() {
+        write(staged.join(BLOB_COUNT), &(names.len() as u32).to_le_bytes())?;
+    }
     write(staged.join(MANIFEST), &manifest(name, display, &names))?;
     std::fs::rename(&staged, dir.join(format!("v{number}")))?;
     Ok(())
