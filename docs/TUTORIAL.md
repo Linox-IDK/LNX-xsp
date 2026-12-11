@@ -102,6 +102,6 @@ To transfer settings between installations, run `export-settings.cmd`, then drag
 
 If the Windows package includes `fix-gpu.cmd`, use it for GPU startup troubleshooting. On NVIDIA, `nvidia-profile.cmd` runs the package’s NVIDIA profile helper and may ask for administrator rights. These helpers are separate from `play.cmd`.
 
-Check the [troubleshooting table](../README.md#troubleshooting).
+Check the [troubleshooting table](../README.md#troubleshooting). For help, ask on the [Discord server](https://discord.gg/sogatech).
 
 If the issue persists, use `send-logs.cmd` to create a report ZIP on your Desktop. Review the report before sharing it, then include your GPU, driver, the LNX-xsp commit, the lines of `bin\extra-env.txt` and steps to reproduce the issue. [Open an issue on GitHub](https://github.com/Linox-IDK/LNX-xsp/issues).
