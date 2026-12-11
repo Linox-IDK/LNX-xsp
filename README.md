@@ -16,10 +16,13 @@ The previous LNX-xsp code (the VIctory-based one) is kept on the [`deprecated`](
 
 ## What's new
 
-**LNX-xsp 1.0.1** (11 Dec 2026)
+**LNX-xsp 1.0.2** (11 Dec 2026), with a ready-to-run Windows package on the [releases page](https://github.com/Linox-IDK/LNX-xsp/releases).
 
-- **Safer saves:** a save cut off mid-write (a crash or power loss while saving) no longer replaces your last good one. The game loads the last complete save instead.
-- **Frame generation:** DLSS-G is told which part of the screen the picture fills.
+- **No more squares in the sky:** fog and cloud tiles in open sky are rebuilt every frame instead of keeping old ones.
+- **F10 > LNX fixes:** every fix of this fork can be turned on or off in game, no text file to edit.
+- **F10 is sorted:** the game's own quality settings (the old "Untested" tab) are now in Shadows, Lighting, Textures, Detail, Water, Ray tracing and Engine.
+- **DLAA:** F10 > Picture > Upscaler mode > native (DLAA), the sharpest picture DLSS gives.
+- A crash and stale-memory fix in shadows.
 
 Older updates and every detail: **[full changelog](docs/CHANGELOG.md)**.
 
@@ -38,11 +41,12 @@ Older updates and every detail: **[full changelog](docs/CHANGELOG.md)**.
 | Ten crash and race fixes (descriptor, shadow, streaming, texture bounds, locks, copies) | LarpCity | always on | on |
 | No "stock ran dry" error at startup: the copy-slab worker keeps up while pipelines compile | this fork | `LARP_SLAB_HOLD_PRIORITY=0` turns it off | on |
 | Streamline's three harmless startup warnings are logged at debug level | this fork | `LARP_STREAMLINE_QUIET=0` keeps them | on |
+| No squares in the sky: typed buffer views reach 4 KiB past their last element, so the fog's ray-tile list is not cut short in open sky | LarpCity | `LARP_VIEW_SLACK=0` turns it off | on |
 | Safer saves: the newest *complete* save is loaded, and a save cut off mid-write is recognised by its blob count and skipped, not taken over the last good one | LarpCity, Gimzzy | `LARP_SAVE_NEWEST=1`; `LARP_SAVE_BLOB_COUNT=0` turns the count off | on |
 | Frame generation is told which part of the back buffer the picture fills | LarpCity | `LARP_SLFG_BACKBUFFER_TAG=0` | on |
 | The launcher reads the game's executable and title ID from `MicrosoftGame.config` | this fork | | on |
 
-A fix marked "on" is on because a line in the shipped `bin\extra-env.txt` or a default turns it on. Delete the line, or set the switch shown, to go back to Gimzzy's behaviour. `play-safe.cmd` starts with every default switch off and ignores `extra-env.txt`.
+Every fix can also be turned on or off in game: **F10 > LNX fixes** (it takes effect at the next start). A fix marked "on" is on because a line in the shipped `bin\extra-env.txt` or a default turns it on. Delete the line, or set the switch shown, to go back to Gimzzy's behaviour. `play-safe.cmd` starts with every default switch off and ignores `extra-env.txt`.
 
 ## Before you start
 
@@ -54,7 +58,7 @@ This repository has no game files, keys or assets, and never will.
 
 ## First launch
 
-1. Build from source (see the [tutorial](docs/TUTORIAL.md#build-from-source)) and make a launcher folder from [`launcher/`](launcher/).
+1. Download the Windows package from the [releases page](https://github.com/Linox-IDK/LNX-xsp/releases) and extract it into a folder of its own (or build from source: see the [tutorial](docs/TUTORIAL.md#build-from-source)).
 2. Run `configure.cmd` and select the game's folder (the one with `MicrosoftGame.config`).
 3. Run `play.cmd`. The first start compiles every pipeline at the menu: the game takes no input until that is done (minutes on a cold cache, seconds after).
 4. Press **F10** for settings and **F9** for performance.

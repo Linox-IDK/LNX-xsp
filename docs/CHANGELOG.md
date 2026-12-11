@@ -1,5 +1,19 @@
 # Changelog
 
+## LNX-xsp 1.0.2 (11 Dec 2026)
+The first release with a Windows package. The first start compiles every pipeline at the menu.
+
+### Added
+- F10 > LNX fixes: every switch of `bin\extra-env.txt` as an option. Default keeps what the file says; on or off wins over it, at the next start.
+- F10 > Picture > Upscaler mode > native (DLAA): DLAA with DLSS, native anti-aliasing with FSR. The DLSS code already took a ratio of 0.98 or more as DLAA; the menu did not offer it.
+
+### Changed
+- F10: the "Untested" tab (the game's own quality settings) is split into Shadows, Lighting, Textures, Detail, Water, Ray tracing and Engine, on a second row of tabs. `graphics = ultra`, `performance` and `low` still set all of them, and an existing `settings.ini` keeps its values.
+
+### Fixed
+- Squares in the sky while the camera turns: typed buffer views reach 4 KiB past their last element (still inside their copy), so the fog's ray-tile list keeps the 80 entries it writes past its view in open sky (`LARP_VIEW_SLACK=0` turns this off). From LarpCity (e9ff69c, #5522).
+- A shadow copy is registered for card uploads before other threads can find it; a write in between was never sent to the card. From LarpCity (1af474e, #5561).
+
 ## LNX-xsp 1.0.1 (11 Dec 2026)
 
 ### Fixed
