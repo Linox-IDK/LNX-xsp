@@ -44,7 +44,14 @@ pub(super) fn section(page: Page) -> &'static str {
         Page::Settings => "settings",
         Page::Keybinds => "keybinds",
         Page::Picture => "picture",
-        Page::Untested => "untested",
+        Page::Fixes => "lnx_fixes",
+        Page::Shadows => "shadows",
+        Page::Lighting => "lighting",
+        Page::Textures => "textures",
+        Page::Detail => "detail",
+        Page::Water => "water",
+        Page::RayTracing => "ray_tracing",
+        Page::Engine => "engine",
     }
 }
 
@@ -174,7 +181,21 @@ pub(super) fn default_text() -> String {
 ; reported in the log and ignored.
 ",
     );
-    for page in [Page::Picture, Page::Controls, Page::Extras, Page::Misc, Page::Settings, Page::Untested] {
+    for page in [
+        Page::Picture,
+        Page::Controls,
+        Page::Extras,
+        Page::Misc,
+        Page::Settings,
+        Page::Fixes,
+        Page::Shadows,
+        Page::Lighting,
+        Page::Textures,
+        Page::Detail,
+        Page::Water,
+        Page::RayTracing,
+        Page::Engine,
+    ] {
         out.push('\n');
         match page {
             Page::Controls => out.push_str("; Keyboard, controller and driving.\n"),
@@ -184,10 +205,20 @@ pub(super) fn default_text() -> String {
             Page::Keybinds => {}
             Page::Settings => out.push_str("; Looks of the menu and panels.\n"),
             Page::Picture => out.push_str("; Settings whose effect was read in the title's code.\n"),
-            Page::Untested => out.push_str(
-                "; Untested: settings the title reads whose effect on this host is not known. Quality levels:\n\
-                 ; low, medium, high, ultra.\n",
+            Page::Fixes => out.push_str(
+                "; LNX-xsp fixes: default keeps what bin\\extra-env.txt says; on or off here wins over it. Read at\n\
+                 ; the next start.\n",
             ),
+            Page::Shadows => out.push_str(
+                "; The game's own settings from here on, by what they change. Read by the game; their effect on\n\
+                 ; this host is not confirmed for every one. Quality levels: low, medium, high, ultra.\n; Shadows.\n",
+            ),
+            Page::Lighting => out.push_str("; Lighting, volumetrics and reflections.\n"),
+            Page::Textures => out.push_str("; Textures and their detail distances.\n"),
+            Page::Detail => out.push_str("; Object, tree, hair and vehicle detail.\n"),
+            Page::Water => out.push_str("; Water.\n"),
+            Page::RayTracing => out.push_str("; Ray tracing.\n"),
+            Page::Engine => out.push_str("; The game's engine switches.\n"),
         }
         out.push_str(&format!("[{}]\n", section(page)));
         for s in SETTINGS.iter().filter(|s| s.page == page && !s.at_launch()) {

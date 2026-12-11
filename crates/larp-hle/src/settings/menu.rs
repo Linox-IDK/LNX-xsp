@@ -238,7 +238,26 @@ fn keep_in_view(s: &mut State) {
     }
 }
 
-const PAGES: [Page; 7] = [Page::Picture, Page::Controls, Page::Keybinds, Page::Extras, Page::Misc, Page::Settings, Page::Untested];
+const PAGES: [Page; 14] = [
+    Page::Picture,
+    Page::Controls,
+    Page::Keybinds,
+    Page::Extras,
+    Page::Misc,
+    Page::Settings,
+    Page::Fixes,
+    // The second row of tabs: the game's own quality settings.
+    Page::Shadows,
+    Page::Lighting,
+    Page::Textures,
+    Page::Detail,
+    Page::Water,
+    Page::RayTracing,
+    Page::Engine,
+];
+
+/// The first page of the second row of tabs.
+const SECOND_ROW: usize = 7;
 
 /// Columns between two tabs.
 const TAB_GAP: u16 = 1;
@@ -307,7 +326,14 @@ fn tab_name(page: Page) -> &'static str {
         Page::Misc => "Misc",
         Page::Settings => "Settings",
         Page::Keybinds => "Keybinds",
-        Page::Untested => "Untested",
+        Page::Fixes => "LNX fixes",
+        Page::Shadows => "Shadows",
+        Page::Lighting => "Lighting",
+        Page::Textures => "Textures",
+        Page::Detail => "Detail",
+        Page::Water => "Water",
+        Page::RayTracing => "Ray tracing",
+        Page::Engine => "Engine",
     }
 }
 
@@ -648,19 +674,26 @@ fn show(s: &State) {
             span(COLUMNS - 9, "settings", Tone::Dim),
         ],
     ));
-    let mut tabs = Vec::new();
-    let mut active = (0, 0);
-    let mut column = 1;
-    for (i, &tab) in PAGES.iter().enumerate() {
-        let text = format!(" {} ", tab_name(tab));
-        let width = text.len() as u16;
-        if i == page {
-            active = (column, width);
+    // Two rows of tabs: the layer's pages, then the game's own quality
+    // settings. The row with the page shown is drawn with its highlight.
+    for range in [0..SECOND_ROW, SECOND_ROW..PAGES.len()] {
+        let mut tabs = Vec::new();
+        let mut active = None;
+        let mut column = 1;
+        for i in range {
+            let text = format!(" {} ", tab_name(PAGES[i]));
+            let width = text.len() as u16;
+            if i == page {
+                active = Some((column, width));
+            }
+            tabs.push(span(column, text, if i == page { Tone::Rgb([255, 255, 255]) } else { Tone::Dim }));
+            column += width + TAB_GAP;
         }
-        tabs.push(span(column, text, if i == page { Tone::Rgb([255, 255, 255]) } else { Tone::Dim }));
-        column += width + TAB_GAP;
+        rows.push(match active {
+            Some((column, width)) => row(Band::Tabs { column, width }, tabs),
+            None => row(Band::Plain, tabs),
+        });
     }
-    rows.push(row(Band::Tabs { column: active.0, width: active.1 }, tabs));
     if keybinds_shown(s) {
         show_keybinds(s, rows);
         return;
@@ -672,7 +705,14 @@ fn show(s: &State) {
         Page::Misc => "Other things.",
         Page::Settings => "How the menu and panels look.",
         Page::Picture => "Read in the title's code.",
-        Page::Untested => "Read by the title; their effect on this host is not known.",
+        Page::Fixes => "LNX-xsp fixes. Default: as extra-env.txt. Next start.",
+        Page::Shadows => "The game's shadows. Effect not confirmed for all.",
+        Page::Lighting => "Lighting, fog and reflections. Effect not confirmed for all.",
+        Page::Textures => "Textures and their distances. Effect not confirmed for all.",
+        Page::Detail => "Objects, trees, hair, vehicles. Effect not confirmed for all.",
+        Page::Water => "The game's water. Effect not confirmed for all.",
+        Page::RayTracing => "The game's ray tracing. Effect not confirmed for all.",
+        Page::Engine => "The game's engine switches. Effect not confirmed for all.",
     };
     rows.push(row(
         Band::Plain,
@@ -811,8 +851,10 @@ mod tab_tests {
         let menu = Menu::default();
         assert_eq!(menu.cursor.len(), PAGES.len());
         assert_eq!(menu.top.len(), PAGES.len());
-        let tabs: usize = PAGES.iter().map(|&p| tab_name(p).len() + 2 + usize::from(TAB_GAP)).sum();
-        assert!(1 + tabs <= usize::from(COLUMNS));
+        for row in [&PAGES[..SECOND_ROW], &PAGES[SECOND_ROW..]] {
+            let tabs: usize = row.iter().map(|&p| tab_name(p).len() + 2 + usize::from(TAB_GAP)).sum();
+            assert!(1 + tabs <= usize::from(COLUMNS));
+        }
         for def in larp_game::settings::SETTINGS {
             let lines = wrap(def.about, usize::from(COLUMNS - 2)).len();
             assert!(lines <= 8, "{}: {lines} lines", def.key);

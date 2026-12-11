@@ -791,7 +791,7 @@ pub unsafe fn applying(block: *mut u8) {
         // value kept at the first look is the base (a later look reads what was written here).
         let own_value = if first { was } else { o.title.unwrap_or(was) };
         let mut written = ultra(o.def).or_else(|| o.written()).or_else(|| {
-            (o.def.page == Page::Untested)
+            o.def.page.is_title_quality()
                 .then(|| lower(o.def.key, GFX_LOWER.load(std::sync::atomic::Ordering::Relaxed), own_value))
                 .flatten()
         });
@@ -1030,7 +1030,7 @@ static GFX_ULTRA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool:
 /// settings that has an ultra level, and its ray-traced switches, is held at its highest, whatever the
 /// file or the menu says. Costs frame rate; upscaler, frame rate and resolution are left alone.
 fn ultra(def: &Setting) -> Option<f64> {
-    if !GFX_ULTRA.load(std::sync::atomic::Ordering::Relaxed) || def.page != Page::Untested {
+    if !GFX_ULTRA.load(std::sync::atomic::Ordering::Relaxed) || !def.page.is_title_quality() {
         return None;
     }
     let top = def.choices.last()?;
