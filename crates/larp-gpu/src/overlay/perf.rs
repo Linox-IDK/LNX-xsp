@@ -240,6 +240,9 @@ mod sampler {
     /// The rate frame generation presents at, in the head.
     const GENERATED: [u8; 3] = [132, 204, 148];
 
+    /// LNX-xsp: the over-budget warning.
+    const WARN: [u8; 3] = [255, 84, 84];
+
     /// The free space of the layer's heaps, what is under [`ROW_LEAST`]
     /// together, and the card's memory no pool names.
     const FREE: [u8; 3] = [112, 132, 162];
@@ -262,7 +265,7 @@ mod sampler {
         let mut parts: Vec<(&str, u64, [u8; 3])> =
             a.largest(Place::Card).into_iter().map(|(p, bytes)| (p.name(), bytes, colour(p))).collect();
         if a.free[Place::Card as usize] > 0 {
-            parts.push(("heaps' free space", a.free[Place::Card as usize], FREE));
+            parts.push(("reserved, empty", a.free[Place::Card as usize], FREE));
         }
         parts.sort_by_key(|&(_, bytes, _)| std::cmp::Reverse(bytes));
         let named = a.total(Place::Card);
@@ -277,7 +280,7 @@ mod sampler {
         rows.push(meter(stacked, Some(share(budget)), 4));
         if unnamed > 0 {
             let at = parts.iter().position(|p| p.1 < unnamed).unwrap_or(parts.len());
-            parts.insert(at, ("named by no pool", unnamed, UNNAMED));
+            parts.insert(at, ("driver, DLSS, other", unnamed, UNNAMED));
         }
         let small: u64 = parts.iter().filter(|p| p.1 < ROW_LEAST).map(|p| p.1).sum();
         parts.retain(|p| p.1 >= ROW_LEAST);
@@ -316,7 +319,7 @@ mod sampler {
             // Compact: the title's own rate, and the rate shown with frame
             // generation's frames.
             if self.toggles % STATES == COMPACT {
-                let title = format!("GIMZZY {}", crate::overlay::RELEASE_VERSION);
+                let title = format!("LNX-xsp {}", crate::overlay::LNX_VERSION);
                 let columns = 12u16.max(title.chars().count() as u16);
                 let row = |label: &str, value: String, tone: Tone| {
                     let at = columns.saturating_sub(value.chars().count() as u16);
@@ -406,11 +409,32 @@ mod sampler {
             // (`crate::cardmem`) and the budget, then that memory by the
             // layer's pools ([`memory`]); and the PC's memory shared with
             // the card once it is used.
-            rows.push(line("Commit", format!("{:.1} GB", gb(crate::host::private_bytes())), Tone::Value));
+            // LNX-xsp: the upscaler and its render scale.
+            if let Some(upscaler) = crate::dlss::panel_label() {
+                rows.push(line("upscaler", upscaler, Tone::Value));
+            }
+            rows.push(line("RAM (commit)", format!("{:.1} GB", gb(crate::host::private_bytes())), Tone::Value));
             if let Some(g) = crate::host::host().and_then(|h| h.video_memory_groups()) {
-                let over = |group: [u64; 4]| if group[1] > group[0] { Tone::Fixed } else { Tone::Value };
+                let over = |group: [u64; 4]| if group[1] > group[0] { Tone::Rgb(WARN) } else { Tone::Value };
                 let target = crate::cardmem::figures().map_or(g[0][0], |f| f.target());
-                rows.push(line("VRAM", format!("{:.1} / {:.1} / {:.1} GB", gb(g[0][1]), gb(target), gb(g[0][0])), over(g[0])));
+                // LNX-xsp: used on its own line, then what the layer aims
+                // for and what Windows gives the game (the budget).
+                rows.push(line("VRAM used", format!("{:.1} GB", gb(g[0][1])), over(g[0])));
+                rows.push(line("  aim / budget", format!("{:.1} / {:.1} GB", gb(target), gb(g[0][0])), Tone::Dim));
+                // LNX-xsp: past the budget, in red, by how much and the
+                // largest user (the panel is 30 columns: the name alone): Windows then moves memory to the PC's RAM,
+                // the stutters and low 1% lows.
+                if g[0][1] > g[0][0] {
+                    rows.push(line("! OVER BUDGET BY", format!("{:.1} GB", gb(g[0][1] - g[0][0])), Tone::Rgb(WARN)));
+                    let a = crate::hostmem::now();
+                    if let Some(&(pool, bytes)) = a.largest(Place::Card).first() {
+                        rows.push(line(&format!("  {}", pool.name()), size(bytes), Tone::Rgb(WARN)));
+                    }
+                    rows.push(Row {
+                        band: Band::Plain,
+                        spans: vec![span(0, "  lower textures or res", Tone::Rgb(WARN))],
+                    });
+                }
                 memory(&mut rows, g[0][0], g[0][1]);
                 if g[1][1] >= 1 << 29 {
                     rows.push(line("shared", format!("{:.1} / {:.1} GB", gb(g[1][1]), gb(g[1][0])), over(g[1])));
@@ -424,7 +448,7 @@ mod sampler {
             if waiting > 0 {
                 rows.push(line("compiling", format!("{making} now, {} queued", waiting.saturating_sub(making)), Tone::Fixed));
             }
-            rows.push(line("GIMZZY", crate::overlay::RELEASE_VERSION, Tone::Dim));
+            rows.push(line("LNX-xsp", format!("{} (G {})", crate::overlay::LNX_VERSION, crate::overlay::RELEASE_VERSION), Tone::Dim));
             Panel { columns: COLUMNS, rows }
         }
     }
