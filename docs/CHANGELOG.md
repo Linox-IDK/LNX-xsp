@@ -1,5 +1,15 @@
 # Changelog
 
+## LNX-xsp 1.0.3 (11 Dec 2026)
+
+### Added
+- F9 panel: an "upscaler" row (DLSS, DLSS RR, FSR or native, with the render scale), "RAM (commit)", "VRAM used" and "aim / budget" rows.
+- F9 panel: when VRAM used is over the system's budget, the rows turn red with "OVER BUDGET BY" the amount, the largest pool and "lower textures or res".
+- `LARP_TEX_PACK` (F10 > LNX fixes > Texture memory packing): `off` (default), `blocks` (32 MB texture heaps instead of 64 MB) or `tighter` (the allocator's best-fit strategy, `ALLOCATION_FLAG_STRATEGY_MIN_MEMORY`). Measured on an 8 GB card at the same spot: off 1% low 23 fps, longest frame 54 ms; tighter 15 fps, 95 ms; blocks 13 fps, 143 ms; at most about 30 MB saved. Kept for testing; leave it off.
+
+### Changed
+- F9 panel: "heaps' free space" is now "reserved, empty", and "named by no pool" is now "driver, DLSS, other". The last row shows the LNX-xsp version and the Gimzzy base.
+
 ## LNX-xsp 1.0.2 (11 Dec 2026)
 The first release with a Windows package. The first start compiles every pipeline at the menu.
 
