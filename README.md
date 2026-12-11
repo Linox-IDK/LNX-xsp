@@ -16,12 +16,10 @@ The previous LNX-xsp code (the VIctory-based one) is kept on the [`deprecated`](
 
 ## What's new
 
-**LNX-xsp 1.0** (11 Dec 2026): the first release on Gimzzy Larp V4.5.2.
+**LNX-xsp 1.0.1** (11 Dec 2026)
 
-- Smoother play from threaded list recording, cleaner shadows (no square or stair-step blocks), and video memory that copes with 8 GB cards.
-- No more purple dots or outlines; frame generation says why it is off and comes back after menus and maps.
-- Ten crash and race fixes from LarpCity, and no copy error at startup.
-- The launcher finds the game by itself from its `MicrosoftGame.config`.
+- **Safer saves:** a save cut off mid-write (a crash or power loss while saving) no longer replaces your last good one. The game loads the last complete save instead.
+- **Frame generation:** DLSS-G is told which part of the screen the picture fills.
 
 Older updates and every detail: **[full changelog](docs/CHANGELOG.md)**.
 
@@ -40,6 +38,8 @@ Older updates and every detail: **[full changelog](docs/CHANGELOG.md)**.
 | Ten crash and race fixes (descriptor, shadow, streaming, texture bounds, locks, copies) | LarpCity | always on | on |
 | No "stock ran dry" error at startup: the copy-slab worker keeps up while pipelines compile | this fork | `LARP_SLAB_HOLD_PRIORITY=0` turns it off | on |
 | Streamline's three harmless startup warnings are logged at debug level | this fork | `LARP_STREAMLINE_QUIET=0` keeps them | on |
+| Safer saves: the newest *complete* save is loaded, and a save cut off mid-write is recognised by its blob count and skipped, not taken over the last good one | LarpCity, Gimzzy | `LARP_SAVE_NEWEST=1`; `LARP_SAVE_BLOB_COUNT=0` turns the count off | on |
+| Frame generation is told which part of the back buffer the picture fills | LarpCity | `LARP_SLFG_BACKBUFFER_TAG=0` | on |
 | The launcher reads the game's executable and title ID from `MicrosoftGame.config` | this fork | | on |
 
 A fix marked "on" is on because a line in the shipped `bin\extra-env.txt` or a default turns it on. Delete the line, or set the switch shown, to go back to Gimzzy's behaviour. `play-safe.cmd` starts with every default switch off and ignores `extra-env.txt`.

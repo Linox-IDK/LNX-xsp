@@ -1,0 +1,18 @@
+# LNX-xsp: switches read at each start (one LARP_NAME=value a line; a # line is a note).
+# play-safe.cmd ignores this file. Delete a line to turn that fix off.
+
+# Recording on worker threads (Vodka): smoother, higher 1% lows.
+LARP_DEFER_LISTS=1
+# Tiled shadows as lane pairs (LarpCity): no square or 16x16 stair-step shadows on NVIDIA.
+LARP_TILED_SHADOWS=pairs
+# Windows keeps frame targets in VRAM and evicts cold memory first (LarpCity).
+LARP_RESIDENCY_TIERS=1
+# Frame generation: one graphics-queue submit or present at a time (LarpCity).
+LARP_GRAPHICS_QUEUE_LOCK=1
+# Streamed texture detail steps down when VRAM stays full, back up when there is room (MiniXS).
+LARP_DYNAMIC_VRAM=1
+# Saves: read the newest complete save, never a half-written one over the last good one (Gimzzy + LarpCity).
+LARP_SAVE_NEWEST=1
+
+# Not tested in game yet: sharper textures with DLSS/FSR (Vodka). auto-soft, auto or a number.
+#LARP_MIP_BIAS=auto-soft
