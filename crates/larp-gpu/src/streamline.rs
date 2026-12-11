@@ -60,6 +60,17 @@ const USE_FRAME_BASED_RESOURCE_TAGGING: u64 = 1 << 7;
 const BUFFER_DEPTH: u32 = 0;
 const BUFFER_MOTION_VECTORS: u32 = 1;
 const BUFFER_HUDLESS: u32 = 2;
+/// `kBufferTypeBackbuffer`: tagged with no resource, only to say which part
+/// of the back buffer frame generation runs on. After LarpCity (larpcity/larp
+/// 8f2fc93 and e3bf530, GPL-3.0, by RiceDee).
+const BUFFER_BACKBUFFER: u32 = 53;
+
+/// `LARP_SLFG_BACKBUFFER_TAG=0`: the back buffer's part is not tagged (Streamline
+/// then warns that its extent is invalid, and takes the whole buffer).
+fn backbuffer_tag_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LARP_SLFG_BACKBUFFER_TAG").map_or(true, |v| v.trim() != "0"))
+}
 
 /// `ResourceLifecycle::eOnlyValidNow`: Streamline copies the resource on
 /// the list it is tagged with.
@@ -818,8 +829,16 @@ pub(crate) struct Tag<'a> {
 
 /// Tags frame `frame`'s depth, motion vectors and (if there is one) its
 /// HUD-less picture on `list`, which runs before its present: Streamline
-/// copies each there.
-pub(crate) fn tag(frame: u64, list: &ID3D12GraphicsCommandList, depth: Tag, vectors: Tag, hudless: Option<Tag>) -> bool {
+/// copies each there. `backbuffer`: the part of the back buffer the picture
+/// fills (all of it here: the host stretches the picture, it draws no bars).
+pub(crate) fn tag(
+    frame: u64,
+    list: &ID3D12GraphicsCommandList,
+    depth: Tag,
+    vectors: Tag,
+    hudless: Option<Tag>,
+    backbuffer: Extent,
+) -> bool {
     let Some(api) = api() else { return false };
     let Some(token) = token(api, frame) else { return false };
     let resource = |t: &Tag| {
@@ -849,16 +868,26 @@ pub(crate) fn tag(frame: u64, list: &ID3D12GraphicsCommandList, depth: Tag, vect
     if let Some(h) = &hudless {
         resources.push((resource(h), BUFFER_HUDLESS, h.extent));
     }
-    let tags: Vec<ResourceTag> = resources
+    let tag_base = || Base::new(Guid(0x4c6a5aad, 0xb445, 0x496c, [0x87, 0xff, 0x1a, 0xf3, 0x84, 0x5b, 0xe6, 0x53]), 1);
+    let mut tags: Vec<ResourceTag> = resources
         .iter_mut()
         .map(|(r, kind, extent)| ResourceTag {
-            base: Base::new(Guid(0x4c6a5aad, 0xb445, 0x496c, [0x87, 0xff, 0x1a, 0xf3, 0x84, 0x5b, 0xe6, 0x53]), 1),
+            base: tag_base(),
             resource: r,
             kind: *kind,
             lifecycle: ONLY_VALID_NOW,
             extent: *extent,
         })
         .collect();
+    if backbuffer_tag_on() && backbuffer.width > 0 && backbuffer.height > 0 {
+        tags.push(ResourceTag {
+            base: tag_base(),
+            resource: std::ptr::null_mut(),
+            kind: BUFFER_BACKBUFFER,
+            lifecycle: ONLY_VALID_NOW,
+            extent: backbuffer,
+        });
+    }
     let viewport = viewport();
     // SAFETY: tags of the SDK's layout over resources alive for the call;
     // an open list of ours.

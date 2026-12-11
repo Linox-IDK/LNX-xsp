@@ -1964,6 +1964,7 @@ fn streamline_frame(
                 state: PICTURE_REST.0 as u32,
                 extent: extent(window[0], window[1]),
             }),
+            extent(window[0], window[1]),
         );
     });
     p.retire(Box::new((hudless.clone(), inputs.copies.clone())));
