@@ -4,9 +4,9 @@
 
 **An improved fork of Gimzzy Larp: an Xbox Series compatibility layer for Windows, written in Rust.**
 
-[Player and developer guide](docs/TUTORIAL.md) &nbsp; | &nbsp; [What's new](docs/CHANGELOG.md) &nbsp; | &nbsp; [Report a bug](https://github.com/Linox-IDK/LNX-xsp/issues) &nbsp; | &nbsp; [Credits](#credits)
+[Player and developer guide](docs/TUTORIAL.md) &nbsp; | &nbsp; [What's new](docs/CHANGELOG.md) &nbsp; | &nbsp; [Report a bug](https://github.com/Linox-IDK/LNX-xsp/issues) &nbsp; | &nbsp; [Discord for help](https://discord.gg/sogatech) &nbsp; | &nbsp; [Credits](#credits)
 
-[![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4)](docs/TUTORIAL.md) [![Rust 1.98.1](https://img.shields.io/badge/Rust-1.98.1-ce422b)](rust-toolchain.toml) [![License GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-6c47b3)](LICENSE)
+[![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4)](docs/TUTORIAL.md) [![Rust 1.98.1](https://img.shields.io/badge/Rust-1.98.1-ce422b)](rust-toolchain.toml) [![License GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-6c47b3)](LICENSE) [![Discord](https://img.shields.io/badge/Discord-help-5865F2?logo=discord&logoColor=white)](https://discord.gg/sogatech)
 
 </div>
 
@@ -76,6 +76,10 @@ The F10 settings are listed in [`crates/larp-game/src/settings.rs`](crates/larp-
 | Dark blocks in shadows on foliage or clothes | Delete `LARP_TILED_SHADOWS=pairs` from `bin\extra-env.txt`. |
 | Anything new after updating | Try `play-safe.cmd`. If that fixes it, turn the switches back on one at a time. |
 | Memory use rises in long sessions | Restart the game. |
+
+## Help
+
+For help with setup, settings or a problem, join the [Discord server](https://discord.gg/sogatech).
 
 For a bug report, run `send-logs.cmd` and [open an issue](https://github.com/Linox-IDK/LNX-xsp/issues). Give your GPU, driver, settings, the switches in `extra-env.txt` and the steps to reproduce. Review the ZIP for private paths first.
 
