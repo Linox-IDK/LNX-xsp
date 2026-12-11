@@ -26,6 +26,66 @@ The previous LNX-xsp code (the VIctory-based one) is kept on the [`deprecated`](
 
 Older updates and every detail: **[full changelog](docs/CHANGELOG.md)**.
 
+## Performance
+
+Measured in game on an RTX 5060 Ti 8 GB with a Ryzen 5 9600X, with an earlier LNX-xsp test build (Gimzzy with the first ports from Vodka). Numbers are from the F9 panel. RAM is the panel's "Commit": memory the game holds, in RAM and page file. Newer builds should do at least as well. Click a section to open it.
+
+<details>
+<summary><b>Series S profile</b>: 1080p, DLSS Quality, frame generation on, no crashes</summary>
+
+<br>
+
+Black car at the parking garage, four shots.
+
+```mermaid
+xychart-beta
+    title "Series S profile, 1080p (FPS)"
+    x-axis ["Shot 1", "Shot 2", "Shot 3", "Shot 4"]
+    y-axis "FPS" 0 --> 70
+    bar [63, 64, 63, 60]
+    bar [31, 32, 31, 30]
+```
+
+The tall bars are with frame generation, the short ones without.
+
+| Shot | FPS | With frame gen | 1% low | VRAM (8 GB card) | RAM (commit) | Crashed |
+|---|---|---|---|---|---|---|
+| 1 | 31 | 63 | 13 | 6.7 GB | 23.3 GB | No |
+| 2 | 32 | 64 | | | | No |
+| 3 | 31 | 63 | | | | No |
+| 4 | 30 | 60 | | | | No |
+
+</details>
+
+<details>
+<summary><b>Series X profile</b>: 1440p, no crashes</summary>
+
+<br>
+
+The boat, the prison and the city at night. The 1440p Series X profile asks more than an 8 GB card has: VRAM runs past the budget, which is where the low 1% lows come from.
+
+```mermaid
+xychart-beta
+    title "Series X profile, 1440p (FPS)"
+    x-axis ["Boat", "Prison corridor", "Prison cell", "City at night"]
+    y-axis "FPS" 0 --> 55
+    bar [20, 50, 24, 7]
+    bar [20, 25, 24, 7]
+```
+
+The first bar is what is shown on screen (with frame generation where it was on), the second the frames rendered.
+
+| Place | FPS | With frame gen | 1% low | VRAM (8 GB card) | RAM (commit) | Crashed |
+|---|---|---|---|---|---|---|
+| Boat | 20 | off | 6 | 9.0 GB | 27.7 GB | No |
+| Prison corridor | 25 | 50 | 7 | 7.9 GB | 24.4 GB | No |
+| Prison cell | 24 | off | 4 | 9.7 GB | 28.4 GB | No |
+| City at night | about 7 | | | | | No |
+
+</details>
+
+No crash happened in any of these sessions.
+
 ## What this fork adds
 
 | Fix | From | Switch (in `bin\extra-env.txt`) | Shipped |

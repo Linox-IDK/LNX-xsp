@@ -10,6 +10,9 @@ The first release with a Windows package. The first start compiles every pipelin
 ### Changed
 - F10: the "Untested" tab (the game's own quality settings) is split into Shadows, Lighting, Textures, Detail, Water, Ray tracing and Engine, on a second row of tabs. `graphics = ultra`, `performance` and `low` still set all of them, and an existing `settings.ini` keeps its values.
 
+### Docs
+- README: a Performance section (Series S and Series X profiles: FPS, 1% low, VRAM, RAM, crashes), added after the release.
+
 ### Fixed
 - Squares in the sky while the camera turns: typed buffer views reach 4 KiB past their last element (still inside their copy), so the fog's ray-tile list keeps the 80 entries it writes past its view in open sky (`LARP_VIEW_SLACK=0` turns this off). From LarpCity (e9ff69c, #5522).
 - A shadow copy is registered for card uploads before other threads can find it; a write in between was never sent to the card. From LarpCity (1af474e, #5561).
