@@ -1,5 +1,16 @@
 # Changelog
 
+## LNX-xsp 1.0.1 (11 Dec 2026)
+
+### Fixed
+- Saves: a version whose manifest was cut short (a crash or power loss while saving) is not taken as complete. Each save version also gets a `blobs` file with its blob count, written before the manifest; a version whose count does not match is passed over and the last complete one is read (`LARP_SAVE_BLOB_COUNT=0` turns this off). Versions saved before this have no count and read as before. From LarpCity (aa24b01, #5264).
+- Frame generation: DLSS-G is given the back buffer's part the picture fills (all of it: the picture is stretched, with no bars) as a `kBufferTypeBackbuffer` tag (`LARP_SLFG_BACKBUFFER_TAG=0` turns it off). From LarpCity (8f2fc93, e3bf530).
+
+- `launcher/bin/extra-env.txt` is in the repository now: 1.0's `.gitignore` left it out, so a launcher folder made from `launcher/` had none of the fixes the README lists as on.
+
+### Changed
+- The shipped `bin\extra-env.txt` turns on `LARP_SAVE_NEWEST=1`: the newest complete save version is read and only older ones are removed, instead of reading the newest whatever its state and removing every older one.
+
 ## LNX-xsp 1.0 (Gimzzy Larp V4.5.2 + fixes)
 LNX-xsp is now this fork. The VIctory-based code that was here is on the `deprecated` branch.
 The first start compiles every pipeline at the menu. Use a new shader cache folder.
