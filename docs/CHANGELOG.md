@@ -1,0 +1,137 @@
+# Changelog
+
+## LNX-xsp 1.0 (Gimzzy Larp V4.5.2 + fixes)
+LNX-xsp is now this fork. The VIctory-based code that was here is on the `deprecated` branch.
+The first start compiles every pipeline at the menu. Use a new shader cache folder.
+
+### Added (each behind its own switch; the shipped `bin\extra-env.txt` turns on the tested ones)
+- List calls are recorded and translated on worker threads (`LARP_DEFER_LISTS=1`, from Vodka). In a 5.5-hour test: no crash, smoother play.
+- Tiled shadows as lane pairs, against square and 16x16 stair-step shadows on NVIDIA (`LARP_TILED_SHADOWS=pairs`, from LarpCity).
+- Tiered video-memory residency priorities: frame targets stay in VRAM, cold memory leaves first (`LARP_RESIDENCY_TIERS=1`, from LarpCity).
+- Frame generation: one graphics-queue submit or present at a time, against a driver crash (`LARP_GRAPHICS_QUEUE_LOCK=1`, from LarpCity).
+- Streamed texture detail follows VRAM pressure: one or two levels lower while the card stays full, back when there is room (`LARP_DYNAMIC_VRAM=1`, after MiniXS).
+- Texture LOD bias from the upscaler's render scale (`LARP_MIP_BIAS=auto-soft`, `auto` or a number; from Vodka). Off: not tested in game yet.
+- F9 full view: why DLSS frame generation is off while it waits.
+- The launcher reads the game's executable and title ID from its `MicrosoftGame.config`.
+
+### Fixed
+- NaN guards in three replacement shaders (colour grading, projected decals, decal classify): no purple dots or outlines (from upstream larp by way of Vodka).
+- Frame generation: the reason it is off is logged, and it starts again after menus and maps (`LARP_FG_WHY=0`, `LARP_FG_RESUME=0`). Streamline's out-of-VRAM warning no longer counts as a failure.
+- No "stock ran dry" copy error at startup: the copy-slab worker runs above the pipeline compilers while the game is held at its menu (`LARP_SLAB_HOLD_PRIORITY=0` keeps the old priority).
+- Streamline's three harmless startup warnings are logged at debug level (`LARP_STREAMLINE_QUIET=0` keeps them as warnings).
+- Ten crash and race fixes from LarpCity (each commit names its source): descriptor `Shifts` keeps its resource alive; removed shadows are retired outside the buffer lock; streamed windows can no longer be read torn; twin copies and `HostTexture` subresources are clamped to the texture; table fills guard zero-length writes and order their stores; stream shader bytecode is read unaligned; async completions keep their queue and callback; read-lock unlocks no longer drop a write lock; copy-backs check their footprints.
+
+Ported from Vodka (skuza-oss), LarpCity (larpcity/larp) and MiniXS (Androtim), all GPL-3.0.
+
+## Gimzzy Larp, unreleased after V4.5.2
+The first start rebuilds the shader cache once.
+
+### Added
+- Mouse and keyboard at the wheel: W and S are gas and brake, Space is the handbrake (`KeyboardDriving = 0` in `bindings.ini` or `LARP_KEYBOARD_DRIVING=0` turns it off).
+- F10 has a Quit game button.
+- F10 > Misc > Field of view: 10% to 300% of the game's own, typed or with Left/Right (`LARP_FOV`).
+- A warning on screen when the PC has under 2 GB of memory left to give (`LARP_MEMORY_WARNING=0` turns it off).
+- The screen is kept awake while the game runs (`LARP_KEEP_AWAKE=0` turns it off).
+- A memory line in the log when the frame rate falls apart (`LARP_MEMORY_WATCH=0` turns it off).
+- `LARP_KEPT_TIERS=1`: kept textures are dropped finest level first (off unless set).
+
+### Changed
+- New settings start with ray-traced local shadows high (less glow in hair). An existing `settings.ini` is left as it is: change it in F10.
+- Release packages leave `LARP_F16_NATIVE` off, as before V4.5.2. It is not shown to cause anything: a report of smoke and black floor patches was clean with a fresh shader cache either way.
+- Sound decoding is back to how V4.0.4 did it, against clipping.
+- Large textures are untiled on several threads (`LARP_DETILE_THREADS=1` for one).
+- Less video memory on some NVIDIA drivers: render targets are placed where the driver takes extra memory for committed ones, and render targets stay on the card first; a smaller texture reserve on cards under 14 GB.
+
+### Fixed
+- Broken car reflections at global illumination high and ultra (from Nerr 5.1). Not yet confirmed in game.
+- Shader compiling waits when the PC is nearly out of memory (`LARP_PIPELINE_COMMIT_GUARD=0` turns it off; from vodka).
+- Launcher: a crash from running out of memory says so, instead of blaming the graphics driver.
+- Launcher: turning ultrawide off removes the mod's `dxgi.dll` again.
+- DLSS and Ray Reconstruction get the game's reactive mask (fog, particles), against striping in moving fog (`LARP_DLSS_REACTIVE=0` for the old way). From the Atlas Package's Loom. Not yet confirmed in game.
+- A quick key or mouse press between two reads of the game is no longer lost.
+- Dark squares on sunlit ground with soft shadows.
+- A crash in AMD's shader compiler (`amdxc64.dll`); not yet confirmed on an AMD card.
+- Launcher: the leftover `-Precompile` switch of `launch.ps1` is gone. It ran `larp.exe precompile`, a command `larp.exe` does not have (`precompile.cmd` was already removed).
+- The full-warm stamp (`shaders-ready.txt`) now reads the replacement shaders from the folder they are loaded from (`LARP_SHADER_REPLACE`, or the build tree's `target\shader-replace`), not only from `shader-replace` beside `larp.exe`. With `LARP_WARM=auto`, a changed replacement in a source build now makes the next start do the full warm again.
+- F10 > Keybinds > Put the shipped keys back writes `Y = F, E`, as the package's `bin\bindings.ini` has it. It wrote `Y = F`, so a reset dropped E.
+- `launcher/` has the package's `options.ini` and `bin/bindings.ini`. A folder made from `launcher/` for a source build had neither, so mouse and keyboard stayed off (issue #4).
+- F10 > Keybinds with mouse and keyboard off also says how to turn it on without the launcher (`LARP_MNK_BINDINGS`), as when `larp.exe` is run straight from a source build (issue #4).
+- Launcher: the NVIDIA driver setting is checked at every start again, as the V4.5 notes say, and set again with one administrator prompt if a clean driver install removed it. The 4.5.2 launcher only asked once (`nvidia-asked.txt`).
+- Mouse and keyboard: with `keyboard = on` and no `bin\bindings.ini` (a source build, a deleted file), the shipped keys are written there and used. Before, mouse and keyboard stayed off with only a log line (#4).
+- Launcher: a game folder with `[` or `]` in its name (as `My Game [Xbox]`) is accepted. configure.cmd said there was no game in it, and play.cmd said there was no game, because PowerShell read the brackets as wildcards.
+- Settings: a `settings.ini` saved as ANSI (not UTF-8), as with an accented letter in a comment, is read with those characters replaced. It was read as empty, so the next change in F10 wrote a file of that one value over every other setting.
+
+Includes Atlas Package (Atlas, Mid-Layer, Loom) — GPL-3.0-or-later. Also fixes and ideas from vodka (skuza-oss), Liveleek, LarpCity, Larp City All-in-One, larp-winner and Nerr (GPL-3.0-or-later).
+
+## Gimzzy Larp V4.5.2
+The first start rebuilds the shader cache once.
+
+### Known
+- Do not use NVIDIA driver 635.05 (the developer driver): it refuses the ray tracing replacement shaders. A normal GeForce driver builds them.
+- Some places (shop interiors) can show square blocks in the lighting with local and soft shadows at high.
+
+### Fixed
+- A compute shader the graphics card refused at every start on 32-lane GPUs (`eae3498e6553afa8`) now builds.
+- Textures are sharper under an upscaler: the game's second mip bias was dropped.
+- The linear samplers past the game's own in the sampler heap are no longer overwritten by point samplers.
+- Less ghosting on fast camera turns: the game's limit on the camera's turn between frames, which shortened motion vectors, is taken out (`LARP_TURN_LIMIT=1` keeps it).
+- DLSS frame generation: the HUD-less picture matches the shown one when the speckle filter or an exposure offset is on; a camera with non-finite numbers is never given.
+- DLSS starts its history anew after a pause or loading screen.
+- Frame generation by DLSS and by Skodar is given the game's camera and its move since the last frame, not one standing still: less ghosting of reflections and edges (`LARP_SLFG_MATRICES=0` for the still one).
+- One-time character and lighting bake draws wait for their shader instead of being skipped.
+- A 12-byte buffer view in the first lines of the fed heap is no longer left empty.
+- Audio: two XMA decoder fixes (a packet without a frame start; a possible endless loop), phone call audio (rate conversion).
+- Signed 32-bit add and subtract set the overflow flag; ray queries start at zero or later.
+- Saves and settings are kept in `%APPDATA%\GimzzyLarp\data` also when `larp.exe` is started without a launch script. Saves in `%LOCALAPPDATA%\larp\data` are copied there on the first start (the old folder is left as it is).
+- A crash at 4K with every quality option at ultra (alias pool too small).
+- Freed staged descriptors are cleared before their slots are used again; the card memory budget check can no longer be passed by two threads at once; an empty shader cache file left by a crash is rebuilt.
+
+### Changed
+- Updated the Windows launcher guide to match the shipped commands and explain how to use them from a source build.
+- Moved the tutorial, changelog, copyright notice and third-party notices into `docs/`.
+- The NVIDIA driver profile made for the program is named `GIMZZY`.
+- New settings start with: 30 fps cap with 2x frame generation, soft shadows low, RT local shadows low, RT dynamic shadows off (the high ones showed square blocks). An existing `settings.ini` is left as it is.
+- Each new shader is compiled once on a cold start, not by several workers at the same time (LarpCity #4434).
+- Recording tasks run longest first (`LARP_RECORD_ORDER=0` for the old order); root signatures are kept between runs.
+- Ray tracing uses Shader Model 6.10 triangle positions where the driver offers it (`LARP_SM_6_10=0` turns it off).
+- Direct3D 12 Agility SDK 1.621.
+- The package turns on `LARP_SLFG_MATRICES=1` (no flicker on car bumpers and wheels with frame generation) and `LARP_F16_NATIVE=1` (shorter 16-bit float conversion with identical results) in `bin\extra-env.txt`.
+
+Includes fixes and ideas from LarpCity, larp-winner, SAS, harp, larp-frontier, mythical, larp-amd and homie larp (GPL-3.0-or-later).
+
+## V4.5.1 (test build)
+Xbox Series files, build 1.0.2.1. Windows 10/11. NVIDIA RTX 40+ is the tested card.
+
+### Fixed
+- Show the same release version across the overlays, size the compact F9 panel to its label, and keep the F10 Restart button clear of the title.
+- Honor DLSS frame generation settings up to 6x when Streamline reports support.
+- Correct HDR menu colors and expose HDR calibration and effective luminance values in F10.
+- Sun and local-light shadow masks now translate exactly on 32-lane GPUs (the wave64 "fold" in `larp-shader`). Fewer blocky 8x8 shadow squares.
+- Reciprocals that feed a rounding are rounded correctly, so SSR reflections on water, boats and glass stop resolving in 4x4 squares (LarpCity #3251). May also help colored edges on water at night.
+- Descriptor table lists are rebuilt from scratch when their words or places do not match (a record could be written past the end; LarpCity #3844).
+- Rectangle draws check their vertex range in 64 bits, so a wrapped range is refused.
+
+
+### Known problems
+| Problem | What helps |
+|---|---|
+| Blocky floor shadows in some rooms (sun through windows, lamps) | `rt_local_shadows` medium or low |
+| Flicker in some shops | none yet |
+| Memory grows in long sessions | restart after a few hours |
+| Water edges at night | being checked |
+
+### Notes
+- Expanded the README with first-run instructions, a feature reference, and troubleshooting.
+- Shaders recompile on the first start (15 to 25 minutes). Wait at the compile screen.
+- Reports go through `report-issue.cmd`. In this public build it saves a zip next to the game instead of posting it.
+
+## V4.5
+- `play.cmd` starts at once. `play-settings.cmd`, `report-issue.cmd`, `configure.cmd`.
+- F10 menu: DLSS/FSR, frame generation, Reflex, fullscreen, fps cap, texture cache, key rebinding.
+- Button icons: `off` is now `xbox`.
+- Black floor patches and hair shadows fixed; sun cascade shadows restored.
+- Background pipeline compiling, driver cache trimmed from RAM, mimalloc, per-thread DirectStorage.
+- The NVIDIA crash-fix setting is checked at every start and re-applied (one admin prompt) if a clean driver install wiped it.
+
+## Older
+V4.0 to V4.0.5: a fork of larp with keyboard and mouse, DLSS and frame generation options, ultrawide and first person view.
