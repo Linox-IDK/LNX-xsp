@@ -46,6 +46,7 @@ use windows::core::{HRESULT, Interface};
 
 unsafe extern "C" {
     fn larp_d3d12ma_create(device: *mut c_void, adapter: *mut c_void, block: u64, heaps: *mut *mut c_void) -> HRESULT;
+    fn larp_d3d12ma_tighter(heaps: *mut c_void, on: i32);
     fn larp_d3d12ma_texture(
         heaps: *mut c_void,
         device: *mut c_void,
@@ -94,6 +95,35 @@ pub(crate) static PAST_TARGET_ALL: std::sync::atomic::AtomicU64 = std::sync::ato
 /// such heaps (the allocator's own default size for its heaps).
 pub(crate) const BLOCK: u64 = 64 << 20;
 
+/// LNX-xsp `LARP_TEX_PACK`: how the streamed textures' heaps are packed, to
+/// leave less of them empty (half of them were holes on an 8 GB card):
+/// - unset or `off`: as before.
+/// - `blocks`: heaps of 32 MB in place of 64: a half-used heap strands
+///   less, and an empty one goes back sooner. Textures of 32 to 64 MB then
+///   get a heap of their own, as larger ones do.
+/// - `tighter`: each texture in the smallest hole it fits (the allocator's
+///   minimum-memory strategy) in place of its default balanced one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Pack {
+    Off,
+    Blocks,
+    Tighter,
+}
+
+pub(crate) fn pack() -> Pack {
+    static PACK: OnceLock<Pack> = OnceLock::new();
+    *PACK.get_or_init(|| match std::env::var("LARP_TEX_PACK").unwrap_or_default().trim().to_ascii_lowercase().as_str() {
+        "blocks" => Pack::Blocks,
+        "tighter" => Pack::Tighter,
+        _ => Pack::Off,
+    })
+}
+
+/// The heap size in use: [`BLOCK`], or 32 MB with `LARP_TEX_PACK=blocks`.
+pub(crate) fn block() -> u64 {
+    if pack() == Pack::Blocks { 32 << 20 } else { BLOCK }
+}
+
 /// The allocator and its pools (the shim's `Heaps`), kept for the run.
 struct Allocator(*mut c_void);
 // SAFETY: D3D12 Memory Allocator's allocator is made for use from any
@@ -114,7 +144,8 @@ fn allocator(host: &crate::host::Host) -> Option<&'static Allocator> {
                     let adapter: IDXGIAdapter = CreateDXGIFactory2::<IDXGIFactory4>(DXGI_CREATE_FACTORY_FLAGS(0))?
                         .EnumAdapterByLuid(host.device.GetAdapterLuid())?;
                     let mut allocator = std::ptr::null_mut();
-                    larp_d3d12ma_create(host.device.as_raw(), adapter.as_raw(), BLOCK, &mut allocator).ok()?;
+                    larp_d3d12ma_create(host.device.as_raw(), adapter.as_raw(), block(), &mut allocator).ok()?;
+                    larp_d3d12ma_tighter(allocator, i32::from(pack() == Pack::Tighter));
                     Ok(Allocator(allocator))
                 })()
             };
@@ -125,7 +156,7 @@ fn allocator(host: &crate::host::Host) -> Option<&'static Allocator> {
                     tracing::info!(
                         "placed textures: host textures cut from D3D12 Memory Allocator's heaps of {} MB in the \
                          layer's pools, a heap made while the card's budget allows",
-                        BLOCK >> 20
+                        block() >> 20
                     );
                     Some(allocator)
                 }
@@ -157,7 +188,7 @@ pub(crate) fn texture(
     let (mut bytes, mut how, mut saved) = (0u64, 0u32, 0u64);
     // `LARP_TEX_MAKE`: the make timed in its parts (`make::placed`).
     let timing = make::report_on().then(std::time::Instant::now);
-    let grow = crate::cardmem::may_grow(BLOCK);
+    let grow = crate::cardmem::may_grow(block());
     let mut timed = [0u64; 5];
     // SAFETY: the allocator and the device are live; `desc` is a whole
     // description the caller holds; the out pointers are ours (`timed`

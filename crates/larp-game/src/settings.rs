@@ -1132,6 +1132,16 @@ pub const SETTINGS: &[Setting] = &[
         env: None,
     },
     Setting {
+        key: "fix_tex_pack",
+        page: Page::Fixes,
+        label: "Texture memory packing",
+        about: "Leaves less video memory reserved but empty (F9: reserved, empty). Blocks: smaller texture heaps. Tighter: each texture in the smallest gap. Not tested in game yet. Takes effect at the next start.",
+        target: Target::Switch("LARP_TEX_PACK", &["off", "blocks", "tighter"], "extra-env.txt"),
+        choices: &[c("off", 0.0), c("blocks", 1.0), c("tighter", 2.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
         key: "fix_mip_bias",
         page: Page::Fixes,
         label: "Sharper textures with upscaler",

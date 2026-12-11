@@ -31,6 +31,8 @@ struct Heaps {
     // [0] textures that are no targets, [1] targets, [2] textures placed on 4 KiB (no targets).
     D3D12MA::Pool* pools[3];
     UINT64 block;
+    // LNX-xsp LARP_TEX_PACK=tighter: the minimum-memory (best fit) strategy for the pools' pieces.
+    UINT32 strategy;
 };
 
 static D3D12_HEAP_FLAGS holds(int target) {
@@ -63,6 +65,11 @@ extern "C" HRESULT larp_d3d12ma_create(ID3D12Device* device, IDXGIAdapter* adapt
     }
     *heaps = new Heaps(made);
     return S_OK;
+}
+
+// LNX-xsp: LARP_TEX_PACK=tighter, set once before the first texture.
+extern "C" void larp_d3d12ma_tighter(Heaps* heaps, int on) {
+    heaps->strategy = on ? D3D12MA::ALLOCATION_FLAG_STRATEGY_MIN_MEMORY : 0;
 }
 
 // The most a texture takes at the default alignment for the small alignment to be asked for it.
@@ -134,10 +141,10 @@ static HRESULT place(Heaps* heaps, ID3D12Device* device, const D3D12_RESOURCE_DE
     } else {
         D3D12MA::ALLOCATION_DESC in = {};
         in.CustomPool = heaps->pools[on_small ? 2 : target];
-        in.Flags = grow ? D3D12MA::ALLOCATION_FLAG_NONE : D3D12MA::ALLOCATION_FLAG_NEVER_ALLOCATE;
+        in.Flags = (D3D12MA::ALLOCATION_FLAGS)((grow ? D3D12MA::ALLOCATION_FLAG_NONE : D3D12MA::ALLOCATION_FLAG_NEVER_ALLOCATE) | heaps->strategy);
         hr = heaps->allocator->AllocateMemory(&in, info, &piece);
         if (FAILED(hr) && !grow) {
-            in.Flags = D3D12MA::ALLOCATION_FLAG_NONE;
+            in.Flags = (D3D12MA::ALLOCATION_FLAGS)heaps->strategy;
             hr = heaps->allocator->AllocateMemory(&in, info, &piece);
             *how = 1;
         }
