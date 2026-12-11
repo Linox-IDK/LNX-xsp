@@ -16,13 +16,12 @@ The previous LNX-xsp code (the VIctory-based one) is kept on the [`deprecated`](
 
 ## What's new
 
-**LNX-xsp 1.0.2** (11 Dec 2026), with a ready-to-run Windows package on the [releases page](https://github.com/Linox-IDK/LNX-xsp/releases).
+**LNX-xsp 1.0.3** (11 Dec 2026), with a ready-to-run Windows package on the [releases page](https://github.com/Linox-IDK/LNX-xsp/releases).
 
-- **No more squares in the sky:** fog and cloud tiles in open sky are rebuilt every frame instead of keeping old ones.
-- **F10 > LNX fixes:** every fix of this fork can be turned on or off in game, no text file to edit.
-- **F10 is sorted:** the game's own quality settings (the old "Untested" tab) are now in Shadows, Lighting, Textures, Detail, Water, Ray tracing and Engine.
-- **DLAA:** F10 > Picture > Upscaler mode > native (DLAA), the sharpest picture DLSS gives.
-- A crash and stale-memory fix in shadows.
+- **Clearer F9 panel:** shows the upscaler in use (for example "DLSS RR 67%" or "native"), RAM, and VRAM used against the budget.
+- **VRAM warning:** when the game uses more video memory than the card has room for, the panel turns red, says by how much, names the biggest user, and suggests lowering textures or resolution.
+- **Plain names:** "reserved, empty" (memory set aside but unused) and "driver, DLSS, other" (memory the layer does not track itself).
+- **F10 > LNX fixes > Texture memory packing:** off, blocks or tighter. Tested in game: off is the smoothest, so it stays the default.
 
 Older updates and every detail: **[full changelog](docs/CHANGELOG.md)**.
 
