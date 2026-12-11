@@ -37,16 +37,7 @@ Measured in game on an RTX 5060 Ti 8 GB with a Ryzen 5 9600X, with an earlier LN
 
 Black car at the parking garage, four shots.
 
-```mermaid
-xychart-beta
-    title "Series S profile, 1080p (FPS)"
-    x-axis ["Shot 1", "Shot 2", "Shot 3", "Shot 4"]
-    y-axis "FPS" 0 --> 70
-    bar [63, 64, 63, 60]
-    bar [31, 32, 31, 30]
-```
-
-The tall bars are with frame generation, the short ones without.
+<img src="docs/perf/series-s.svg" alt="Series S profile FPS chart" width="100%">
 
 | Shot | FPS | With frame gen | 1% low | VRAM (8 GB card) | RAM (commit) | Crashed |
 |---|---|---|---|---|---|---|
@@ -64,16 +55,7 @@ The tall bars are with frame generation, the short ones without.
 
 The boat, the prison and the city at night. The 1440p Series X profile asks more than an 8 GB card has: VRAM runs past the budget, which is where the low 1% lows come from.
 
-```mermaid
-xychart-beta
-    title "Series X profile, 1440p (FPS)"
-    x-axis ["Boat", "Prison corridor", "Prison cell", "City at night"]
-    y-axis "FPS" 0 --> 55
-    bar [20, 50, 24, 7]
-    bar [20, 25, 24, 7]
-```
-
-The first bar is what is shown on screen (with frame generation where it was on), the second the frames rendered.
+<img src="docs/perf/series-x.svg" alt="Series X profile FPS chart" width="100%">
 
 | Place | FPS | With frame gen | 1% low | VRAM (8 GB card) | RAM (commit) | Crashed |
 |---|---|---|---|---|---|---|
