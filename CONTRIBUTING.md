@@ -1,45 +1,21 @@
 # Contributing
 
-Thank you for helping. One person reviews every pull request, so the most useful
-thing you can do is make yours quick to check. Often, that means testing someone
-else's pull request instead of opening another.
+Pull requests are welcome.
 
-**Using a coding agent?** It must follow [AGENTS.md](AGENTS.md). You're
-responsible for what it posts: read the change and the description before they
-go up.
+1. Fork the repo and make a branch off `main`.
+2. Keep a change small. One fix, one pull request. A change in behaviour gets its own `LARP_*` switch so players can turn it off.
+3. Say what it fixes, how you tested it, and on which GPU, driver and settings.
+4. A fix ported from another project names it, its commit and its license in the commit message.
+5. Follow the style of the code around it. Run `cargo test -p larp-shader` (and the crate you touched) before you open the PR.
+6. Changes to the shader translator (`crates/larp-shader`) make every user recompile shaders. Say so in the PR. Data-only entries under `emit/by_hash` do not.
+7. Add a line to `docs/CHANGELOG.md`, with the switch if there is one.
 
-## Never post
+Build: Rust 1.98.1 (see `rust-toolchain.toml`), MSVC build tools, the Windows SDK's `dxc.exe`.
 
-- **Anything from the game:** no files, code, shader dumps or disassembly
-  ([docs/asset-policy.md](docs/asset-policy.md)). Screenshots must not be
-  committed, but you can attach them to an issue.
-- **Where to get the game:** don't ask for or share links or sources.
-- **Private information:** check logs for your Windows user name and PC name.
+    cargo build --release -p larp
 
-## Reporting a problem
+Bug reports: run `send-logs.cmd` and attach the zip to a [GitHub issue](https://github.com/Linox-IDK/LNX-xsp/issues), with the lines of your `bin\extra-env.txt`. A screenshot and where in the game it happened helps a lot.
 
-1. Check [docs/troubleshooting.md](docs/troubleshooting.md), then try the latest release.
-2. Search the open and closed issues. If yours is open, add your logs and
-   hardware there instead of opening another.
-3. Otherwise, open one issue per problem, with both logs (see the top of the
-   [README](README.md)), your GPU, Windows version and release.
+No game files, no game names, no keys, no private paths. This repo has none and never will.
 
-Ask questions in [Discussions](https://github.com/trustno1-coder/VIctory-NVIDIA/discussions).
-
-## Sending a pull request
-
-1. Search the open pull requests for the same problem and the same files. If one
-   already covers it, **test that one and post your results there**.
-2. Comment `/claim` on the issue, if there is one, or open a draft pull request
-   early. A claim only tells others you're working on it; it doesn't reserve the issue.
-3. Make one change per pull request, on a branch from the latest `main`.
-4. Fill in the template. If it fixes an issue, write `Fixes #123`. Start the title
-   with tags such as `[pr-fix][memory]`, which a bot turns into
-   [labels](https://github.com/trustno1-coder/VIctory-NVIDIA/labels).
-5. Say what you tested and what you didn't. For speed claims, give before and
-   after numbers from the same scene, settings and hardware.
-6. Before opening another, update or close any of yours that conflict with `main`,
-   and close any that are no longer needed.
-
-**A green tick may come only from the label bot.** The build and tests passed only
-if the `check` job of the `CI` workflow did.
+License: GPL-3.0-or-later (see [LICENSE](LICENSE), the [Gimzzy copyright notice](docs/COPYRIGHT-GIMZZY.txt) and the [third-party notices](docs/THIRD-PARTY-NOTICES.txt)).

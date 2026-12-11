@@ -1,0 +1,30 @@
+Third-party components (not covered by GIMZZY's copyright; each keeps its own license)
+
+In the source:
+- D3D12 Memory Allocator: crates/larp-gpu/d3d12ma/LICENSE.txt and NOTICES.txt
+- NVIDIA Image Scaling: crates/larp-gpu/src/nis/LICENSE.txt
+- Rust crates listed in Cargo.lock, under their own licenses
+
+Beside the program in packaged builds:
+- NVIDIA Streamline, DLSS and Reflex: bin/streamline/*license.txt
+- AMD FidelityFX runtime (bin/fsr): AMD's license
+- SDL3 (bin/SDL3.dll): zlib license
+- Microsoft D3D12 Agility SDK (bin/D3D12) and Visual C++ runtime: Microsoft's terms
+- MFG Unlocker by dashdogy, if added: MIT for its own code; it also holds Intel
+  XeSS data under Intel's license. Ship its LICENSE and NOTICE.md with it.
+
+Code and ideas taken from other builds of this program (all GPL-3.0-or-later; the
+source files say where):
+- vodka (skuza-oss): threaded untiling, an AMD fix, the shader compile memory guard,
+  keeping the screen awake
+- Liveleek: placed render targets and card memory changes
+- LarpCity: sun shadow fix and keyboard changes (some by way of vodka and Larp City All-in-One)
+- Larp City All-in-One and larp-winner: keyboard driving, the key-press fix and the
+  field of view hook
+- Nerr 5.1: reflections at global illumination high and ultra
+
+Atlas Package
+Copyright (c) 2026 Atlas Package Contributors
+Licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later).
+"Includes Atlas Package (Atlas, Mid-Layer, Loom) — GPL-3.0-or-later"
+ciips/ATLAS (its own git host)
