@@ -4925,6 +4925,15 @@ fn lookup(address: u64, len: u64, end: u64) -> Option<Arc<Shadow>> {
             if old.is_some() {
                 crate::descriptor::stage::changed(key.0, entry.end);
             }
+            // In CARDED before another thread can find the copy (a write it
+            // makes marks the card copy dirty; card_dirty only sends what
+            // CARDED names, so a write between the two was never sent).
+            // After LarpCity (larpcity/larp 1af474e, #5561, GPL-3.0).
+            if copy.card.is_some() {
+                let mut carded = CARDED.lock().unwrap_or_else(|e| e.into_inner());
+                carded.retain(|weak| weak.strong_count() > 0);
+                carded.push(Arc::downgrade(&copy));
+            }
             entry.shadow = Some(copy.clone());
             drop(map);
             match sends {
@@ -4950,9 +4959,6 @@ fn lookup(address: u64, len: u64, end: u64) -> Option<Arc<Shadow>> {
             }
             if let Some(old) = old {
                 crate::host::retire(old);
-            }
-            if copy.card.is_some() {
-                CARDED.lock().unwrap_or_else(|e| e.into_inner()).push(Arc::downgrade(&copy));
             }
             crate::cardmem::placeline::note(&copy);
             note_small(&copy);
