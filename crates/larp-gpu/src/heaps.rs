@@ -371,7 +371,7 @@ fn put_back(kind: usize, heap: usize, mut at: u64, mut len: u64) {
 fn tight_card_pressure() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("LARP_HEAP_TIGHT").is_none_or(|v| v != "0"))
-        && crate::cardmem::figures().is_some_and(|f| f.budget > 0 && f.budget < 9 << 30 && f.used > f.target())
+        && crate::cardmem::small_over_target()
 }
 
 /// LNX-xsp `LARP_FREE_EMPTY_OVER_GB` (default 1, `0` off): the card's use

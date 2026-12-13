@@ -112,8 +112,81 @@ pub(crate) const HEIGHT: usize = 9;
 fn rows(c: char) -> [u8; HEIGHT] {
     let code = c as u32;
     if !(0x20..0x7F).contains(&code) {
-        return [0x1F, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1F, 0, 0];
+        return accented(c).unwrap_or([0x1F, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1F, 0, 0]);
     }
+    ascii_rows(c)
+}
+
+/// LNX-xsp (the menu's French and Romanian): the letters with marks, made
+/// from the ASCII ones. Small letters take a two-row mark above (rows 0 and
+/// 1 are free over them); capitals are pressed to six rows under a one-row
+/// mark. Cedilla and comma go below the baseline.
+fn accented(c: char) -> Option<[u8; HEIGHT]> {
+    #[derive(Clone, Copy)]
+    enum Mark { Acute, Grave, Circumflex, Diaeresis, Breve, Cedilla, Comma }
+    use Mark::*;
+    let (base, mark) = match c {
+        'á' => ('a', Acute), 'à' => ('a', Grave), 'â' => ('a', Circumflex), 'ä' => ('a', Diaeresis), 'ă' => ('a', Breve),
+        'é' => ('e', Acute), 'è' => ('e', Grave), 'ê' => ('e', Circumflex), 'ë' => ('e', Diaeresis),
+        'î' => ('ı', Circumflex), 'ï' => ('ı', Diaeresis), 'í' => ('ı', Acute),
+        'ô' => ('o', Circumflex), 'ö' => ('o', Diaeresis), 'ó' => ('o', Acute),
+        'ù' => ('u', Grave), 'û' => ('u', Circumflex), 'ü' => ('u', Diaeresis), 'ú' => ('u', Acute),
+        'ÿ' => ('y', Diaeresis), 'ç' => ('c', Cedilla),
+        'ș' | 'ş' => ('s', Comma), 'ț' | 'ţ' => ('t', Comma),
+        'Á' => ('A', Acute), 'À' => ('A', Grave), 'Â' => ('A', Circumflex), 'Ă' => ('A', Breve),
+        'É' => ('E', Acute), 'È' => ('E', Grave), 'Ê' => ('E', Circumflex), 'Ë' => ('E', Diaeresis),
+        'Î' => ('I', Circumflex), 'Ï' => ('I', Diaeresis), 'Ô' => ('O', Circumflex),
+        'Ù' => ('U', Grave), 'Û' => ('U', Circumflex), 'Ü' => ('U', Diaeresis),
+        'Ç' => ('C', Cedilla), 'Ș' | 'Ş' => ('S', Comma), 'Ț' | 'Ţ' => ('T', Comma),
+        '’' | '‘' => return Some(ascii_rows('\'')),
+        'œ' => return Some([0, 0, 0b01010, 0b10101, 0b10111, 0b10100, 0b01011, 0, 0]),
+        '«' => return Some([0, 0, 0, 0b00101, 0b01010, 0b10100, 0b01010, 0b00101, 0]),
+        '»' => return Some([0, 0, 0, 0b10100, 0b01010, 0b00101, 0b01010, 0b10100, 0]),
+        _ => return None,
+    };
+    let mut out = if base == 'ı' {
+        // A dotless i, the mark in place of the dot.
+        [0, 0, 0b01100, 0b00100, 0b00100, 0b00100, 0b01110, 0, 0]
+    } else {
+        ascii_rows(base)
+    };
+    let capital = base.is_ascii_uppercase();
+    match mark {
+        Cedilla => (out[7], out[8]) = (0b00100, 0b01100),
+        Comma => (out[7], out[8]) = (0b00100, 0b01000),
+        _ if capital => {
+            // Rows 1 and 2 as one, the letter down a row, the mark on top.
+            let merged = [out[0], out[1] | out[2], out[3], out[4], out[5], out[6]];
+            out[1..7].copy_from_slice(&merged);
+            out[0] = match mark {
+                Acute => 0b00110,
+                Grave => 0b01100,
+                Circumflex => 0b01010,
+                Diaeresis => 0b10001,
+                _ => 0b01110, // breve
+            };
+        }
+        _ => {
+            (out[0], out[1]) = match mark {
+                Acute => (0b00010, 0b00100),
+                Grave => (0b01000, 0b00100),
+                Circumflex => (0b00100, 0b01010),
+                Diaeresis => (0, 0b01010),
+                _ => (0b10001, 0b01110), // breve
+            };
+        }
+    }
+    Some(out)
+}
+
+/// Whether the font draws `c` (not as a box).
+#[cfg(test)]
+pub(crate) fn has(c: char) -> bool {
+    (0x20..0x7F).contains(&(c as u32)) || accented(c).is_some()
+}
+
+fn ascii_rows(c: char) -> [u8; HEIGHT] {
+    let code = c as u32;
     let mut out = [0u8; HEIGHT];
     for (row, text) in GLYPHS[(code - 0x20) as usize]
         .split('/')

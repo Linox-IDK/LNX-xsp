@@ -1,0 +1,878 @@
+; LNX-xsp F10 menu text. '= ' English, '> ' translation. Missing lines stay in English.
+
+= Picture
+> Imagine
+= Controls
+> Control
+= Extras
+> Extra
+= Misc
+> Diverse
+= Settings
+> Setări
+= Keybinds
+> Taste
+= LNX fixes
+> Reparații
+= Shadows
+> Umbre
+= Lighting
+> Lumini
+= Textures
+> Texturi
+= Detail
+> Detalii
+= Water
+> Apă
+= Ray tracing
+> Ray tracing
+= Engine
+> Motor
+= Controller, camera and mouse.
+> Controler, cameră și mouse.
+= Off unless turned on here. Takes effect at the next start.
+> Oprit dacă nu e pornit aici. Se aplică la următoarea pornire.
+= Other things.
+> Alte opțiuni.
+= How the menu and panels look.
+> Cum arată meniul și panourile.
+= Read in the title's code.
+> Citit din codul jocului.
+= LNX-xsp fixes. Default: as extra-env.txt. Next start.
+> Reparații LNX-xsp. Implicit: ca în extra-env.txt. La următoarea pornire.
+= The game's shadows. Effect not confirmed for all.
+> Umbrele jocului. Efect neconfirmat pentru toate.
+= Lighting, fog and reflections. Effect not confirmed for all.
+> Lumini, ceață și reflexii. Efect neconfirmat pentru toate.
+= Textures and their distances. Effect not confirmed for all.
+> Texturi și distanțele lor. Efect neconfirmat pentru toate.
+= Objects, trees, hair, vehicles. Effect not confirmed for all.
+> Obiecte, copaci, păr, vehicule. Efect neconfirmat pentru toate.
+= The game's water. Effect not confirmed for all.
+> Apa jocului. Efect neconfirmat pentru toate.
+= The game's ray tracing. Effect not confirmed for all.
+> Ray tracing-ul jocului. Efect neconfirmat pentru toate.
+= The game's engine switches. Effect not confirmed for all.
+> Opțiunile motorului jocului. Efect neconfirmat pentru toate.
+= Restart now
+> Repornește
+= Click again to restart
+> Clic din nou: repornire
+= Quit game
+> Ieșire
+= Click again to quit
+> Clic din nou: ieșire
+= settings
+> setări
+= environment
+> mediu
+= now, resets
+> acum, resetare
+= next start
+> la repornire
+= Up/Down move     Left/Right tab     Enter change     Esc close
+> Sus/Jos mută    Stânga/Dreapta tab    Enter schimbă    Esc închide
+= Left/Right choose     Enter set     Esc cancel
+> Stânga/Dreapta alege     Enter setează     Esc anulează
+= Closes the game. Unsaved progress is lost: save in the game first.
+> Închide jocul. Progresul nesalvat se pierde: salvează întâi în joc.
+= Closes the game and starts it again, for settings that wait for the next start. Unsaved progress is lost: save in the game first.
+> Închide jocul și îl pornește din nou, pentru setările care așteaptă următoarea pornire. Progresul nesalvat se pierde: salvează întâi în joc.
+= Fixed by {} in the environment; the file's value is not used.
+> Fixat de {} în mediu; valoarea din fișier nu e folosită.
+= This run: {}.
+> Sesiunea asta: {}.
+= Takes effect at once.
+> Se aplică imediat.
+= Takes effect at once: the title makes its renderer's resources again.
+> Se aplică imediat: jocul își reface resursele de randare.
+= Takes effect at the next start ({}).
+> Se aplică la următoarea pornire ({}).
+= the title makes its window and back buffers at this size once, at start
+> jocul își creează fereastra și bufferele la această mărime o singură dată, la pornire
+= No hooks for this build: the title's settings are not changed.
+> Fără hook-uri pentru această versiune: setările jocului nu se schimbă.
+= Typed {}: Enter sets {}%
+> Tastat {}: Enter setează {}%
+= Type a number from 10 to 300.
+> Tastează un număr de la 10 la 300.
+= Not changed.
+> Neschimbat.
+= The shipped keys are back.
+> Tastele originale au revenit.
+= Keyboard and mouse. Saved to bindings.ini at once.
+> Tastatură și mouse. Salvat în bindings.ini imediat.
+= Mouse and keyboard is off.
+> Tastatura și mouse-ul sunt oprite.
+= press a key...
+> apasă o tastă...
+= not bound
+> neasignată
+= Put the shipped keys back
+> Pune la loc tastele originale
+= Press Enter, then the key or mouse button you want.
+> Apasă Enter, apoi tasta sau butonul de mouse dorit.
+= Delete removes the binding. Esc cancels.
+> Delete șterge asignarea. Esc anulează.
+= Button pictures on screen follow at the next start.
+> Iconițele butoanelor se schimbă la următoarea pornire.
+= Set keyboard = on in options.ini and start the game again.
+> Pune keyboard = on în options.ini și repornește jocul.
+= Without the launcher: set LARP_MNK_BINDINGS to a bindings.ini path.
+> Fără launcher: setează LARP_MNK_BINDINGS la calea unui bindings.ini.
+= default
+> implicit
+= title
+> joc
+= off
+> oprit
+= on
+> pornit
+= auto
+> auto
+= none
+> nimic
+= quality
+> calitate
+= balanced
+> echilibrat
+= performance
+> performanță
+= ultra performance
+> ultra performanță
+= native (DLAA)
+> nativ (DLAA)
+= reduced
+> redus
+= full
+> complet
+= ultra
+> ultra
+= low
+> scăzut
+= medium
+> mediu
+= high
+> ridicat
+= keyboard
+> tastatură
+= DLSS where the card has it, else FSR
+> DLSS dacă placa îl are, altfel FSR
+= on where bin/mfg/MFGUnlocker.dll is there
+> pornit dacă există bin/mfg/MFGUnlocker.dll
+= no cap
+> fără limită
+= Windows SDR white
+> alb SDR din Windows
+= display
+> ecran
+= system
+> sistem
+= English
+> Engleză
+= French
+> Franceză
+= German
+> Germană
+= Italian
+> Italiană
+= Spanish
+> Spaniolă
+= Spanish (Mexico)
+> Spaniolă (Mexic)
+= Portuguese (Brazil)
+> Portugheză (Brazilia)
+= Polish
+> Poloneză
+= Russian
+> Rusă
+= Japanese
+> Japoneză
+= Korean
+> Coreeană
+= Chinese (simplified)
+> Chineză (simplificată)
+= Chinese (traditional)
+> Chineză (tradițională)
+= english
+> engleză
+= french
+> franceză
+= romanian
+> română
+= dark
+> închis
+= black
+> negru
+= navy
+> bleumarin
+= purple
+> mov
+= green
+> verde
+= red
+> roșu
+= gray
+> gri
+= picture
+> imagine
+= blue
+> albastru
+= cyan
+> cyan
+= orange
+> portocaliu
+= white
+> alb
+= magenta
+> magenta
+= boost
+> boost
+= off; on with frame generation
+> oprit; pornit cu generarea de cadre
+= 1 level down
+> 1 nivel mai jos
+= 2 levels down
+> 2 niveluri mai jos
+= blocks
+> blocuri
+= tighter
+> mai strâns
+= soft
+> moale
+= Menu language
+> Limba meniului
+= Language of the F10 menu (not the game's: Game language). English, French or Romanian.
+> Limba meniului F10 (nu a jocului: Limba jocului). Engleză, franceză sau română.
+= Resolution
+> Rezoluție
+= Output size the title renders at: its window, its back buffers and the targets sized from the output (the render size is a part of it).
+> Mărimea de ieșire a jocului: fereastra, bufferele și țintele calculate după ieșire (mărimea de randare e o parte din ea).
+= Frame-rate cap
+> Limită de cadre/s
+= Frames a second the title aims for: the frame interval it asks for and the least step of its game clock.
+> Cadre pe secundă țintite de joc: intervalul dintre cadre și cel mai mic pas al ceasului său.
+= Upscaler
+> Upscaler
+= What upscales the picture: NVIDIA DLSS, or AMD FSR (FSR 4 on the AMD cards that have it, else FSR 3.1), in place of the title's own, which renders at two thirds of the output size (off). dlss-rr: DLSS Ray Reconstruction (denoises and upscales from the G-buffer's guides; Super Resolution stands in where they or the camera are missing).
+> Ce mărește imaginea: NVIDIA DLSS sau AMD FSR (FSR 4 pe plăcile AMD care îl au, altfel FSR 3.1), în locul celui al jocului, care randează la două treimi din ieșire (oprit). dlss-rr: DLSS Ray Reconstruction (curăță zgomotul și mărește folosind ghidurile G-buffer-ului; Super Resolution preia unde lipsesc ele sau camera).
+= Upscaler mode
+> Modul upscaler-ului
+= Render size while DLSS or FSR upscales, each side as a part of the output's: native (DLAA with DLSS, native AA with FSR) 1, quality 0.667, balanced 0.58, performance 0.5, ultra performance 0.333, to the nearest multiple of 16 pixels. Native looks best and costs the most.
+> Mărimea de randare cu DLSS sau FSR, fiecare latură ca parte din ieșire: nativ (DLAA cu DLSS, AA nativ cu FSR) 1, calitate 0.667, echilibrat 0.58, performanță 0.5, ultra performanță 0.333, la cel mai apropiat multiplu de 16 pixeli. Nativ arată cel mai bine și costă cel mai mult.
+= Upscaler sharpening
+> Claritatea upscaler-ului
+= Sharpening of the upscaled picture: FSR's own under FSR, NVIDIA Image Scaling's under DLSS, none with the title's own upscaler. The title's own sharpening never runs with an upscaler.
+> Claritatea imaginii mărite: a FSR sub FSR, a NVIDIA Image Scaling sub DLSS, niciuna cu upscaler-ul jocului. Claritatea jocului nu rulează niciodată cu un upscaler.
+= Exposure (EV)
+> Expunere (EV)
+= Live brightness offset in EV for the finished picture (-2.0 to +2.0 EV). Works immediately without restarting.
+> Ajustare de luminozitate în EV a imaginii finale (-2.0 până la +2.0 EV). Merge imediat, fără repornire.
+= Frame generation
+> Generare de cadre
+= Pictures generated between the title's frames: one to five to each (2x to 6x; FSR makes one, DLSS past 2x needs an RTX 50 card and is held to what the driver gives). Needs DLSS or FSR upscaling.
+> Cadre generate între cadrele jocului: unul până la cinci pentru fiecare (2x până la 6x; FSR face unul, DLSS peste 2x cere o placă RTX 50 și e limitat la ce dă driverul). Cere upscaling DLSS sau FSR.
+= Frame generator
+> Generator de cadre
+= What generates the pictures between the title's frames: NVIDIA DLSS frame generation (through NVIDIA Streamline, which shows and paces them; RTX 40 and 50 cards) or AMD FSR's (any card; shown by the layer); or Skodar: DLSS frame generation as the larp-framegen build drives Streamline (RTX 40 and 50; try it if DLSS misbehaves; taken at the next start). Or MVFG: the layer's own, from the title's motion vectors, any card (GTX, RTX 20/30, AMD, Intel), up to 4x (from LarpCity). Each works with either upscaler.
+> Ce generează cadrele dintre cele ale jocului: generarea de cadre NVIDIA DLSS (prin NVIDIA Streamline, care le afișează și le ritmează; plăci RTX 40 și 50) sau cea AMD FSR (orice placă; afișată de strat); sau Skodar: DLSS condus de Streamline ca în larp-framegen (RTX 40 și 50; încearcă-l dacă DLSS se poartă ciudat; aplicat la următoarea pornire). Sau MVFG: a stratului, din vectorii de mișcare ai jocului, orice placă (GTX, RTX 20/30, AMD, Intel), până la 4x (din LarpCity). Fiecare merge cu ambele upscalere.
+= The title's ray-traced shadows and lighting: full as the console preset has it; reduced turns its ray-traced shadows off; off turns every ray-traced switch off (faster, flatter lighting).
+> Umbrele și luminile ray-traced ale jocului: complet ca presetarea de consolă; redus oprește umbrele ray-traced; oprit oprește tot ray tracing-ul (mai rapid, lumină mai plată).
+= Graphics
+> Grafică
+= Ultra holds every quality setting of the title that has an ultra level at ultra, and its ray-traced switches on, whatever the Untested page says. Costs frame rate. Performance puts the title's heavy quality settings one level under its own and detail distances at 0.75; low puts them at their lowest and distances at 0.5: for slower cards. A value set on the Untested page wins over these two.
+> Ultra pune fiecare setare a jocului care are nivel ultra pe ultra, și ray tracing-ul pornit, orice ar spune pagina Untested. Costă cadre/s. Performanță pune setările grele cu un nivel mai jos și distanțele de detaliu la 0.75; scăzut le pune la minim și distanțele la 0.5: pentru plăci mai lente. O valoare setată pe pagina Untested are prioritate.
+= Fullscreen
+> Ecran complet
+= A borderless window over the whole monitor. Alt+Enter also switches the window, without changing this setting.
+> O fereastră fără margini pe tot monitorul. Alt+Enter comută și el fereastra, fără să schimbe setarea.
+= MFG Unlocker
+> MFG Unlocker
+= Someone else's mod (github.com/dashdogy/MFG-Unlocker, MIT), not included: put its release's MFGUnlocker.dll in bin/mfg. It brings DLSS multi frame generation to RTX 40, DLSS frame generation to RTX 30 and 20, and XeSS multi frame generation to other cards, through Streamline (Frame generator: dlss). Loaded at the start, before the game's device, so a change here takes effect at the next start; its own menu opens with F7. Loaded, the layer's own RTX 40 unlock stands aside. NVIDIA does not support what it does.
+> Modul altcuiva (github.com/dashdogy/MFG-Unlocker, MIT), neinclus: pune MFGUnlocker.dll din release-ul lui în bin/mfg. Aduce generarea multiplă DLSS pe RTX 40, generarea DLSS pe RTX 30 și 20, și generarea multiplă XeSS pe alte plăci, prin Streamline (Generator de cadre: dlss). Încărcat la pornire, înaintea device-ului jocului: o schimbare aici se aplică la următoarea pornire; meniul lui se deschide cu F7. Încărcat, deblocarea RTX 40 a stratului se dă la o parte. NVIDIA nu susține ce face.
+= DLSS multi frame generation
+> Generare multiplă DLSS
+= On an RTX 40 card: lets DLSS frame generation make 3x to 6x, as the MFG Unlocker does (Streamline's maximum and one check of NVIDIA's model changed in memory; nothing changes if their versions do not match). Turning it on takes effect at the next start, as Streamline reads its maximum when it starts; turned off, frame generation stays at 2x for the rest of the run. RTX 40 has no hardware pacing for more than 2x: pacing and latency may be worse. RTX 50 cards have it already.
+> Pe o placă RTX 40: lasă generarea DLSS să facă 3x până la 6x, ca MFG Unlocker (maximul Streamline și o verificare a modelului NVIDIA schimbate în memorie; nimic nu se schimbă dacă versiunile nu se potrivesc). Pornirea se aplică la următoarea pornire; oprit, generarea rămâne la 2x restul sesiunii. RTX 40 nu are ritmare hardware peste 2x: ritmul și latența pot fi mai rele. Plăcile RTX 50 o au deja.
+= Memory Saver
+> Economie de memorie
+= Releases unused system memory sooner. Auto turns it on with 32 GB of installed RAM or less.
+> Eliberează mai repede memoria de sistem nefolosită. Auto o pornește cu 32 GB RAM sau mai puțin.
+= Speckle filter
+> Filtru de puncte
+= Cleans lone white or black dots (in dark rooms, reflections, glass) by comparing each pixel with those around it. Costs a little GPU and can remove or soften fine bright detail.
+> Curăță punctele albe sau negre izolate (camere întunecate, reflexii, sticlă) comparând fiecare pixel cu vecinii. Costă puțin GPU și poate șterge sau înmuia detaliile fine luminoase.
+= Driving camera
+> Camera la condus
+= The camera in a vehicle: auto stays where you put it for 1.5 s after you move the mouse, then centres smoothly; off never re-centres; on is the title's own. Build 1.0.2.1 only.
+> Camera în vehicul: auto rămâne unde o pui 1,5 s după ce miști mouse-ul, apoi se centrează lin; oprit nu se mai centrează; pornit e cea a jocului. Doar versiunea 1.0.2.1.
+= Button icons
+> Iconițe butoane
+= Which button pictures the game shows: your keys (bindings.ini), PlayStation symbols, or xbox for the game's own Xbox ones. Switching between keyboard and PlayStation takes effect at the next start.
+> Ce iconițe de butoane arată jocul: tastele tale (bindings.ini), simbolurile PlayStation sau xbox pentru cele ale jocului. Schimbarea între tastatură și PlayStation se aplică la următoarea pornire.
+= DualSense triggers
+> Trăgaci DualSense
+= The PlayStation version's trigger effects, vehicle notch, light bar and rumble on a DualSense. Takes effect at the next start.
+> Efectele trăgacilor din versiunea PlayStation, treapta vehiculelor, bara de lumină și vibrațiile pe un DualSense. Se aplică la următoarea pornire.
+= DualSense light bar
+> Bara de lumină DualSense
+= The colour of a DualSense light bar. Takes effect at the next start.
+> Culoarea barei de lumină a unui DualSense. Se aplică la următoarea pornire.
+= Mouse capture
+> Captură mouse
+= Holds the cursor inside the game while you play (F2 also frees it). Takes effect at the next start.
+> Ține cursorul în joc cât joci (F2 îl eliberează și el). Se aplică la următoarea pornire.
+= Field of view
+> Câmp vizual
+= How wide the camera sees, as a part of the game's own: any whole number from 10% to 300%. Press Enter, then type it or use Left/Right. Aiming and scopes still zoom. Wider costs speed.
+> Cât de larg vede camera, ca parte din cea a jocului: orice număr întreg de la 10% la 300%. Apasă Enter, apoi tastează-l sau folosește Stânga/Dreapta. Ochirea și lunetele tot măresc. Mai larg costă viteză.
+= Draw while shaders build
+> Desenează cât se fac shaderele
+= Skips a thing until its shader is built instead of waiting for it: fewer stalls, brief pop-in. Takes effect at the next start.
+> Sare un obiect până îi e gata shaderul în loc să-l aștepte: mai puține blocaje, apariție scurtă întârziată. Se aplică la următoarea pornire.
+= Make GPU heaps ahead
+> Pregătește heap-uri GPU
+= Fewer hitches, but memory use grows over a long session. Takes effect at the next start.
+> Mai puține sacadări, dar memoria folosită crește într-o sesiune lungă. Se aplică la următoarea pornire.
+= Background work on spare cores
+> Lucru pe nuclee libere
+= Moves shader and storage work to other cores after warm-up. Tuned on one CPU. Takes effect at the next start.
+> Mută lucrul shaderelor și al stocării pe alte nuclee după încălzire. Reglat pe un singur CPU. Se aplică la următoarea pornire.
+= Reserve cores for rendering
+> Rezervă nuclee pentru randare
+= Keeps cores for the render threads. Made stutter worse on some CPUs. Takes effect at the next start.
+> Păstrează nuclee pentru firele de randare. A înrăutățit sacadările pe unele CPU-uri. Se aplică la următoarea pornire.
+= Kept texture limit
+> Limită texturi păstrate
+= Caps the textures kept after use. A low cap can flicker ground black. Takes effect at the next start.
+> Limitează texturile păstrate după folosire. O limită mică poate face solul să clipească negru. Se aplică la următoarea pornire.
+= Frame gen: dilated motion
+> Generare: mișcare dilatată
+= A motion flag to try against frame generation ghosting. Takes effect at the next start.
+> Un flag de mișcare de încercat contra imaginilor fantomă ale generării. Se aplică la următoarea pornire.
+= Frame gen: jittered motion
+> Generare: mișcare cu jitter
+= Another motion flag to try against ghosting. Takes effect at the next start.
+> Alt flag de mișcare contra imaginilor fantomă. Se aplică la următoarea pornire.
+= HDR10
+> HDR10
+= HDR output on an HDR display with Windows HDR on. Takes effect at the next start.
+> Ieșire HDR pe un ecran HDR cu HDR-ul Windows pornit. Se aplică la următoarea pornire.
+= HDR UI white (nits)
+> Alb interfață HDR (niți)
+= Brightness of SDR menus and the interface in HDR. Updates while playing.
+> Luminozitatea meniurilor SDR și a interfeței în HDR. Se schimbă în timpul jocului.
+= HDR peak (nits)
+> Vârf HDR (niți)
+= Peak brightness reported to the game. Default uses Windows. Takes effect at the next start.
+> Luminozitatea maximă dată jocului. Implicit: cea din Windows. Se aplică la următoarea pornire.
+= HDR full frame (nits)
+> Cadru complet HDR (niți)
+= Full-screen brightness reported to the game. Default uses Windows. Takes effect at the next start.
+> Luminozitatea pe tot ecranul dată jocului. Implicit: cea din Windows. Se aplică la următoarea pornire.
+= HDR black floor (nits)
+> Negru minim HDR (niți)
+= Minimum display luminance reported to the game. Default uses Windows. Takes effect at the next start.
+> Luminanța minimă a ecranului dată jocului. Implicit: cea din Windows. Se aplică la următoarea pornire.
+= Intro video
+> Video de intro
+= Texture cache cap
+> Limită cache texturi
+= Most video memory kept for textures not on screen any more. Lower frees memory; textures may load in again when you come back. no cap: the card's room decides.
+> Memoria video maximă păstrată pentru texturile care nu mai sunt pe ecran. Mai jos eliberează memorie; texturile se pot reîncărca când revii. fără limită: decide spațiul de pe placă.
+= Game language
+> Limba jocului
+= Language of the game's text and subtitles (and voices where the game has them). system: your Windows language. Takes effect at the next start.
+> Limba textelor și subtitrărilor jocului (și a vocilor unde jocul le are). sistem: limba Windows-ului. Se aplică la următoarea pornire.
+= Menu background
+> Fundalul meniului
+= Background of the F10 menu, the compiling screen and the F9 panel. picture: opens a window to pick your own picture, any size.
+> Fundalul meniului F10, al ecranului de compilare și al panoului F9. imagine: deschide o fereastră ca să alegi o imagine, orice mărime.
+= Menu color
+> Culoarea meniului
+= Colour of the tabs, bars and values in the F10 menu, the compiling screen and the F9 panel.
+> Culoarea taburilor, barelor și valorilor din meniul F10, ecranul de compilare și panoul F9.
+= Lens flare
+> Lens flare
+= Turns the lens flare off. Takes effect at the next start.
+> Oprește lens flare-ul. Se aplică la următoarea pornire.
+= Aiming vignette
+> Vignetă la ochire
+= Turns off the dark edges when aiming or moving fast. Takes effect at the next start.
+> Oprește marginile întunecate la ochire sau la viteză mare. Se aplică la următoarea pornire.
+= Depth of field
+> Adâncime de câmp
+= Experimental (vodka). Off: no depth-of-field blur, everything stays in focus. Takes effect at the next start; the shaders it changes are translated again once.
+> Experimental (vodka). Oprit: fără blur de adâncime, totul rămâne clar. Se aplică la următoarea pornire; shaderele schimbate se retraduc o dată.
+= Dark screen edges
+> Margini întunecate
+= Experimental, partial (vodka): if square blocks show, turn it back on. Off: the top, bottom and sides are not darkened. Takes effect at the next start; the shaders it changes are translated again once.
+> Experimental, parțial (vodka): dacă apar blocuri pătrate, pornește-l la loc. Oprit: sus, jos și lateralele nu se întunecă. Se aplică la următoarea pornire; shaderele schimbate se retraduc o dată.
+= Heat haze
+> Vălul de căldură
+= Experimental (vodka). Off: skips heat shimmer distortion while keeping sky and atmosphere intact. Takes effect at the next start; the shaders it changes are translated again once.
+> Experimental (vodka). Oprit: sare distorsiunea de căldură, păstrând cerul și atmosfera intacte. Se aplică la următoarea pornire; shaderele schimbate se retraduc o dată.
+= Even frame pacing
+> Ritm egal al cadrelor
+= Never starts a frame early to catch up: less judder with frame generation. Takes effect at the next start.
+> Nu începe niciodată un cadru mai devreme ca să recupereze: mai puține smucituri cu generarea de cadre. Se aplică la următoarea pornire.
+= Reflex frame limit
+> Limită cadre Reflex
+= Reflex holds the frame-rate cap, as NVIDIA asks with frame generation. Takes effect at the next start.
+> Reflex ține limita de cadre/s, cum cere NVIDIA cu generarea de cadre. Se aplică la următoarea pornire.
+= Extra sharpening
+> Claritate în plus
+= Sharpens the finished picture, under the interface. Takes effect at the next start.
+> Face imaginea finală mai clară, sub interfață. Se aplică la următoarea pornire.
+= Colour boost
+> Culori intensificate
+= Vibrance: dull colours get stronger. Takes effect at the next start.
+> Vibranță: culorile șterse devin mai puternice. Se aplică la următoarea pornire.
+= First-person view
+> Vedere la persoana întâi
+= The view from the character's eyes, on foot and driving. F6 switches it too.
+> Vederea din ochii personajului, pe jos și la condus. F6 o comută și el.
+= Weather fix
+> Reparație vreme
+= Releases stuck weather and keeps seasons in step with the story. Takes effect at the next start.
+> Deblochează vremea blocată și ține anotimpurile în pas cu povestea. Se aplică la următoarea pornire.
+= DLSS model
+> Model DLSS
+= Which DLSS model upscales. Try another if thin wires glow or smear. Takes effect at the next start.
+> Ce model DLSS mărește imaginea. Încearcă altul dacă firele subțiri strălucesc sau se întind. Se aplică la următoarea pornire.
+= Skip the game's TAA
+> Sari peste TAA-ul jocului
+= Turns the game's own anti-aliasing off while DLSS or FSR upscales. May sharpen thin wires. Takes effect at the next start.
+> Oprește anti-aliasing-ul jocului cât DLSS sau FSR mărește. Poate face firele subțiri mai clare. Se aplică la următoarea pornire.
+= Remove vignette
+> Elimină vigneta
+= No darkened screen corners. Takes effect at the next start.
+> Fără colțuri de ecran întunecate. Se aplică la următoarea pornire.
+= RT structures built for tracing
+> Structuri RT pentru trasare
+= Slower to build, faster to trace. Takes effect at the next start.
+> Mai lente de construit, mai rapide de trasat. Se aplică la următoarea pornire.
+= Reuse ray-tracing structures
+> Refolosește structurile RT
+= Reuses structures the game loads again. Takes effect at the next start.
+> Refolosește structurile pe care jocul le reîncarcă. Se aplică la următoarea pornire.
+= NVIDIA Reflex
+> NVIDIA Reflex
+= The driver starts each frame's game tick as late as the card can take the frame, so what the pad does shows sooner. Boost also holds the card at its highest clock. NVIDIA cards.
+> Driverul pornește calculul fiecărui cadru cât mai târziu poate placa, așa că acțiunile tale apar mai repede. Boost ține și placa la frecvența maximă. Plăci NVIDIA.
+= Texture detail
+> Detaliul texturilor
+= Streamed textures one or two levels coarser than the title asks for, at every distance: each level down takes about three quarters off the nearest textures' memory on the card. For a card whose memory fills (the VRAM row of the panel, F9).
+> Texturi încărcate cu unul sau două niveluri mai grosiere decât cere jocul, la orice distanță: fiecare nivel în minus scade cam trei sferturi din memoria texturilor apropiate. Pentru o placă a cărei memorie se umple (rândul VRAM din panou, F9).
+= Render scale (title's)
+> Scară de randare (joc)
+= The title's own render size as a part of the output size; while DLSS or FSR upscales its size is used instead.
+> Mărimea de randare a jocului ca parte din ieșire; cu DLSS sau FSR se folosește mărimea lor.
+= Temporal anti-aliasing
+> Anti-aliasing temporal
+= The title's temporal anti-aliasing: 0 turns it off, above 0 on (1 is the title's default).
+> Anti-aliasing-ul temporal al jocului: 0 îl oprește, peste 0 pornit (1 e implicitul jocului).
+= Motion blur
+> Blur de mișcare
+= The title's motion blur.
+> Blur-ul de mișcare al jocului.
+= Motion blur limit
+> Limita blur-ului de mișcare
+= Longest blur, the limit of the motion blur's length (the title's default is 16).
+> Cel mai lung blur, limita lungimii lui (implicitul jocului e 16).
+= Motion blur scale
+> Puterea blur-ului de mișcare
+= Strength of the motion blur, a factor on its length (the title's default is 1).
+> Puterea blur-ului de mișcare, un factor pe lungimea lui (implicitul jocului e 1).
+= Gamma
+> Gamma
+= The picture's gamma, 2.4 at the title's default of 15 (gamma x 0.0533 + 1.6).
+> Gamma imaginii, 2.4 la implicitul jocului de 15 (gamma x 0.0533 + 1.6).
+= Sync interval
+> Interval de sincronizare
+= Display refreshes a frame; it sets the frame rate only while the frame-rate cap is 0.
+> Reîmprospătări de ecran pe cadru; setează cadrele/s doar cât limita de cadre/s e 0.
+= Threaded list recording
+> Înregistrare pe mai multe fire
+= Records and translates the game's draw lists on worker threads: smoother play, better 1% lows (from Vodka). Takes effect at the next start.
+> Înregistrează și traduce listele de desenare ale jocului pe fire de lucru: joc mai fluid, 1% low mai bun (din Vodka). Se aplică la următoarea pornire.
+= Tiled shadow pairs
+> Perechi de umbre pe dale
+= No square or 16x16 stair-step shadows on NVIDIA (from LarpCity). Turn off if foliage or cloth shadows look dark and blocky. Takes effect at the next start.
+> Fără umbre pătrate sau în trepte 16x16 pe NVIDIA (din LarpCity). Oprește-l dacă umbrele frunzelor sau hainelor par întunecate și pătrățoase. Se aplică la următoarea pornire.
+= VRAM residency tiers
+> Niveluri de rezidență VRAM
+= Windows keeps frame targets in video memory and evicts cold memory first (from LarpCity). Takes effect at the next start.
+> Windows ține țintele de cadru în memoria video și scoate întâi memoria folosită rar (din LarpCity). Se aplică la următoarea pornire.
+= Frame gen queue lock
+> Blocare coadă (generare)
+= One graphics-queue submit or present at a time with frame generation, against a driver crash (from LarpCity). Takes effect at the next start.
+> O singură trimitere sau afișare pe rând pe coada grafică cu generarea de cadre, contra unui crash de driver (din LarpCity). Se aplică la următoarea pornire.
+= Dynamic VRAM
+> VRAM dinamic
+= Streamed texture detail steps down while video memory stays full, and back up when there is room (from MiniXS). Takes effect at the next start.
+> Detaliul texturilor scade cât memoria video e plină și crește la loc când e spațiu (din MiniXS). Se aplică la următoarea pornire.
+= Drop finest textures first
+> Scoate întâi texturile fine
+= When memory is tight, kept textures leave their largest levels first. Takes effect at the next start.
+> Când memoria e puțină, texturile păstrate își pierd întâi nivelurile cele mai mari. Se aplică la următoarea pornire.
+= Sky square fix
+> Reparație pătrate pe cer
+= Fog and cloud tiles in open sky are rebuilt every frame, not left two frames old: no squares in the sky (from LarpCity). Takes effect at the next start.
+> Dalele de ceață și nori de pe cer se refac la fiecare cadru, nu rămân vechi de două cadre: fără pătrate pe cer (din LarpCity). Se aplică la următoarea pornire.
+= Dynamic texture budget
+> Buget dinamic de texturi
+= The game's budget for streamed textures and geometry follows the video memory free: it shrinks when the card is full (down to half) and grows back when there is room. Stops the slow-down when VRAM overflows in the city. Takes effect at the next start.
+> Bugetul jocului pentru texturi și geometrie urmează memoria video liberă: scade când placa e plină (până la jumătate) și crește la loc când e spațiu. Oprește încetinirea când VRAM-ul se umple în oraș. Se aplică la următoarea pornire.
+= Halo and outline fix
+> Reparație halouri și contururi
+= Render targets that share memory no longer overwrite each other's kept parts: no white or coloured outlines around trees, objects and water edges (from Vodka and LarpCity). Uses 0.5-0.9 GB more video memory. Takes effect at the next start.
+> Țintele de randare care împart memoria nu se mai suprascriu: fără contururi albe sau colorate în jurul copacilor, obiectelor și marginilor apei (din Vodka și LarpCity). Folosește 0,5-0,9 GB memorie video în plus. Se aplică la următoarea pornire.
+= Texture memory packing
+> Împachetare memorie texturi
+= Leaves less video memory reserved but empty (F9: reserved, empty). Blocks: smaller texture heaps. Tighter: each texture in the smallest gap. Not tested in game yet. Takes effect at the next start.
+> Lasă mai puțină memorie video rezervată dar goală (F9: rezervată, goală). Blocuri: heap-uri de texturi mai mici. Mai strâns: fiecare textură în cel mai mic gol. Netestat încă în joc. Se aplică la următoarea pornire.
+= Sharper textures with upscaler
+> Texturi clare cu upscaler
+= Texture level bias from the upscaler's render scale (from Vodka); soft is the milder one. Not tested in game yet. Takes effect at the next start.
+> Bias de nivel al texturilor după scara de randare a upscaler-ului (din Vodka); moale e varianta ușoară. Netestat încă în joc. Se aplică la următoarea pornire.
+= Async compute
+> Calcul asincron
+= Runs the game's compute work on a compute queue beside rendering. Can add frame rate on a busy GPU, or do nothing. Takes effect at the next start.
+> Rulează calculele jocului pe o coadă de calcul lângă randare. Poate adăuga cadre/s pe un GPU ocupat sau nimic. Se aplică la următoarea pornire.
+= Safe saves
+> Salvări sigure
+= Loads the newest complete save, and never takes a half-written one over the last good one. Takes effect at the next start.
+> Încarcă cea mai nouă salvare completă și nu ia niciodată una scrisă pe jumătate în locul ultimei bune. Se aplică la următoarea pornire.
+= Frame gen screen area
+> Zona ecranului (generare)
+= Tells DLSS frame generation which part of the screen the picture fills (from LarpCity). Takes effect at the next start.
+> Spune generării DLSS ce parte din ecran umple imaginea (din LarpCity). Se aplică la următoarea pornire.
+= Quiet Streamline warnings
+> Avertismente Streamline ascunse
+= Streamline's three harmless startup warnings go to the debug log. Takes effect at the next start.
+> Cele trei avertismente inofensive ale Streamline la pornire merg în jurnalul de debug. Se aplică la următoarea pornire.
+= Sun shadow quality
+> Calitatea umbrelor soarelui
+= Quality of the sun's shadows.
+> Calitatea umbrelor soarelui.
+= Local shadow quality
+> Calitatea umbrelor locale
+= Quality of the shadows of local lights.
+> Calitatea umbrelor luminilor locale.
+= Sun screen-space shadows
+> Umbre screen-space ale soarelui
+= Quality of the sun's screen-space shadows.
+> Calitatea umbrelor screen-space ale soarelui.
+= See-through shadow quality
+> Calitatea umbrelor transparente
+= Quality of shadows of see-through surfaces.
+> Calitatea umbrelor suprafețelor transparente.
+= Tinted see-through shadows
+> Umbre transparente colorate
+= Tinted shadows of see-through surfaces.
+> Umbre colorate ale suprafețelor transparente.
+= Grass shadows
+> Umbrele ierbii
+= Quality of grass shadows.
+> Calitatea umbrelor ierbii.
+= Long shadows
+> Umbre lungi
+= Long shadows.
+> Umbre lungi.
+= Particle shadows
+> Umbrele particulelor
+= Shadows of particles.
+> Umbrele particulelor.
+= Soft shadows
+> Umbre moi
+= Soft shadows.
+> Umbre moi.
+= Height-map shadow quality
+> Calitatea umbrelor reliefului
+= Quality of the world height-map shadows.
+> Calitatea umbrelor hărții de relief a lumii.
+= Global illumination quality
+> Calitatea iluminării globale
+= Quality of the global illumination.
+> Calitatea iluminării globale.
+= Lighting quality
+> Calitatea luminilor
+= Quality of the lighting.
+> Calitatea luminilor.
+= Volumetrics quality
+> Calitatea volumetricelor
+= Quality of volumetric effects (fog, light shafts).
+> Calitatea efectelor volumetrice (ceață, raze de lumină).
+= Volumetric lighting quality
+> Calitatea luminii volumetrice
+= Quality of the lighting of volumetric effects.
+> Calitatea luminii efectelor volumetrice.
+= Volumetric full resolution
+> Volumetrice la rezoluție maximă
+= Ray marching of volumetric effects at an unclamped resolution.
+> Ray marching pentru efectele volumetrice la rezoluție nelimitată.
+= Subsurface scattering
+> Împrăștiere sub suprafață
+= Quality of subsurface scattering (skin and the like).
+> Calitatea împrăștierii sub suprafață (piele și altele).
+= Light through thin surfaces
+> Lumină prin suprafețe subțiri
+= Quality of light through thin surfaces (leaves, cloth).
+> Calitatea luminii prin suprafețe subțiri (frunze, haine).
+= Time-of-day quality
+> Calitatea ciclului zi/noapte
+= Quality of the time-of-day effects.
+> Calitatea efectelor ciclului zi/noapte.
+= Reflection quality
+> Calitatea reflexiilor
+= Quality of reflections.
+> Calitatea reflexiilor.
+= Mirror quality
+> Calitatea oglinzilor
+= Quality of mirror reflections.
+> Calitatea reflexiilor din oglinzi.
+= Screen-space samples
+> Eșantioane screen-space
+= Samples of the screen-space reflection and occlusion.
+> Eșantioanele reflexiilor și ocluziei screen-space.
+= Lens flare resolution shift
+> Rezoluția lens flare
+= Resolution of lens flares, as a power-of-two division of the screen.
+> Rezoluția lens flare-urilor, ca împărțire a ecranului la o putere a lui doi.
+= Texture quality
+> Calitatea texturilor
+= Texture quality; no reader of it was found.
+> Calitatea texturilor; nu s-a găsit cine o citește.
+= Texture streaming quality
+> Calitatea streaming-ului
+= Quality of texture streaming.
+> Calitatea streaming-ului de texturi.
+= Texture upgrades a frame
+> Îmbunătățiri texturi/cadru
+= Texture detail upgrades the streamer makes a frame at most.
+> Numărul maxim de îmbunătățiri de detaliu al texturilor pe cadru.
+= Texture distance, all
+> Distanță texturi, toate
+= Texture detail distance scale, all textures.
+> Scara distanței de detaliu, toate texturile.
+= Texture distance, high mat.
+> Distanță texturi, mat. înalt
+= Texture detail distance scale, high-detail materials.
+> Scara distanței de detaliu, materiale foarte detaliate.
+= Texture distance, medium mat.
+> Distanță texturi, mat. mediu
+= Texture detail distance scale, medium-detail materials.
+> Scara distanței de detaliu, materiale cu detaliu mediu.
+= Texture distance, low mat.
+> Distanță texturi, mat. scăzut
+= Texture detail distance scale, low-detail materials.
+> Scara distanței de detaliu, materiale puțin detaliate.
+= Texture distance, buildings
+> Distanță texturi, clădiri
+= Texture detail distance scale, buildings.
+> Scara distanței de detaliu, clădiri.
+= Texture distance, objects
+> Distanță texturi, obiecte
+= Texture detail distance scale, objects.
+> Scara distanței de detaliu, obiecte.
+= Texture distance, HD models
+> Distanță texturi, modele HD
+= Texture detail distance scale, high-detail models.
+> Scara distanței de detaliu, modele foarte detaliate.
+= Texture distance, lone HD
+> Distanță texturi, HD izolate
+= Texture detail distance scale, high-detail models without a parent.
+> Scara distanței de detaliu, modele foarte detaliate fără părinte.
+= Texture distance, distant
+> Distanță texturi, îndepărtate
+= Texture detail distance scale, distant models.
+> Scara distanței de detaliu, modele îndepărtate.
+= Texture distance, far 1
+> Distanță texturi, departe 1
+= Texture detail distance scale, far models, level 1.
+> Scara distanței de detaliu, modele departe, nivelul 1.
+= Texture distance, far 2
+> Distanță texturi, departe 2
+= Texture detail distance scale, far models, level 2.
+> Scara distanței de detaliu, modele departe, nivelul 2.
+= Texture distance, far 3
+> Distanță texturi, departe 3
+= Texture detail distance scale, far models, level 3.
+> Scara distanței de detaliu, modele departe, nivelul 3.
+= Texture distance, far 4
+> Distanță texturi, departe 4
+= Texture detail distance scale, far models, level 4.
+> Scara distanței de detaliu, modele departe, nivelul 4.
+= Decoration texture shift
+> Rezoluție texturi decor
+= Resolution of decoration textures, as a power-of-two shift down.
+> Rezoluția texturilor de decor, ca scădere cu o putere a lui doi.
+= People texture limit
+> Limită texturi oameni
+= Highest texture quality of people.
+> Calitatea maximă a texturilor oamenilor.
+= People props texture limit
+> Limită texturi accesorii
+= Highest texture quality of people's props.
+> Calitatea maximă a texturilor accesoriilor oamenilor.
+= Vehicle texture limit
+> Limită texturi vehicule
+= Highest texture quality of vehicles.
+> Calitatea maximă a texturilor vehiculelor.
+= Weapon texture limit
+> Limită texturi arme
+= Highest texture quality of weapons.
+> Calitatea maximă a texturilor armelor.
+= Texture level bias
+> Bias nivel texturi
+= Texture level bias added by hand (below 0 sharper, above 0 blurrier).
+> Bias de nivel al texturilor adăugat manual (sub 0 mai clar, peste 0 mai neclar).
+= Parallax occlusion quality
+> Calitatea ocluziei paralaxă
+= Quality of parallax occlusion mapping.
+> Calitatea parallax occlusion mapping.
+= Object detail distance
+> Distanța detaliilor obiectelor
+= Distance scale of object detail.
+> Scara distanței detaliilor obiectelor.
+= Grass detail distance
+> Distanța detaliilor ierbii
+= Distance scale of grass detail.
+> Scara distanței detaliilor ierbii.
+= Small object cull size
+> Mărime minimă obiecte
+= Size under which small objects are not drawn.
+> Mărimea sub care obiectele mici nu se desenează.
+= Tessellation
+> Teselare
+= Tessellation level.
+> Nivelul teselării.
+= Tree quality
+> Calitatea copacilor
+= Quality of trees.
+> Calitatea copacilor.
+= Tree tessellation
+> Teselarea copacilor
+= Tessellation of trees.
+> Teselarea copacilor.
+= Imposter quality
+> Calitatea imitațiilor
+= Quality of imposters (flat stand-ins for distant objects).
+> Calitatea imitațiilor (imagini plate în locul obiectelor îndepărtate).
+= Vehicle detail bias
+> Bias detaliu vehicule
+= Detail bias of vehicles.
+> Bias-ul de detaliu al vehiculelor.
+= High-detail vehicles
+> Vehicule foarte detaliate
+= Vehicles in high detail at once.
+> Vehicule în detaliu ridicat în același timp.
+= Fur display quality
+> Calitatea blănii
+= Quality of fur.
+> Calitatea blănii.
+= Hair memory budget
+> Buget memorie păr
+= Memory budget of hair on the card.
+> Bugetul de memorie al părului pe placă.
+= Hair simulation quality
+> Calitatea simulării părului
+= Quality of the hair simulation.
+> Calitatea simulării părului.
+= Decal quality
+> Calitatea decal-urilor
+= Quality of decals.
+> Calitatea decal-urilor.
+= Deep surface quality
+> Calitatea suprafețelor adânci
+= Quality of deep surfaces (snow, mud, sand that deforms).
+> Calitatea suprafețelor adânci (zăpadă, noroi, nisip care se deformează).
+= Damage models
+> Modele de avarii
+= Damage models of vehicles and objects.
+> Modelele de avarii ale vehiculelor și obiectelor.
+= Particle quality
+> Calitatea particulelor
+= Quality of particles.
+> Calitatea particulelor.
+= Water quality
+> Calitatea apei
+= Quality of water.
+> Calitatea apei.
+= Water lighting quality
+> Calitatea luminii apei
+= Quality of the lighting of water.
+> Calitatea luminii apei.
+= Water reflection width
+> Lățimea reflexiei apei
+= Width of the water reflection.
+> Lățimea reflexiei apei.
+= Water reflection height
+> Înălțimea reflexiei apei
+= Height of the water reflection.
+> Înălțimea reflexiei apei.
+= Water screen-space reflection
+> Reflexii screen-space pe apă
+= Screen-space reflections on water.
+> Reflexii screen-space pe apă.
+= Water simulation quality
+> Calitatea simulării apei
+= Quality of the water simulation.
+> Calitatea simulării apei.
+= Water wave simulation
+> Simularea valurilor
+= Quality of the water surface wave simulation.
+> Calitatea simulării valurilor la suprafață.
+= Water tessellation
+> Teselarea apei
+= Tessellation of water.
+> Teselarea apei.
+= Ray-tracing structure quality
+> Calitatea structurilor RT
+= Quality of the ray-tracing structures.
+> Calitatea structurilor de ray tracing.
+= Ray-traced sun shadows
+> Umbre RT ale soarelui
+= Ray-traced shadows of the sun. Medium at least: Low draws blocky tiles.
+> Umbrele soarelui cu ray tracing. Măcar mediu: scăzut desenează dale pătrățoase.
+= Ray-traced local shadows
+> Umbre RT locale
+= Ray-traced shadows of local lights.
+> Umbrele luminilor locale cu ray tracing.
+= Ray-traced distant lights
+> Lumini îndepărtate RT
+= Ray-traced shadows of distant lights.
+> Umbrele luminilor îndepărtate cu ray tracing.
+= Ray-traced moving shadows
+> Umbre RT în mișcare
+= Ray-traced shadows of moving objects.
+> Umbrele obiectelor în mișcare cu ray tracing.
+= Desired frame rate
+> Cadre/s dorite
+= A frame rate the title keeps beside the cap; no reader of it was found.
+> Un număr de cadre/s pe care jocul îl ține lângă limită; nu s-a găsit cine îl citește.
+= Graphics quality preset
+> Presetare grafică
+= The title's graphics preset number; no reader of it was found.
+> Numărul presetării grafice a jocului; nu s-a găsit cine îl citește.
+= Asynchronous compute
+> Calcul asincron (joc)
+= Lets the title run work on its asynchronous compute queue.
+> Lasă jocul să ruleze lucru pe coada sa de calcul asincron.
+= Transfer queues
+> Cozi de transfer
+= Lets the title use its transfer queues.
+> Lasă jocul să-și folosească cozile de transfer.
+= Variable-rate shading
+> Shading cu rată variabilă
+= Variable-rate shading.
+> Shading cu rată variabilă.
+= Map multisampling
+> Multisampling hartă
+= Multisampling of the map.
+> Multisampling-ul hărții.
+= Sharpening strength (adv.)
+> Putere claritate (avansat)
+= A second sharpening strength, of the advanced part; no reader of it was found.
+> O a doua putere de claritate, din partea avansată; nu s-a găsit cine o citește.

@@ -15,13 +15,15 @@
 //! on the recording threads.
 
 mod font;
+mod lang;
+pub use lang::{LANGUAGES, tr, tr_in, tr_value};
 pub mod perf;
 mod picture;
 
 /// Release shown by the in-game panels and their dialogs.
 pub const RELEASE_VERSION: &str = "V4.5.2";
 /// LNX-xsp: this fork's release, on the F9 panel.
-pub const LNX_VERSION: &str = "1.0.4";
+pub const LNX_VERSION: &str = "1.0.41";
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -222,7 +224,8 @@ impl Look {
 
 /// The picked background and colour, as indices into [`BACKGROUNDS`] and
 /// [`ACCENTS`]; the menu, the compiling panel and F9 are all painted with them.
-static THEME: [std::sync::atomic::AtomicUsize; 2] = [const { std::sync::atomic::AtomicUsize::new(0) }; 2];
+/// Background, colour, and (LNX-xsp) the menu's language.
+static THEME: [std::sync::atomic::AtomicUsize; 3] = [const { std::sync::atomic::AtomicUsize::new(0) }; 3];
 
 /// dark, black, navy, purple, green, red, gray.
 const BACKGROUNDS: [[u8; 3]; 7] =

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use crate::modules::gameinput::mnk;
 use larp_game::settings::{Page, When};
-use larp_gpu::overlay::{self, Band, Panel, Row, Span, Tone};
+use larp_gpu::overlay::{self, Band, Panel, Row, Span, Tone, tr, tr_value};
 
 use super::{Pick, QUEUED, State, file, save, state};
 
@@ -157,9 +157,9 @@ pub fn typed(down: &[u8]) {
     if let Ok(n) = s.menu.typed.parse::<u32>() {
         let set = f64::from(n.clamp(10, 300)) / 100.0;
         s.menu.edit = s.opts[o].def.choices.iter().position(|c| c.value == set).map(|i| i + 1);
-        s.menu.note = Some(format!("Typed {}: Enter sets {}%", s.menu.typed, n.clamp(10, 300)));
+        s.menu.note = Some(tr("Typed {}: Enter sets {}%").replacen("{}", &s.menu.typed, 1).replacen("{}", &n.clamp(10, 300).to_string(), 1));
     } else {
-        s.menu.note = Some("Type a number from 10 to 300.".to_owned());
+        s.menu.note = Some(tr("Type a number from 10 to 300.").to_owned());
     }
     show(s);
 }
@@ -169,7 +169,7 @@ fn take_key(s: &mut State, action: usize, vk: u8) {
     let (name, label) = mnk::ACTIONS[action];
     let keys: &[u8] = match vk {
         0x1B | 0x79 => {
-            s.menu.note = Some("Not changed.".to_owned());
+            s.menu.note = Some(tr("Not changed.").to_owned());
             return;
         }
         0x2E => &[],
@@ -216,7 +216,7 @@ fn act_on_keybinds(s: &mut State, act: u32) {
             s.menu.capture = Some(Capture { action: at, stage: Stage::Release });
         } else {
             s.menu.note = Some(match mnk::reset_bindings() {
-                Ok(()) => "The shipped keys are back.".to_owned(),
+                Ok(()) => tr("The shipped keys are back.").to_owned(),
                 Err(e) => format!("Not written: {e}"),
             });
         }
@@ -267,7 +267,7 @@ fn show_keybinds(s: &State, mut rows: Vec<Row>) {
     let page = s.menu.page;
     let (at, top, n) = (s.menu.cursor[page], s.menu.top[page], keybind_rows());
     let on = n > 0;
-    let head = if on { "Keyboard and mouse. Saved to bindings.ini at once." } else { "Mouse and keyboard is off." };
+    let head = tr(if on { "Keyboard and mouse. Saved to bindings.ini at once." } else { "Mouse and keyboard is off." });
     let mut first = vec![span(LABEL_AT, head, Tone::Dim)];
     if on {
         first.push(span(WHEN_AT + 6, format!("{}/{n}", at + 1), Tone::Dim));
@@ -287,13 +287,13 @@ fn show_keybinds(s: &State, mut rows: Vec<Row>) {
                 let taking = s.menu.capture.is_some_and(|c| c.action == i && c.stage != Stage::Taken);
                 let keys = mnk::bound(name).into_iter().map(mnk::key_name).collect::<Vec<_>>().join(", ");
                 let (text, value_tone) = match (taking, keys.is_empty()) {
-                    (true, _) => ("press a key...".to_owned(), Tone::Later),
-                    (false, true) => ("not bound".to_owned(), Tone::Dim),
+                    (true, _) => (tr("press a key...").to_owned(), Tone::Later),
+                    (false, true) => (tr("not bound").to_owned(), Tone::Dim),
                     (false, false) => (keys, Tone::Value),
                 };
                 vec![span(LABEL_AT, label, tone), span(VALUE_AT, text, value_tone)]
             }
-            None => vec![span(LABEL_AT, "Put the shipped keys back", tone)],
+            None => vec![span(LABEL_AT, tr("Put the shipped keys back"), tone)],
         };
         rows.push(row(if selected { Band::Selected } else { Band::Plain }, spans));
     }
@@ -311,11 +311,11 @@ fn show_keybinds(s: &State, mut rows: Vec<Row>) {
         ]
     };
     for i in 0..ABOUT_ROWS {
-        rows.push(row(Band::Plain, vec![span(LABEL_AT, help.get(i).copied().unwrap_or(""), Tone::Text)]));
+        rows.push(row(Band::Plain, vec![span(LABEL_AT, tr(help.get(i).copied().unwrap_or("")), Tone::Text)]));
     }
     let note = s.menu.note.clone().unwrap_or_default();
     rows.push(row(Band::Plain, vec![span(LABEL_AT, note, Tone::Later)]));
-    finish(rows, "Up/Down move     Left/Right tab     Enter change     Esc close");
+    finish(rows, tr("Up/Down move     Left/Right tab     Enter change     Esc close"));
 }
 
 fn tab_name(page: Page) -> &'static str {
@@ -599,7 +599,7 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
     let mut lines = vec![String::new()];
     for word in text.split_whitespace() {
         let line = lines.last_mut().expect("one line at least");
-        if !line.is_empty() && line.len() + 1 + word.len() > width {
+        if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > width {
             lines.push(word.to_owned());
         } else {
             if !line.is_empty() {
@@ -625,6 +625,15 @@ fn row(band: Band, spans: Vec<Span>) -> Row {
 
 fn rule() -> Row {
     row(Band::Rule, Vec::new())
+}
+
+/// What the menu says of when a change takes effect, in its language.
+fn when_effect(when: When) -> String {
+    match when {
+        When::Now => tr("Takes effect at once.").to_owned(),
+        When::Reset => tr("Takes effect at once: the title makes its renderer's resources again.").to_owned(),
+        When::Start(why) => tr("Takes effect at the next start ({}).").replacen("{}", tr(why), 1),
+    }
 }
 
 fn when_text(when: When) -> (&'static str, Tone) {
@@ -656,9 +665,9 @@ fn show(s: &State) {
     let top = s.menu.top[page];
     let mut rows = Vec::new();
     let armed = s.menu.restart == Some(true);
-    let button = if armed && !s.menu.quit { " Click again to restart " } else { " Restart now " };
-    let second = if armed && s.menu.quit { " Click again to quit " } else { " Quit game " };
-    let button_width = button.len() as u16;
+    let button = format!(" {} ", tr(if armed && !s.menu.quit { "Click again to restart" } else { "Restart now" }));
+    let second = format!(" {} ", tr(if armed && s.menu.quit { "Click again to quit" } else { "Quit game" }));
+    let button_width = button.chars().count() as u16;
     let title = format!("LNX-xsp {}", larp_gpu::overlay::LNX_VERSION);
     let button_at = 17u16.max(2 + title.chars().count() as u16);
     let lit = s.menu.restart.is_some() && !s.menu.quit;
@@ -666,12 +675,12 @@ fn show(s: &State) {
     let second_at = button_at + button_width + 1;
     let tone = |lit| if lit { Tone::Rgb([255, 255, 255]) } else { Tone::Text };
     rows.push(row(
-        Band::Header { column: button_at, width: button_width, lit, second: (second_at, second.len() as u16, second_lit) },
+        Band::Header { column: button_at, width: button_width, lit, second: (second_at, second.chars().count() as u16, second_lit) },
         vec![
             span(1, title, Tone::Heading),
             span(button_at, button, tone(lit)),
             span(second_at, second, tone(second_lit)),
-            span(COLUMNS - 9, "settings", Tone::Dim),
+            span(COLUMNS - 1 - tr("settings").chars().count() as u16, tr("settings"), Tone::Dim),
         ],
     ));
     // Two rows of tabs: the layer's pages, then the game's own quality
@@ -681,8 +690,8 @@ fn show(s: &State) {
         let mut active = None;
         let mut column = 1;
         for i in range {
-            let text = format!(" {} ", tab_name(PAGES[i]));
-            let width = text.len() as u16;
+            let text = format!(" {} ", tr(tab_name(PAGES[i])));
+            let width = text.chars().count() as u16;
             if i == page {
                 active = Some((column, width));
             }
@@ -717,7 +726,7 @@ fn show(s: &State) {
     rows.push(row(
         Band::Plain,
         vec![
-            span(LABEL_AT, about_page, Tone::Dim),
+            span(LABEL_AT, tr(about_page), Tone::Dim),
             span(WHEN_AT + 6, format!("{}/{}", at + 1, list.len()), Tone::Dim),
         ],
     ));
@@ -730,25 +739,25 @@ fn show(s: &State) {
         let opt = &s.opts[o];
         let selected = top + slot == at && s.menu.restart.is_none();
         let label_tone = if selected { Tone::Heading } else { Tone::Text };
-        let mut spans = vec![span(LABEL_AT, opt.def.label, label_tone)];
+        let mut spans = vec![span(LABEL_AT, tr(opt.def.label), label_tone)];
         match (&opt.env, s.menu.edit.filter(|_| selected)) {
             (Some((text, _)), _) => {
                 spans.push(span(VALUE_AT, short(text.clone()), Tone::Fixed));
-                spans.push(span(WHEN_AT, "environment", Tone::Fixed));
+                spans.push(span(WHEN_AT, tr("environment"), Tone::Fixed));
             }
             (None, Some(e)) => {
                 spans.push(span(
                     VALUE_AT,
-                    format!("< {} >", short(opt.text(pick(e)))),
+                    format!("< {} >", short(tr_value(&opt.text(pick(e))))),
                     Tone::Value,
                 ));
                 let (w, t) = when_text(opt.when(s.live));
-                spans.push(span(WHEN_AT, w, t));
+                spans.push(span(WHEN_AT, tr(w), t));
             }
             (None, None) => {
-                spans.push(span(VALUE_AT, short(opt.text(opt.wanted)), Tone::Value));
+                spans.push(span(VALUE_AT, short(tr_value(&opt.text(opt.wanted))), Tone::Value));
                 let (w, t) = when_text(opt.when(s.live));
-                spans.push(span(WHEN_AT, w, t));
+                spans.push(span(WHEN_AT, tr(w), t));
             }
         }
         rows.push(row(
@@ -762,12 +771,12 @@ fn show(s: &State) {
     }
     rows.push(rule());
     let selected = list.get(at).filter(|_| s.menu.restart.is_none()).map(|&o| &s.opts[o]);
-    let mut about = selected.map_or_else(Vec::new, |o| wrap(o.def.about, (COLUMNS - 2) as usize));
+    let mut about = selected.map_or_else(Vec::new, |o| wrap(tr(o.def.about), (COLUMNS - 2) as usize));
     if s.menu.restart.is_some() {
         about = if s.menu.quit {
-            vec!["Closes the game.".to_owned(), "Unsaved progress is lost: save in the game first.".to_owned()]
+            wrap(tr("Closes the game. Unsaved progress is lost: save in the game first."), (COLUMNS - 2) as usize)
         } else {
-            vec!["Closes the game and starts it again, for settings that wait for the next".to_owned(), "start. Unsaved progress is lost: save in the game first.".to_owned()]
+            wrap(tr("Closes the game and starts it again, for settings that wait for the next start. Unsaved progress is lost: save in the game first."), (COLUMNS - 2) as usize)
         };
     }
     about.resize(about.len().max(ABOUT_ROWS), String::new());
@@ -777,7 +786,7 @@ fn show(s: &State) {
     let (effect, effect_tone, state_line) = match selected {
         Some(o) => match (&o.env, o.def.env) {
             (Some((text, _)), Some(var)) => (
-                format!("Fixed by {var}={text} in the environment; the file's value is not used."),
+                tr("Fixed by {} in the environment; the file's value is not used.").replacen("{}", &format!("{var}={text}"), 1),
                 Tone::Fixed,
                 String::new(),
             ),
@@ -789,11 +798,11 @@ fn show(s: &State) {
                     Tone::Later
                 };
                 let running = if o.wanted != o.running && !matches!(when, When::Now | When::Reset) {
-                    format!("This run: {}.", o.text(o.running))
+                    tr("This run: {}.").replacen("{}", &tr_value(&o.text(o.running)), 1)
                 } else {
                     super::ours_status(o.def.target)
                 };
-                (file::when(when), tone, running)
+                (when_effect(when), tone, running)
             }
         },
         None => (String::new(), Tone::Dim, String::new()),
@@ -810,7 +819,7 @@ fn show(s: &State) {
             let ticks = 16;
             let position = at * (ticks - 1) / o.def.choices.len().saturating_sub(1).max(1);
             let rail = format!("[{}|{}]", "-".repeat(position), "-".repeat(ticks - 1 - position));
-            Some(format!("{rail}  {}", o.def.choices[at].text))
+            Some(format!("{rail}  {}", tr(o.def.choices[at].text)))
         });
     let line = s.menu.note.clone().or(slider).unwrap_or(state_line);
     rows.push(row(Band::Plain, vec![span(LABEL_AT, line, Tone::Later)]));
@@ -820,16 +829,16 @@ fn show(s: &State) {
             Band::Plain,
             vec![span(
                 LABEL_AT,
-                "No hooks for this build: the title's settings are not changed.",
+                tr("No hooks for this build: the title's settings are not changed."),
                 Tone::Fixed,
             )],
         );
     }
-    let hints = if s.menu.edit.is_some() {
+    let hints = tr(if s.menu.edit.is_some() {
         "Left/Right choose     Enter set     Esc cancel"
     } else {
         "Up/Down move     Left/Right tab     Enter change     Esc close"
-    };
+    });
     finish(rows, hints);
 }
 
@@ -851,13 +860,24 @@ mod tab_tests {
         let menu = Menu::default();
         assert_eq!(menu.cursor.len(), PAGES.len());
         assert_eq!(menu.top.len(), PAGES.len());
-        for row in [&PAGES[..SECOND_ROW], &PAGES[SECOND_ROW..]] {
-            let tabs: usize = row.iter().map(|&p| tab_name(p).len() + 2 + usize::from(TAB_GAP)).sum();
-            assert!(1 + tabs <= usize::from(COLUMNS));
-        }
-        for def in larp_game::settings::SETTINGS {
-            let lines = wrap(def.about, usize::from(COLUMNS - 2)).len();
-            assert!(lines <= 8, "{}: {lines} lines", def.key);
+        let width = |s: &str| s.chars().count();
+        for lang in 0..overlay::LANGUAGES {
+            let tr = |s| overlay::tr_in(lang, s);
+            for row in [&PAGES[..SECOND_ROW], &PAGES[SECOND_ROW..]] {
+                let tabs: usize = row.iter().map(|&p| width(tr(tab_name(p))) + 2 + usize::from(TAB_GAP)).sum();
+                assert!(1 + tabs <= usize::from(COLUMNS), "language {lang}: tabs {tabs} wide");
+            }
+            // Title, both buttons and "settings" on the header row.
+            let header = 17 + width(tr("Click again to restart")) + 3 + width(tr("Quit game")) + 3 + width(tr("settings")) + 1;
+            assert!(header <= usize::from(COLUMNS), "language {lang}: header {header} wide");
+            for hint in ["Up/Down move     Left/Right tab     Enter change     Esc close", "Left/Right choose     Enter set     Esc cancel"] {
+                assert!(width(tr(hint)) <= usize::from(COLUMNS - 2), "language {lang}: {hint}");
+            }
+            for def in larp_game::settings::SETTINGS {
+                assert!(width(tr(def.label)) < usize::from(VALUE_AT - LABEL_AT), "language {lang}: {} label too long", def.key);
+                let lines = wrap(tr(def.about), usize::from(COLUMNS - 2)).len();
+                assert!(lines <= 8, "language {lang}: {}: {lines} lines", def.key);
+            }
         }
     }
 }

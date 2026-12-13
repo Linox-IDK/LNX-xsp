@@ -16,6 +16,12 @@ The previous LNX-xsp code (the VIctory-based one) is kept on the [`deprecated`](
 
 ## What's new
 
+**LNX-xsp 1.0.41** (14 Dec 2026), with a ready-to-run Windows package on the [releases page](https://github.com/Linox-IDK/LNX-xsp/releases).
+
+- **F10 menu in French and Romanian:** F10 > Settings > Menu language. Every option, tab and description is translated, with accented letters in the menu font.
+- **8 GB cards:** the teleport freeze fix no longer fights the dynamic texture budget (`LARP_STREAM_FOLLOW`); less locking when texture memory is freed.
+- **F9 panel:** the hitches row costs less to draw.
+
 **LNX-xsp 1.0.4** (14 Dec 2026), with a ready-to-run Windows package on the [releases page](https://github.com/Linox-IDK/LNX-xsp/releases). Fixes from Vodka 0.7.0, MiniXS 2.2 and LarpCity.
 
 - **MVFG frame generation:** the layer's own frame generation from motion vectors, any GPU, up to 4x (F10 > Frame generator).

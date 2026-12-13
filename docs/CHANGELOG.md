@@ -1,5 +1,16 @@
 # Changelog
 
+## LNX-xsp 1.0.41 (14 Dec 2026)
+
+### Added
+- F10 menu in French and Romanian: F10 > Settings > Menu language (english, french, romanian; saved in options.ini as `menu_language`). Texts are in `crates/larp-gpu/src/overlay/lang/*.txt` (English where a line is missing). The menu font draws é è ê ë à â ç î ï ô ù û ü œ ă ș ț and their capitals.
+
+### Fixed
+- The stream loan (the 8 GB teleport freeze fix) and `LARP_STREAM_FOLLOW` no longer overwrite each other's pool budget: the follow step waits while a loan is out, and a loan is paid back down to the budget the follow step set.
+- `LARP_HEAP_TIGHT` reads a flag set at the card memory check instead of taking its lock on every heap free.
+- F9 "hitches /min" no longer copies and sorts the last minute of frames on each draw.
+- Unit tests for the loan math.
+
 ## LNX-xsp 1.0.4 (14 Dec 2026)
 Every change has its own switch; the value shown turns it off (or on, where it says so).
 

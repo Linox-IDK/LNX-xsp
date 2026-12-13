@@ -289,6 +289,10 @@ struct Follow {
     room_since: Option<std::time::Instant>,
 }
 
+/// The pool budget [`follow`] set last; 0: none. A loan is repaid down to
+/// it rather than to the lowered budget.
+static FOLLOW_POOL: AtomicU64 = AtomicU64::new(0);
+
 static FOLLOW: Mutex<Follow> = Mutex::new(Follow { sixteenths: 16, looked: None, over_since: None, room_since: None });
 
 fn follow_on() -> bool {
@@ -340,6 +344,11 @@ pub(crate) fn follow(budget: u64, target: u64, used: u64) {
     if f.looked.is_some_and(|at| now.duration_since(at) < FOLLOW_EVERY) {
         return;
     }
+    // A loan in the title's streaming pause holds the budget (`Locked::lend`):
+    // a step now would take it back and bring the deadlock back.
+    if CEILING.load(Relaxed) != 0 {
+        return;
+    }
     f.looked = Some(now);
     let over = used > budget.saturating_sub((budget / 32).max(128 << 20));
     let room = used.saturating_add(FOLLOW_SPARE) < target;
@@ -357,6 +366,7 @@ pub(crate) fn follow(budget: u64, target: u64, used: u64) {
         if next < 16 {
             // SAFETY: as above.
             unsafe { (t.budget as *mut u64).write_volatile(pool_next) };
+            FOLLOW_POOL.store(pool_next, Relaxed);
         }
         return;
     }
@@ -366,6 +376,7 @@ pub(crate) fn follow(budget: u64, target: u64, used: u64) {
     }
     // SAFETY: as above.
     unsafe { (t.budget as *mut u64).write_volatile(pool_next) };
+    FOLLOW_POOL.store(pool_next, Relaxed);
     tracing::info!(
         from_sixteenths = f.sixteenths,
         to_sixteenths = next,
@@ -500,7 +511,11 @@ impl Locked {
     }
     /// Outside the pause, a lent budget steps back down with the use.
     fn repay(&self) {
-        let lowered = LOWERED.load(Relaxed);
+        let lowered = match (LOWERED.load(Relaxed), FOLLOW_POOL.load(Relaxed)) {
+            (0, _) => 0,
+            (l, 0) => l,
+            (_, f) => f,
+        };
         if lowered == 0 || (CEILING.load(Relaxed) == 0 && self.budget() <= lowered) || self.streaming_pause() {
             return;
         }
@@ -1341,5 +1356,37 @@ mod follow_tests {
         let p = follow_pool(base, 8, used);
         assert!(p >= used + FOLLOW_POOL_ROOM && p & 0xFFFF == 0 && p <= base);
         assert_eq!(follow_pool(base, 8, base), base);
+    }
+}
+
+#[cfg(test)]
+mod loan_tests {
+    use super::*;
+    const MB: u64 = 1 << 20;
+
+    #[test]
+    fn a_loan_is_the_need_and_a_step_within_the_ceiling() {
+        assert_eq!(loan(1000 * MB, MB, 1000 * MB, 2000 * MB), Some(1065 * MB));
+        assert_eq!(loan(1990 * MB, MB, 1000 * MB, 2000 * MB), Some(2000 * MB));
+        assert_eq!(loan(1999 * MB, 2 * MB, 1000 * MB, 2000 * MB), None);
+        assert_eq!(loan(u64::MAX, 1, 1000 * MB, 2000 * MB), None);
+        // Never under the budget, always 64 KiB aligned.
+        assert_eq!(loan(10 * MB, 1, 1000 * MB, 2000 * MB), Some(1000 * MB));
+        assert_eq!(loan(1000 * MB + 1, 1, 0, u64::MAX).unwrap() & 0xFFFF, 0);
+    }
+
+    #[test]
+    fn the_ceiling_is_the_titles_own_less_what_the_card_lacks() {
+        assert_eq!(loan_ceiling(1000 * MB, 4000 * MB, 0), 1000 * MB + EMERGENCY_PAUSE_LOAN);
+        assert_eq!(loan_ceiling(1000 * MB, 4000 * MB, 1000 * MB), 2000 * MB);
+        assert_eq!(loan_ceiling(1000 * MB, 4000 * MB, u64::MAX), 4000 * MB);
+        assert_eq!(loan_ceiling(3000 * MB, 2000 * MB, 0), 3000 * MB);
+    }
+
+    #[test]
+    fn a_repaid_budget_falls_with_the_use_and_never_rises() {
+        assert_eq!(repaid(1500 * MB, 1000 * MB, 500 * MB), 1000 * MB);
+        assert_eq!(repaid(1500 * MB, 1000 * MB, 1200 * MB + 1), 1200 * MB + 0x10000);
+        assert_eq!(repaid(900 * MB, 1000 * MB, 1200 * MB), 900 * MB);
     }
 }

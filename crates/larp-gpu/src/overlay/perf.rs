@@ -419,9 +419,7 @@ mod sampler {
                 rows.push(line("0.1% low", rate_and_time(low(0.001)), Tone::Value));
                 rows.push(line("longest", rate_and_time(slowest[0]), Tone::Dim));
                 // LNX-xsp: hitches in the last minute (frames over twice its median).
-                let mut by_time = slowest.clone();
-                by_time.sort_by(f32::total_cmp);
-                let mid = by_time[by_time.len() / 2];
+                let mid = slowest[slowest.len() / 2]; // already sorted, slowest first
                 let hitches = slowest.iter().take_while(|&&ms| ms > 2.0 * mid).count();
                 let tone = if hitches > 10 { Tone::Rgb(WARN) } else if hitches > 0 { Tone::Fixed } else { Tone::Value };
                 rows.push(line("hitches /min", format!("{hitches}"), tone));

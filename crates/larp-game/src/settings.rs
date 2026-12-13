@@ -110,6 +110,7 @@ impl Target {
             Target::Speckle => Some("on"),
             Target::TextureCache => Some("no cap"),
             Target::Theme(0) => Some("dark"),
+            Target::Theme(2) => Some("english"),
             Target::Theme(_) => Some("magenta"),
             Target::FirstPerson => Some("off"),
             Target::Fov => Some("100%"),
@@ -804,6 +805,16 @@ pub const SETTINGS: &[Setting] = &[
         env: None,
     },
     Setting {
+        key: "menu_language",
+        page: Page::Settings,
+        label: "Menu language",
+        about: "Language of the F10 menu (not the game's: Game language). English, French or Romanian.",
+        target: Target::Theme(2),
+        choices: &[c("english", 0.0), c("french", 1.0), c("romanian", 2.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
         key: "menu_color",
         page: Page::Settings,
         label: "Menu color",
@@ -1322,3 +1333,4 @@ pub const SETTINGS: &[Setting] = &[
     untested(Page::Engine, "map_msaa", "Map multisampling", "Multisampling of the map.", 0x618, Kind::Bool, SWITCH, When::Now),
     untested(Page::Engine, "sharpen_intensity", "Sharpening strength (adv.)", "A second sharpening strength, of the advanced part; no reader of it was found.", 0x5b4, Kind::F32, &[c("0", 0.0), c("0.25", 0.25), c("0.5", 0.5), c("0.75", 0.75), c("1", 1.0), c("1.25", 1.25), c("1.5", 1.5), c("2", 2.0)], When::Now),
 ];
+

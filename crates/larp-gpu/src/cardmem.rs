@@ -103,6 +103,14 @@ static ASKED: AtomicU64 = AtomicU64::new(0);
 /// system reports no figures (MiniXS 2.2, for `crate::pager`'s loan).
 static ROOM: AtomicU64 = AtomicU64::new(u64::MAX);
 
+/// At the last look: a budget under 9 GiB with the use past its target
+/// (`crate::heaps`' tight release, read without a look on every free).
+static SMALL_OVER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn small_over_target() -> bool {
+    SMALL_OVER.load(Relaxed)
+}
+
 /// [`ROOM`] without a look: safe under the title's pager lock.
 pub(crate) fn room() -> u64 {
     ROOM.load(Relaxed)
@@ -342,6 +350,7 @@ fn look() -> (Option<Figures>, u64) {
     });
     l.heaps = crate::texheap::bytes().map_or(0, |[heaps, _]| heaps);
     ROOM.store(l.figures.map_or(u64::MAX, |f| f.target().saturating_sub(f.used)), Relaxed);
+    SMALL_OVER.store(l.figures.is_some_and(|f| f.budget > 0 && f.budget < 9 << 30 && f.used > f.target()), Relaxed);
     PLACED_SINCE.store(0, Relaxed);
     let now = Instant::now();
     (l.frame, l.at) = (frame, Some(now));
