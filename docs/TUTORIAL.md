@@ -6,7 +6,9 @@
 
 ### 1. Get a build
 
-LNX-xsp is shipped as source. [Build it](#build-from-source) and make a launcher folder from [`launcher/`](../launcher/) as described at the end of that section. If a ready-to-run package is ever linked from the [GitHub releases](https://github.com/Linox-IDK/LNX-xsp/releases), extract it into a folder of its own instead.
+Download the ready-to-run Windows package from the [GitHub releases](https://github.com/Linox-IDK/LNX-xsp/releases) and extract it into a folder of its own (not inside the game's folder, and not over an old Gimzzy or LNX-xsp folder). You can also [build it](#build-from-source) and make a launcher folder from [`launcher/`](../launcher/).
+
+You need an **NVIDIA RTX card (20 series or newer)**. GTX cards (1050, 1060, 1660 and others) are not supported: they have no hardware ray tracing or mesh shaders. Some antiviruses flag the zip (BitDefender "Boxter"): that is a false positive.
 
 ### 2. Point LNX-xsp to your game
 
@@ -21,7 +23,8 @@ Double-click `play.cmd` to use the saved choices, or Series X at a resolution th
 ### 4. Change settings and check performance
 
 - **F10** opens settings and key bindings. Use Up/Down to move, Left/Right to switch tabs, Enter to edit and Esc to close. In Keybinds, Enter starts binding, Delete clears it and Esc cancels the edit. If the Windows package shows Keybinds as disabled, set `keyboard = on` in its `options.ini` and restart. Start with the defaults and change one setting at a time. Restart when the menu says a setting takes effect on the next start.
-- **F9** cycles the performance display. **FPS** counts rendered frames. **FG FPS** includes generated frames. While DLSS frame generation is waiting to start, the full view says why.
+- **F9** cycles the performance display. **FPS** counts rendered frames. **FG FPS** includes generated frames. The full view also shows 1% lows, **CPU (game)**, **limited by** (GPU or CPU / sync), **hitches /min**, RAM and VRAM; VRAM turns red when over budget (lower textures one step, then reflections). While DLSS frame generation is waiting to start, it says why.
+- **Frame generation:** DLSS FG on RTX 40/50, or **MVFG** on any card (F10 > Frame generator: mvfg, up to 4x).
 - **F2** frees the mouse pointer. **F6** toggles first-person view.
 
 See the [README](../README.md) for the available controls and for the fixes this fork adds. The fixes are switched in `bin\extra-env.txt`, one `LARP_NAME=value` per line: delete a line to turn that fix off, or start with `play-safe.cmd` to try without any of them. Back up your saves before changing versions or trying the weather fix.

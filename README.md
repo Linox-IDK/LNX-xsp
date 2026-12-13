@@ -30,7 +30,7 @@ Older updates and every detail: **[full changelog](docs/CHANGELOG.md)**.
 
 ## Performance
 
-Measured in game on an RTX 5060 Ti 8 GB with a Ryzen 5 9600X, with an earlier LNX-xsp test build (Gimzzy with the first ports from Vodka). Numbers are from the F9 panel. RAM is the panel's "Commit": memory the game holds, in RAM and page file. Newer builds should do at least as well. Click a section to open it.
+With 1.0.4 on the same PC (Series S profile, 1440p, DLSS Performance): about 20 FPS, 57-61 with frame generation, close to the console. The tables below were measured in game on an RTX 5060 Ti 8 GB with a Ryzen 5 9600X, with an earlier LNX-xsp test build (Gimzzy with the first ports from Vodka). Numbers are from the F9 panel. RAM is the panel's "Commit": memory the game holds, in RAM and page file. Newer builds should do at least as well. Click a section to open it.
 
 <details>
 <summary><b>Series S profile</b>: 1080p, DLSS Quality, frame generation on, no crashes</summary>
@@ -89,12 +89,25 @@ No crash happened in any of these sessions.
 | Safer saves: the newest *complete* save is loaded, and a save cut off mid-write is recognised by its blob count and skipped, not taken over the last good one | LarpCity, Gimzzy | `LARP_SAVE_NEWEST=1`; `LARP_SAVE_BLOB_COUNT=0` turns the count off | on |
 | Frame generation is told which part of the back buffer the picture fills | LarpCity | `LARP_SLFG_BACKBUFFER_TAG=0` | on |
 | The launcher reads the game's executable and title ID from `MicrosoftGame.config` | this fork | | on |
+| MVFG: the layer's own frame generation from motion vectors, any GPU, up to 4x | LarpCity | F10 > Frame generator: mvfg (`LARP_FRAME_GENERATOR=mvfg`) | off, pick it in F10 |
+| No squares of sunlight on the ground; cascade shadows read their tile list as words; no grainy blocks in local RT shadows | LarpCity, Vodka | replacement shaders (`LARP_SHADER_REPLACE=0` turns all off) | on |
+| 8 GB cards: game-data copies held under 72% of the VRAM budget | MiniXS | `LARP_PLACE_LINE=72` | on |
+| 8 GB cards: empty card heaps go back under pressure (under 9 GB, or over budget by 1 GB); 32 MB texture heaps on small cards | MiniXS, Vodka, this fork | `LARP_HEAP_TIGHT=0`, `LARP_FREE_EMPTY_OVER_GB=0`, `LARP_TEX_PACK_AUTO=0` | on |
+| No freeze when the stream pool is full while the game waits for streaming (with a lowered stream budget) | MiniXS | `LARP_STREAM_LOAN=0` | on |
+| Ray tracing structures built for faster tracing | MiniXS, LarpCity | `LARP_RT_FAST_TRACE=off` | on |
+| A shader that crashes the translator fails alone, not the whole pipeline worker | LarpCity | always on | on |
+| End task or taskkill closes the game cleanly | Vodka | `LARP_CLOSE_EXTERNAL=0` | on |
+| Mouse raw input on its own thread; the menu takes input while pipelines compile | Vodka | `LARP_MOUSE_RAW_THREAD=0`, `LARP_MENU_INPUT_EARLY=0` | on |
+| Startup compiling watches free RAM and slows down under 1 GiB (16 GB PCs) | Vodka | `LARP_PIPELINE_PHYS_GUARD=0` | on |
+| Shoreline fringe fix, decoded zlib cache for zoom, empty heaps released on a worker | Vodka | `LARP_SHORELINE_FIX`, `LARP_INFLATE_CACHE_MB`, `LARP_HEAP_RELEASE_THREAD` | on |
+| Halo and outline fix for water (costs 0.5-0.9 GB of VRAM) | this fork | `LARP_ALIAS_OVERLAP_LIMIT=1`, F10 > LNX fixes | off |
 
 Every fix can also be turned on or off in game: **F10 > LNX fixes** (it takes effect at the next start). A fix marked "on" is on because a line in the shipped `bin\extra-env.txt` or a default turns it on. Delete the line, or set the switch shown, to go back to Gimzzy's behaviour. `play-safe.cmd` starts with every default switch off and ignores `extra-env.txt`.
 
 ## Before you start
 
-- **Windows 10 or 11, 64-bit.** NVIDIA is the tested GPU. AMD and Intel are untested.
+- **Windows 10 or 11, 64-bit.**
+- **An NVIDIA RTX card (20 series or newer).** That is the tested GPU; AMD and Intel are untested. **GTX cards (1050, 1060, 1660 and others) are not supported:** they have no hardware ray tracing or mesh shaders, so crashes, black screens or very low FPS are expected there.
 - **Your own Xbox Series game files, build 1.0.2.1.** Keep them together in one folder, with its `MicrosoftGame.config`.
 - **A backup of your saves.** This is an experimental build.
 
@@ -121,7 +134,7 @@ This repository has no game files, keys or assets, and never will.
 | `send-logs.cmd` | Makes a report ZIP on the Desktop for you to review and attach. |
 | **F2** | Frees the mouse pointer. |
 | **F6** | First-person view. |
-| **F9** | Performance overlay: full, compact, off. The full view shows why frame generation is off while it waits. |
+| **F9** | Performance overlay: full, compact, off. The full view shows FPS and 1% lows, game CPU use, whether the GPU or the CPU limits, hitches per minute, RAM and VRAM (red when over budget), and why frame generation is off while it waits. |
 | **F10** | In-game settings and key bindings. |
 
 The F10 settings are listed in [`crates/larp-game/src/settings.rs`](crates/larp-game/src/settings.rs). Start with the defaults and change one setting at a time. On an 8 GB card, `reflection_quality = high` and `upscaler = dlss-rr` (DLSS Ray Reconstruction) in `settings.ini` gave much cleaner reflections in testing.
@@ -135,6 +148,8 @@ The F10 settings are listed in [`crates/larp-game/src/settings.rs`](crates/larp-
 | Dark blocks in shadows on foliage or clothes | Delete `LARP_TILED_SHADOWS=pairs` from `bin\extra-env.txt`. |
 | Anything new after updating | Try `play-safe.cmd`. If that fixes it, turn the switches back on one at a time. |
 | Memory use rises in long sessions | Restart the game. |
+| F9 says OVER BUDGET, stutters, low 1% lows | Lower texture quality one step, then reflections (F10). |
+| GTX card: crash, black screen or very low FPS | GTX cards are not supported (no ray tracing or mesh shaders). An RTX 20 series or newer is needed. |
 | Antivirus flags the zip (`Heur...Boxter`) | False positive. It is one BitDefender heuristic, and other AVs that use its engine (Arcabit, Emsisoft, GData, VIPRE) repeat it. The exe is unsigned and hooks into the game, which heuristics dislike. The source is public, so you can build it yourself if unsure. |
 
 ## Help
@@ -150,9 +165,9 @@ See the [tutorial](docs/TUTORIAL.md#build-from-source).
 ## Credits
 
 - **[Gimzzy Larp](docs/COPYRIGHT-GIMZZY.txt)** (V4.5.2) is the base of this fork, and **larp** and **[VIctory](https://github.com/Marvisak/VIctory)** by Marvisak and contributors are the base of Gimzzy.
-- **Vodka** (skuza-oss, GPL-3.0): threaded list recording, the mip bias, the NaN guards and the frame generation ideas.
-- **LarpCity** (larpcity/larp and its pull request authors, GPL-3.0): tiled-shadow lane pairs, residency tiers, the graphics-queue lock and ten crash fixes. Each ported commit names its source.
-- **MiniXS** (Androtim, GPL-3.0): the dynamic VRAM governor.
+- **Vodka** (skuza-oss, GPL-3.0): threaded list recording, the mip bias, the NaN guards, the frame generation ideas, raw mouse thread, early menu input, clean external close, the RAM guard for compiling and small texture heaps.
+- **LarpCity** (larpcity/larp and its pull request authors, GPL-3.0): tiled-shadow lane pairs, residency tiers, the graphics-queue lock, MVFG frame generation, the sun and cascade shadow fixes, translator panic recovery and many crash fixes. Each ported commit names its source.
+- **MiniXS** (Androtim, GPL-3.0): the dynamic VRAM governor, the 72% placement line, tight heaps on 8 GB cards, the streaming-pause loan and fast-trace RT builds.
 - Gimzzy's own credits are kept: XCL (ivall), Darner (TrustNo1), Atlas Package, CNF (Oryx89), larp-dilih (RicerBoy), DelusionFix (DelusionalWizard), SAS CNF launcher (SASKOMANDO), larp-amd (iceboerg00), larp-weather-fix (sov87), Larp City All-in-One, larp-winner, Liveleek and Nerr. See the [third-party notices](docs/THIRD-PARTY-NOTICES.txt).
 
 ## License
