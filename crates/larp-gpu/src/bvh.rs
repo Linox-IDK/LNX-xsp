@@ -110,10 +110,20 @@ pub extern "system" fn prebuild(this: usize, inputs: *const u8, stream: *const u
         }
         Some(_) => {}
         None => {
-            // SAFETY: the DLL's function as the title's import was bound (set before any call
-            // reaches this hook), called as the title calls it.
-            let console: extern "system" fn(usize, *const u8, *const u8, *mut u8) =
-                unsafe { std::mem::transmute(CONSOLE_PREBUILD.load(Ordering::Acquire)) };
+            // LarpCity de4ae5b (#4927): with nothing bound yet (a call between the detour
+            // and the import's record, or a partial install) a null address must not be
+            // called: zero sizes are answered instead of leaving the caller's bytes.
+            let addr = CONSOLE_PREBUILD.load(Ordering::Acquire);
+            if addr == 0 {
+                if !info.is_null() {
+                    // SAFETY: the title's out-parameter, 24 bytes it gave for the answer.
+                    unsafe { info.cast::<[u64; 3]>().write_unaligned([0; 3]) };
+                }
+                return;
+            }
+            // SAFETY: the DLL's function as the title's import was bound, called as the
+            // title calls it.
+            let console: extern "system" fn(usize, *const u8, *const u8, *mut u8) = unsafe { std::mem::transmute(addr) };
             console(this, inputs, stream, info);
         }
     }

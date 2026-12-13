@@ -488,7 +488,7 @@ fn follow_hold(raised: &mut bool) {
     if !*ON.get_or_init(|| !std::env::var("LARP_SLAB_HOLD_PRIORITY").is_ok_and(|v| v.trim() == "0")) {
         return;
     }
-    let want = crate::pipeline::holding_input();
+    let want = crate::pipeline::startup_active();
     if want == *raised {
         return;
     }

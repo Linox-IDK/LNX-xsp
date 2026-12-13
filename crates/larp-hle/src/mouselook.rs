@@ -68,6 +68,14 @@ static LAST_LOOK_US: AtomicU64 = AtomicU64::new(0);
 static LATCH: std::sync::Mutex<(usize, u64, i32, i32)> = std::sync::Mutex::new((0, 0, 0, 0));
 /// The window raw input was registered for.
 static RAW_WINDOW: AtomicUsize = AtomicUsize::new(0);
+/// `WM_INPUT` (`RIDEV_INPUTSINK`), decoupling mouse sampling from the title's
+/// once-per-frame `PeekMessageA` pump. Cleared for good if another component
+/// takes the mouse's raw input from it (see [`raw_mouse_still_ours`]).
+static RAW_THREAD_ACTIVE: AtomicBool = AtomicBool::new(false);
+/// The raw-input thread's timer (on its own window) and period for checking it
+/// still owns the mouse's raw input.
+const RAW_OWNER_TIMER: usize = 1;
+const RAW_OWNER_CHECK_MS: u32 = 1000;
 
 thread_local! {
     /// Active `look_pull` calls on this thread: (real return, block).
@@ -133,6 +141,7 @@ pub unsafe fn install(base: usize, sensitivity: Option<f32>, invert_y: bool, men
                 invert_y,
                 "mouse aiming: 1:1 through the title's look (released on its menus, F10 and the weapon wheel)"
             );
+            start_raw_input_thread();
             // SAFETY: as this function.
             if menus {
                 unsafe { install_menus(base) };
@@ -259,12 +268,267 @@ pub fn set_captured(hwnd: *mut std::ffi::c_void, on: bool) {
     }
 }
 
+/// Vodka 0.5.3 (`LARP_MOUSE_RAW_THREAD`, default on, `0` off): mouse raw input
+/// on a thread of its own instead of the title's once-a-frame message pump.
+fn raw_thread_enabled() -> bool {
+    !matches!(
+        std::env::var("LARP_MOUSE_RAW_THREAD").ok().as_deref().map(str::trim),
+        Some("0" | "off" | "OFF" | "false" | "FALSE" | "no" | "NO")
+    )
+}
+
+unsafe extern "system" fn raw_wndproc(
+    hwnd: *mut std::ffi::c_void,
+    msg: u32,
+    wparam: usize,
+    lparam: isize,
+) -> isize {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{DefWindowProcW, WM_INPUT};
+    if msg == WM_INPUT && CAPTURED.load(Ordering::Relaxed) {
+        crate::vehicle::note_mouse_motion();
+        raw_input(lparam);
+    }
+    // SAFETY: Win32 requires DefWindowProcW on WM_INPUT so the system frees the input buffer.
+    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+}
+
+/// Spawns a dedicated `HWND_MESSAGE` thread receiving mouse `WM_INPUT` via
+/// `RIDEV_INPUTSINK` so raw mouse reports accumulate in real time (1000 Hz+)
+/// instead of being batched behind the title's once-per-frame `PeekMessageA`
+/// pump (which caused periodic zero-delta stalls and double-delta camera jumps
+/// at locked frame rates). About once a second it checks the mouse is still
+/// registered to its window, and hands back to the game window path and exits
+/// if another component registered it later.
+fn start_raw_input_thread() {
+    static STARTED: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+    if !raw_thread_enabled() {
+        tracing::info!("mouse aiming: dedicated raw-input thread disabled (LARP_MOUSE_RAW_THREAD=0); using game window pump");
+        return;
+    }
+    STARTED.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Result<(), String>>(1);
+        let spawned = std::thread::Builder::new()
+            .name("larp-raw-mouse".into())
+            .spawn(move || {
+                use windows_sys::Win32::Foundation::ERROR_CLASS_ALREADY_EXISTS;
+                use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+                use windows_sys::Win32::System::Threading::{
+                    GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL,
+                };
+                use windows_sys::Win32::UI::Input::{
+                    RAWINPUTDEVICE, RIDEV_INPUTSINK, RegisterRawInputDevices,
+                };
+                use windows_sys::Win32::UI::WindowsAndMessaging::{
+                    CreateWindowExW, DestroyWindow, DispatchMessageW, GetMessageW, HWND_MESSAGE,
+                    KillTimer, MSG, RegisterClassExW, SetTimer, WM_TIMER, WNDCLASSEXW,
+                };
+                // SAFETY: raising this lightweight I/O thread avoids mouse jitter under heavy CPU load.
+                unsafe {
+                    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+                }
+                let class_name: Vec<u16> = "LarpRawMouseInput\0".encode_utf16().collect();
+                // SAFETY: null requests the current executable's HMODULE.
+                let hinstance = unsafe { GetModuleHandleW(std::ptr::null()) };
+                let wc = WNDCLASSEXW {
+                    cbSize: size_of::<WNDCLASSEXW>() as u32,
+                    style: 0,
+                    lpfnWndProc: Some(raw_wndproc),
+                    cbClsExtra: 0,
+                    cbWndExtra: 0,
+                    hInstance: hinstance,
+                    hIcon: std::ptr::null_mut(),
+                    hCursor: std::ptr::null_mut(),
+                    hbrBackground: std::ptr::null_mut(),
+                    lpszMenuName: std::ptr::null(),
+                    lpszClassName: class_name.as_ptr(),
+                    hIconSm: std::ptr::null_mut(),
+                };
+                // SAFETY: valid WNDCLASSEXW with static wndproc and NUL-terminated class name.
+                if unsafe { RegisterClassExW(&wc) } == 0 {
+                    let err = std::io::Error::last_os_error();
+                    if err.raw_os_error() != Some(ERROR_CLASS_ALREADY_EXISTS as i32) {
+                        let _ = tx.send(Err(format!("RegisterClassExW failed: {err}")));
+                        return;
+                    }
+                }
+                // SAFETY: creates a hidden message-only window owned by this thread.
+                let hwnd = unsafe {
+                    CreateWindowExW(
+                        0,
+                        class_name.as_ptr(),
+                        std::ptr::null(),
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        HWND_MESSAGE,
+                        std::ptr::null_mut(),
+                        hinstance,
+                        std::ptr::null(),
+                    )
+                };
+                if hwnd.is_null() {
+                    let err = std::io::Error::last_os_error();
+                    let _ = tx.send(Err(format!("CreateWindowExW(HWND_MESSAGE) failed: {err}")));
+                    return;
+                }
+                // SAFETY: the timer posts WM_TIMER to this thread's own window.
+                if unsafe { SetTimer(hwnd, RAW_OWNER_TIMER, RAW_OWNER_CHECK_MS, None) } == 0 {
+                    let err = std::io::Error::last_os_error();
+                    // SAFETY: the window belongs to this thread.
+                    unsafe { DestroyWindow(hwnd) };
+                    let _ = tx.send(Err(format!("SetTimer failed: {err}")));
+                    return;
+                }
+                let rid = RAWINPUTDEVICE {
+                    usUsagePage: 0x01,
+                    usUsage: 0x02,
+                    dwFlags: RIDEV_INPUTSINK,
+                    hwndTarget: hwnd,
+                };
+                // SAFETY: registers mouse raw input for this thread's message-only window.
+                if unsafe { RegisterRawInputDevices(&rid, 1, size_of::<RAWINPUTDEVICE>() as u32) } == 0 {
+                    let err = std::io::Error::last_os_error();
+                    // SAFETY: this thread owns the timer and window.
+                    unsafe {
+                        KillTimer(hwnd, RAW_OWNER_TIMER);
+                        DestroyWindow(hwnd);
+                    }
+                    let _ = tx.send(Err(format!("RegisterRawInputDevices failed: {err}")));
+                    return;
+                }
+                RAW_THREAD_ACTIVE.store(true, Ordering::Release);
+                let _ = tx.send(Ok(()));
+                let mut msg: MSG = unsafe { std::mem::zeroed() };
+                // SAFETY: blocking message loop dedicated solely to our hidden raw-input window.
+                while unsafe { GetMessageW(&mut msg, hwnd, 0, 0) } > 0 {
+                    if msg.message == WM_TIMER && msg.wParam == RAW_OWNER_TIMER {
+                        if !raw_mouse_still_ours(hwnd) {
+                            break;
+                        }
+                        continue;
+                    }
+                    unsafe { DispatchMessageW(&msg) };
+                }
+                // Force registration even if the game window had already taken
+                // over during a slow startup of the dedicated thread.
+                RAW_WINDOW.store(0, Ordering::Relaxed);
+                RAW_THREAD_ACTIVE.store(false, Ordering::Release);
+                // SAFETY: our own timer and window, on the thread that made them. Here
+                // another component took the mouse (or GetMessageW failed); either way
+                // `window_message` now registers it on the game window as needed.
+                unsafe {
+                    KillTimer(hwnd, RAW_OWNER_TIMER);
+                    DestroyWindow(hwnd);
+                }
+            });
+        match spawned {
+            Ok(_) => match rx.recv_timeout(std::time::Duration::from_millis(500)) {
+                Ok(Ok(())) => {
+                    tracing::info!(
+                        "mouse aiming: dedicated raw-input thread active (decoupled from game window pump)"
+                    );
+                }
+                Ok(Err(why)) => {
+                    tracing::warn!(
+                        why,
+                        "mouse aiming: dedicated raw-input thread unavailable; falling back to game window pump"
+                    );
+                }
+                Err(_) => {
+                    tracing::warn!(
+                        "mouse aiming: dedicated raw-input thread timed out starting; falling back to game window pump"
+                    );
+                }
+            },
+            Err(e) => {
+                tracing::warn!(
+                    error = %e,
+                    "mouse aiming: could not spawn raw-input thread; falling back to game window pump"
+                );
+            }
+        }
+    });
+}
+
+/// Where the process's mouse raw input (generic desktop page 1, usage 2) goes,
+/// relative to the raw-input thread's window.
+#[derive(Debug, PartialEq, Eq)]
+enum MouseOwner {
+    Ours,
+    /// Another window (its handle; 0: no target, the input follows the focus).
+    Other(usize),
+    /// No registration for the mouse at all.
+    Unregistered,
+}
+
+fn mouse_owner(devices: &[windows_sys::Win32::UI::Input::RAWINPUTDEVICE], ours: *mut std::ffi::c_void) -> MouseOwner {
+    match devices.iter().find(|d| d.usUsagePage == 0x01 && d.usUsage == 0x02) {
+        Some(d) if d.hwndTarget == ours => MouseOwner::Ours,
+        Some(d) => MouseOwner::Other(d.hwndTarget as usize),
+        None => MouseOwner::Unregistered,
+    }
+}
+
+/// The process's raw-input registrations (`None`: could not be read).
+fn registered_raw_devices() -> Option<Vec<windows_sys::Win32::UI::Input::RAWINPUTDEVICE>> {
+    use windows_sys::Win32::Foundation::ERROR_INSUFFICIENT_BUFFER;
+    use windows_sys::Win32::UI::Input::{GetRegisteredRawInputDevices, RAWINPUTDEVICE};
+    let mut list = vec![RAWINPUTDEVICE::default(); 8];
+    for _ in 0..3 {
+        let mut count = list.len() as u32;
+        // SAFETY: `list` has room for `count` entries of the size given.
+        let got = unsafe { GetRegisteredRawInputDevices(list.as_mut_ptr(), &mut count, size_of::<RAWINPUTDEVICE>() as u32) };
+        if got != u32::MAX {
+            list.truncate(got as usize);
+            return Some(list);
+        }
+        let short = std::io::Error::last_os_error().raw_os_error() == Some(ERROR_INSUFFICIENT_BUFFER as i32);
+        if !short || count as usize <= list.len() {
+            return None;
+        }
+        list.resize(count as usize, RAWINPUTDEVICE::default());
+    }
+    None
+}
+
+fn window_class(hwnd: usize) -> String {
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetClassNameW;
+    let mut buf = [0u16; 128];
+    // SAFETY: a plain query into a local buffer; a stale handle just fails (0).
+    let n = unsafe { GetClassNameW(hwnd as *mut std::ffi::c_void, buf.as_mut_ptr(), buf.len() as i32) };
+    String::from_utf16_lossy(&buf[..n.max(0) as usize])
+}
+
+/// Windows keeps one raw mouse target per process. Only stop the thread
+/// after a successful query confirms the registration changed. The game
+/// window can then take over without a registration fight on every timer.
+fn raw_mouse_still_ours(ours: *mut std::ffi::c_void) -> bool {
+    let Some(devices) = registered_raw_devices() else { return true };
+    match mouse_owner(&devices, ours) {
+        MouseOwner::Ours => return true,
+        MouseOwner::Other(0) => tracing::warn!(
+            "mouse aiming: another component took the raw mouse input (registered without a target window); the dedicated raw-input thread stops, falling back to game window pump"
+        ),
+        MouseOwner::Other(hwnd) => tracing::warn!(
+            target_window = format_args!("{hwnd:#x}"),
+            class = %window_class(hwnd),
+            "mouse aiming: another component took the raw mouse input; the dedicated raw-input thread stops, falling back to game window pump"
+        ),
+        MouseOwner::Unregistered => tracing::warn!(
+            "mouse aiming: the raw mouse input was unregistered by another component; the dedicated raw-input thread stops, falling back to game window pump"
+        ),
+    }
+    false
+}
+
 /// A window message for the look: raw input registered for the window the
 /// first time it sends one, and `WM_INPUT`'s counts gathered while
 /// captured. Every message goes on to the window.
 pub fn window_message(hwnd: *mut std::ffi::c_void, message: u32, lparam: isize) {
     use windows_sys::Win32::UI::WindowsAndMessaging::WM_INPUT;
-    if !installed() || hwnd.is_null() {
+    if !installed() || hwnd.is_null() || RAW_THREAD_ACTIVE.load(Ordering::Acquire) {
         return;
     }
     // The window with the focus (the title's or the one shown in), on its

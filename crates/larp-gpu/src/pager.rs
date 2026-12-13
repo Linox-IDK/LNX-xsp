@@ -119,6 +119,31 @@ pub struct Title {
     /// `g_mem_stream_category_budgets`: [`CATEGORIES`] budgets of eight
     /// bytes each.
     pub categories: usize,
+    /// `g_sys_pause_q`, the title's pause reasons (a byte); 0: unknown.
+    pub pause: usize,
+}
+
+/// MiniXS 2.2 (the 8 GB teleport deadlock): bit 1 of `g_sys_pause_q` is held
+/// while the title holds the game for the streaming around a point. With a
+/// budget lowered by `--stream-budget` and the pool full, nothing it waits
+/// for can come in and the title breaks into the debugger (`0x80000003`).
+/// In that pause a refused hand-out raises the budget instead (a loan), up
+/// to the title's own, less what the card has no room for (at least
+/// [`EMERGENCY_PAUSE_LOAN`]); after the pause it steps back down with the
+/// use. `LARP_STREAM_LOAN=0`: off.
+pub const STREAMING_PAUSE: u8 = 1 << 1;
+const LOAN_STEP: u64 = 64 << 20;
+const EMERGENCY_PAUSE_LOAN: u64 = 256 << 20;
+/// The title's own budget and the lowered one; 0 while not lowered.
+static OWN: AtomicU64 = AtomicU64::new(0);
+static LOWERED: AtomicU64 = AtomicU64::new(0);
+/// The ceiling of the pause held now; 0 outside one.
+static CEILING: AtomicU64 = AtomicU64::new(0);
+static LOANS: AtomicU64 = AtomicU64::new(0);
+
+fn loan_on() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("LARP_STREAM_LOAN").is_none_or(|v| v != "0"))
 }
 
 /// The title's streaming categories, each with a budget of its own.
@@ -216,6 +241,8 @@ fn lower_budget() {
     }
     // SAFETY: the title's pool budget, as above.
     unsafe { (t.budget as *mut u64).write_volatile(asked) };
+    OWN.store(own, Relaxed);
+    LOWERED.store(asked, Relaxed);
     let mb = |i: usize| categories.iter().map(|c| format!("{:.1}", c[i] as f64 / 1048576.0)).collect::<Vec<_>>().join(", ");
     tracing::info!(
         "streamed memory: the title's pool budget lowered from {} MB to {} MB (--stream-budget), its category budgets from {} MB to {} MB",
@@ -437,6 +464,59 @@ impl Locked {
     fn budget(&self) -> u64 {
         // SAFETY: as above.
         unsafe { (self.0.budget as *const u64).read_volatile() }
+    }
+    fn set_budget(&self, v: u64) {
+        // SAFETY: the title's pool budget, eight bytes in its image; read
+        // by the title under the lock this holds.
+        unsafe { (self.0.budget as *mut u64).write_volatile(v) }
+    }
+    fn streaming_pause(&self) -> bool {
+        // SAFETY: the title's pause reasons, a byte in its image.
+        self.0.pause != 0 && unsafe { (self.0.pause as *const u8).read_volatile() } & STREAMING_PAUSE != 0
+    }
+    /// A hand-out of `asked` bytes past the budget: lent in the title's
+    /// streaming pause (true), refused otherwise.
+    fn lend(&self, asked: u64) -> bool {
+        if !loan_on() || LOWERED.load(Relaxed) == 0 || !self.streaming_pause() {
+            return false;
+        }
+        let budget = self.budget();
+        let mut ceiling = CEILING.load(Relaxed);
+        if ceiling == 0 {
+            let room = crate::cardmem::room();
+            ceiling = loan_ceiling(budget, OWN.load(Relaxed), room);
+            CEILING.store(ceiling, Relaxed);
+            tracing::info!(
+                "streamed memory: the title waits for streaming with its pool full at {} MB: hand-outs are lent \
+                 up to {} MB in this pause (LARP_STREAM_LOAN)",
+                budget >> 20,
+                ceiling >> 20
+            );
+        }
+        let Some(to) = loan(self.used(), asked, budget, ceiling) else { return false };
+        self.set_budget(to);
+        LOANS.fetch_add(1, Relaxed);
+        true
+    }
+    /// Outside the pause, a lent budget steps back down with the use.
+    fn repay(&self) {
+        let lowered = LOWERED.load(Relaxed);
+        if lowered == 0 || (CEILING.load(Relaxed) == 0 && self.budget() <= lowered) || self.streaming_pause() {
+            return;
+        }
+        let budget = self.budget();
+        if CEILING.swap(0, Relaxed) != 0 {
+            tracing::info!(
+                loans = LOANS.load(Relaxed),
+                "streamed memory: the streaming pause is over at {} MB; the budget steps back to {} MB as the use falls",
+                budget >> 20,
+                lowered >> 20
+            );
+        }
+        let to = repaid(budget, lowered, self.used());
+        if to != budget {
+            self.set_budget(to);
+        }
     }
     fn starve(&self) {
         // SAFETY: the title's flag, a byte in its image.
@@ -786,7 +866,7 @@ impl State {
                 return Some(self.address(page) + slot as usize * SLOT);
             }
         }
-        if t.used() == t.budget() {
+        if t.used() >= t.budget() && !t.lend(PAGE as u64) {
             add(REFUSED_BUDGET, 1);
             return None;
         }
@@ -909,7 +989,8 @@ pub unsafe fn alloc_map(map: *mut u8) -> bool {
         }
     }
     let total = blocks.wrapping_add(u64::from(slots.wrapping_add(0xFFFF) & 0xFFFF_0000));
-    if t.used().wrapping_add(total) > t.budget() {
+    t.repay();
+    if t.used().wrapping_add(total) > t.budget() && !t.lend(total) {
         t.starve();
         add(REFUSED_BUDGET, 1);
         return false;
@@ -1026,6 +1107,26 @@ pub unsafe fn free_map(map: *mut u8) {
             crate::texevents::unmapped(at, bytes as usize);
         }
     }
+    t.repay();
+}
+
+/// The budget a hand-out of `asked` raises the pool's to in the pause: it
+/// and [`LOAN_STEP`] more, at most `ceiling`, never under `budget`; `None`
+/// past `ceiling`. Multiples of 64 KiB.
+fn loan(used: u64, asked: u64, budget: u64, ceiling: u64) -> Option<u64> {
+    let need = used.checked_add(asked)?;
+    (need <= ceiling).then(|| (need.saturating_add(LOAN_STEP).min(ceiling).max(budget)) & !0xFFFF)
+}
+
+/// The most one pause lends up to: the title's `own`, no further past
+/// `budget` than the card's `room` or [`EMERGENCY_PAUSE_LOAN`].
+fn loan_ceiling(budget: u64, own: u64, room: u64) -> u64 {
+    own.min(budget.saturating_add(room.max(EMERGENCY_PAUSE_LOAN))).max(budget) & !0xFFFF
+}
+
+/// The budget after the pause: down to the use or the `lowered` one, never up.
+fn repaid(budget: u64, lowered: u64, used: u64) -> u64 {
+    budget.min(lowered.max(used.saturating_add(0xFFFF) & !0xFFFF))
 }
 
 /// The trim of the chunk at `at`, `size` bytes, to its first `kept` slots

@@ -165,6 +165,16 @@ fn fit_into(area: &RECT, width: i32, height: i32) -> (i32, i32) {
     )
 }
 
+fn external_close_ends() -> bool {
+    !std::env::var_os("LARP_CLOSE_EXTERNAL").is_some_and(|v| v == "0")
+}
+
+/// A visible window that is its own root owner (the title's main window).
+fn visible_root(hwnd: HWND) -> bool {
+    // SAFETY: both only inspect the handle.
+    unsafe { wm::IsWindowVisible(hwnd) != 0 && wm::GetAncestor(hwnd, wm::GA_ROOTOWNER) == hwnd }
+}
+
 /// Puts our procedure in front of the title's.
 fn hook(hwnd: HWND) {
     if hwnd.is_null() {
@@ -187,7 +197,13 @@ extern "system" fn window_proc(
 ) -> LRESULT {
     // A user close (close button, Alt+F4, window or taskbar menu); a
     // console title never sees one, nor a WM_CLOSE from it.
-    if message == wm::WM_SYSCOMMAND && wparam & 0xFFF0 == wm::SC_CLOSE as usize {
+    // From Vodka 0.7.0: also a WM_CLOSE sent from outside (Task Manager's
+    // End task, taskkill without /F) to a visible top-level window, which
+    // passed on would reach the title's procedure and destroy the window
+    // under the swap chain and frame generation. `LARP_CLOSE_EXTERNAL=0` off.
+    if (message == wm::WM_SYSCOMMAND && wparam & 0xFFF0 == wm::SC_CLOSE as usize)
+        || (message == wm::WM_CLOSE && external_close_ends() && visible_root(hwnd))
+    {
         end_title("window closed", Box::new(|| {}));
         return 0;
     }

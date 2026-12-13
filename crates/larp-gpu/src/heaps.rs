@@ -105,15 +105,35 @@ struct Pool {
     heaps: Vec<Option<Heap>>,
     /// Said once: no more heaps of this kind can be made.
     refused: bool,
+    /// LNX-xsp (LarpCity f6c2994, #4620): an out-of-memory refusal waits until then,
+    /// and the next take tries again, in place of `refused` for good.
+    retry_at: Option<std::time::Instant>,
+}
+
+/// How long a kind waits after an out-of-memory refusal before it tries a heap again.
+const HEAP_RETRY_DELAY: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// `LARP_HEAP_OOM_RETRY` (unset or anything but `0`: on): a heap the system refuses for
+/// lack of memory is tried again after [`HEAP_RETRY_DELAY`]; off, the kind is committed
+/// from then on, as before.
+fn oom_retry() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var_os("LARP_HEAP_OOM_RETRY").is_none_or(|v| v.to_str().map(str::trim) != Some("0"));
+        tracing::info!(on, "placed buffers: a heap refused for lack of memory is tried again (LARP_HEAP_OOM_RETRY)");
+        on
+    })
 }
 // SAFETY: D3D12 heaps are free-threaded.
 unsafe impl Send for Pool {}
+// SAFETY: D3D12 heaps are free-threaded; a released one goes to the release worker.
+unsafe impl Send for Heap {}
 
 static POOLS: Mutex<[Pool; 4]> = Mutex::new([
-    Pool { heaps: Vec::new(), refused: false },
-    Pool { heaps: Vec::new(), refused: false },
-    Pool { heaps: Vec::new(), refused: false },
-    Pool { heaps: Vec::new(), refused: false },
+    Pool { heaps: Vec::new(), refused: false, retry_at: None },
+    Pool { heaps: Vec::new(), refused: false, retry_at: None },
+    Pool { heaps: Vec::new(), refused: false, retry_at: None },
+    Pool { heaps: Vec::new(), refused: false, retry_at: None },
 ]);
 
 /// Buffers placed, buffers given back, pieces lost (a buffer that took no
@@ -177,7 +197,7 @@ fn take(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
             }
             return Some(got);
         }
-        if pool.refused {
+        if pool.refused || pool.retry_at.is_some_and(|at| std::time::Instant::now() < at) {
             return None;
         }
     }
@@ -208,15 +228,29 @@ fn take(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
         ahead_made_on_demand(kind, began.elapsed().as_nanos() as u64);
         make_span(kind, frame);
     }
+    let out_of_memory = made.as_ref().err().is_some_and(|e| e.code().0 == crate::object::E_OUTOFMEMORY);
     let Some(heap) = made.ok().and(heap) else {
         let mut pools = pools();
         let pool = &mut pools[kind as usize];
+        if out_of_memory && oom_retry() {
+            if pool.retry_at.is_none() {
+                tracing::warn!(kind = kind as usize, "out of memory making a heap for placed buffers: committed for a moment, then tried again");
+            }
+            pool.retry_at = Some(std::time::Instant::now() + HEAP_RETRY_DELAY);
+            return None;
+        }
         if !pool.refused {
             pool.refused = true;
             tracing::warn!(kind = kind as usize, "no heap for placed buffers: buffers of this kind are committed from now on");
         }
         return None;
     };
+    {
+        let mut pools = pools();
+        if pools[kind as usize].retry_at.take().is_some() {
+            tracing::info!(kind = kind as usize, "heaps for placed buffers made again after a lack of memory");
+        }
+    }
     crate::made::at("heap of placed buffers", HEAP);
     crate::hostmem::heap_of_pieces(kind.place(), HEAP);
     crate::residency::set_heap(
@@ -279,6 +313,8 @@ fn give(kind: usize, heap: usize, at: u64, len: u64) {
 /// leaves empty is released unless it is its kind's spare (module comment,
 /// "Heaps go back").
 fn put_back(kind: usize, heap: usize, mut at: u64, mut len: u64) {
+    let far_over = kind == Kind::Card as usize && far_over_budget();
+    let tight_pressure = kind == Kind::Card as usize && tight_card_pressure();
     let released = {
         let mut pools = pools();
         let pool = &mut pools[kind];
@@ -310,18 +346,72 @@ fn put_back(kind: usize, heap: usize, mut at: u64, mut len: u64) {
         };
         let other_empty =
             || pool.heaps.iter().enumerate().filter(|&(i, h)| i != heap && h.as_ref().is_some_and(Heap::empty)).count() >= keep;
-        if pool.heaps[heap].as_ref().is_some_and(Heap::empty) && other_empty() {
-            pool.heaps[heap].take()
+        if far_over {
+            // LNX-xsp `LARP_FREE_EMPTY_OVER_GB`: far past the budget, every
+            // empty card heap goes back, spares included.
+            pool.heaps.iter_mut().filter(|h| h.as_ref().is_some_and(Heap::empty)).filter_map(Option::take).collect()
+        } else if pool.heaps[heap].as_ref().is_some_and(Heap::empty) && (tight_pressure || other_empty()) {
+            pool.heaps[heap].take().into_iter().collect()
         } else {
-            None
+            Vec::new()
         }
     };
     // Dropped outside the lock: the host's release of the heap.
-    if let Some(h) = released {
+    for h in released {
         let place = if kind == Kind::Card as usize { crate::hostmem::Place::Card } else { crate::hostmem::Place::Pc };
         crate::hostmem::heap_of_pieces_gone(place, HEAP);
         COUNT[3].fetch_add(1, Ordering::Relaxed);
+        release_off_thread(h);
+    }
+}
+
+/// MiniXS 2.2: on a card with a budget under 9 GiB whose use is past its
+/// target, an emptied card heap goes back instead of waiting as a spare
+/// (`LARP_HEAP_TIGHT=0`: off).
+fn tight_card_pressure() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("LARP_HEAP_TIGHT").is_none_or(|v| v != "0"))
+        && crate::cardmem::figures().is_some_and(|f| f.budget > 0 && f.budget < 9 << 30 && f.used > f.target())
+}
+
+/// LNX-xsp `LARP_FREE_EMPTY_OVER_GB` (default 1, `0` off): the card's use
+/// past its budget by more than this many GB, when empty card heaps are
+/// given back instead of kept as spares.
+fn far_over_budget() -> bool {
+    static GB: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    let gb = *GB.get_or_init(|| {
+        std::env::var("LARP_FREE_EMPTY_OVER_GB").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(1)
+    });
+    gb != 0 && crate::cardmem::figures().is_some_and(|f| f.used > f.budget + (gb << 30))
+}
+
+/// Vodka 0.6.1 (from iPixzl): releasing a heap of up to 128 MiB can block in the
+/// driver, so it is dropped on a worker of its own, with a bounded backlog and the
+/// caller's thread as the fallback (`LARP_HEAP_RELEASE_THREAD=0`: always here).
+fn release_off_thread(h: Heap) {
+    use std::sync::{OnceLock, mpsc};
+    static ON: OnceLock<bool> = OnceLock::new();
+    static REAPER: OnceLock<Option<mpsc::SyncSender<Heap>>> = OnceLock::new();
+    let on = *ON.get_or_init(|| {
+        let on = std::env::var_os("LARP_HEAP_RELEASE_THREAD").is_none_or(|v| v.to_str().map(str::trim) != Some("0"));
+        tracing::info!(on, "placed buffers: empty heaps released on a worker (LARP_HEAP_RELEASE_THREAD)");
+        on
+    });
+    if !on {
         drop(h);
+        return;
+    }
+    let worker = REAPER.get_or_init(|| {
+        let (tx, rx) = mpsc::sync_channel::<Heap>(8);
+        std::thread::Builder::new().name("larp-heap-release".into()).spawn(move || rx.into_iter().for_each(drop)).ok().map(|_| tx)
+    });
+    match worker {
+        Some(tx) => {
+            if let Err(mpsc::TrySendError::Full(h) | mpsc::TrySendError::Disconnected(h)) = tx.try_send(h) {
+                drop(h);
+            }
+        }
+        None => drop(h),
     }
 }
 

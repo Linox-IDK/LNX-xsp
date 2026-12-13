@@ -145,6 +145,26 @@ impl Pending {
     /// ([`start`]): an ask before the choice is seen by it, and one after
     /// finds the pipeline not queued.
     fn make(&self) {
+        self.catch_make(|| self.make_inner());
+    }
+
+    /// LarpCity #1586: a panic while making must not kill a worker or leave
+    /// waiters asleep: the pipeline stands as not made and waiters wake.
+    fn catch_make(&self, make: impl FnOnce()) {
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(make)).is_ok() {
+            return;
+        }
+        let (lock, done) = &DONE;
+        let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
+        let unavailable = match self.made.get() {
+            Some(m) => m.is_none(),
+            None => self.made.set(None).is_ok(),
+        };
+        done.notify_all();
+        tracing::error!(pipeline = %self.key, unavailable, "pipeline: making panicked");
+    }
+
+    fn make_inner(&self) {
         if self.made.get().is_some() {
             return;
         }
@@ -2041,36 +2061,49 @@ pub(super) mod bulk {
     }
 }
 
-/// Windows' remaining commit headroom: what any program can still allocate.
+/// Windows' remaining commit headroom: what any program can still allocate. From Vodka 0.7.0
+/// (#244), the free physical RAM too unless `LARP_PIPELINE_PHYS_GUARD=0`: the less of the two,
+/// since commit can look healthy while the PC's RAM runs out and the page file thrashes.
 fn commit_free() -> Option<u64> {
     use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    static PHYS: OnceLock<bool> = OnceLock::new();
+    let phys = *PHYS.get_or_init(|| !std::env::var("LARP_PIPELINE_PHYS_GUARD").is_ok_and(|v| v.trim() == "0"));
     // SAFETY: plain data, its length set before the call.
     let mut m: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
     m.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
     // SAFETY: a valid, sized structure.
-    (unsafe { GlobalMemoryStatusEx(&mut m) } != 0).then_some(m.ullAvailPageFile)
+    (unsafe { GlobalMemoryStatusEx(&mut m) } != 0)
+        .then(|| if phys { m.ullAvailPageFile.min(m.ullAvailPhys) } else { m.ullAvailPageFile })
 }
 
 /// After skuza-oss/vodka 5120b1b (#129): while the title is held at its menu and the listed
 /// pipelines are made, workers past the first two wait when commit runs under 4 GiB, until
-/// 6 GiB are free again or the hold ends. Asked before a job is taken, so a waiting worker
+/// 6 GiB are free again or the hold ends. From Vodka 0.7.0: under 1 GiB, workers past the
+/// first wait too, until 2 GiB are free. Asked before a job is taken, so a waiting worker
 /// holds none. `LARP_PIPELINE_COMMIT_GUARD=0` turns it off.
 fn wait_for_commit(worker: usize) {
     const LOW: u64 = 4 << 30;
     const RESUME: u64 = 6 << 30;
-    if worker < 2 || !HOLD.load(Ordering::Relaxed) {
+    const CRITICAL: u64 = 1 << 30;
+    const CRITICAL_RESUME: u64 = 2 << 30;
+    if worker < 1 || !HOLD.load(Ordering::Relaxed) {
         return;
     }
     static ON: OnceLock<bool> = OnceLock::new();
     if !*ON.get_or_init(|| !std::env::var("LARP_PIPELINE_COMMIT_GUARD").is_ok_and(|v| v.trim() == "0")) {
         return;
     }
-    let Some(free) = commit_free().filter(|&free| free < LOW) else { return };
-    static SAID: AtomicBool = AtomicBool::new(false);
-    if !SAID.swap(true, Ordering::Relaxed) {
-        tracing::warn!(free_mb = free >> 20, "host pipeline workers: Windows is low on memory, compiling with two until it recovers");
+    let (low, resume) = if worker < 2 { (CRITICAL, CRITICAL_RESUME) } else { (LOW, RESUME) };
+    let Some(free) = commit_free().filter(|&free| free < low) else { return };
+    static SAID: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
+    if !SAID[usize::from(worker < 2)].swap(true, Ordering::Relaxed) {
+        tracing::warn!(
+            free_mb = free >> 20,
+            workers = if worker < 2 { 1 } else { 2 },
+            "host pipeline workers: Windows is low on memory, compiling with fewer until it recovers"
+        );
     }
-    while HOLD.load(Ordering::Relaxed) && commit_free().is_some_and(|free| free < RESUME) {
+    while HOLD.load(Ordering::Relaxed) && commit_free().is_some_and(|free| free < resume) {
         std::thread::sleep(Duration::from_millis(100));
     }
 }

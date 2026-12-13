@@ -78,6 +78,38 @@ static COPIED: AtomicU32 = AtomicU32::new(u32::MAX);
 pub(crate) fn second(busy_percent: f64, copied_mb: f64) {
     BUSY.store((busy_percent as f32).to_bits(), Ordering::Relaxed);
     COPIED.store((copied_mb as f32).to_bits(), Ordering::Relaxed);
+    cpu_second();
+}
+
+/// LNX-xsp: the game's CPU use over the last second, as a share of all the
+/// PC's cores (`u32::MAX`: not known yet).
+static CPU: AtomicU32 = AtomicU32::new(u32::MAX);
+
+fn cpu_second() {
+    use std::sync::Mutex;
+    use std::time::Instant;
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+    static LAST: Mutex<Option<(Instant, u64)>> = Mutex::new(None);
+    let ft = |f: FILETIME| (u64::from(f.dwHighDateTime) << 32) | u64::from(f.dwLowDateTime);
+    let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    let (mut c, mut e, mut k, mut u) = (zero, zero, zero, zero);
+    // SAFETY: the current process's pseudo-handle and four FILETIMEs of ours.
+    if unsafe { GetProcessTimes(GetCurrentProcess(), &mut c, &mut e, &mut k, &mut u) } == 0 {
+        return;
+    }
+    let busy = ft(k) + ft(u); // 100 ns units
+    let now = Instant::now();
+    let mut last = LAST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((then, was)) = *last {
+        let wall = now.duration_since(then).as_nanos() as f64 / 100.0;
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get()) as f64;
+        if wall > 0.0 {
+            let share = (busy.saturating_sub(was) as f64 / (wall * cores) * 100.0).clamp(0.0, 100.0);
+            CPU.store((share as f32).to_bits(), Ordering::Relaxed);
+        }
+    }
+    *last = Some((now, busy));
 }
 
 pub(crate) use sampler::frame;
@@ -89,7 +121,7 @@ mod sampler {
 
     use super::super::{Band, Panel, Row, Span, Tone};
     use crate::hostmem::{Place, Pool};
-    use super::{BUSY, COMPACT, COPIED, HIDDEN, Ordering, PRESENTS, STATES, TOGGLES, toggles};
+    use super::{BUSY, COMPACT, COPIED, CPU, HIDDEN, Ordering, PRESENTS, STATES, TOGGLES, toggles};
 
     /// The panel's width in characters. The graph has a bar for each three
     /// pixels of it before scaling ([`GRAPH`] frames).
@@ -386,6 +418,13 @@ mod sampler {
                 rows.push(line("1% low", rate_and_time(low(0.01)), Tone::Value));
                 rows.push(line("0.1% low", rate_and_time(low(0.001)), Tone::Value));
                 rows.push(line("longest", rate_and_time(slowest[0]), Tone::Dim));
+                // LNX-xsp: hitches in the last minute (frames over twice its median).
+                let mut by_time = slowest.clone();
+                by_time.sort_by(f32::total_cmp);
+                let mid = by_time[by_time.len() / 2];
+                let hitches = slowest.iter().take_while(|&&ms| ms > 2.0 * mid).count();
+                let tone = if hitches > 10 { Tone::Rgb(WARN) } else if hitches > 0 { Tone::Fixed } else { Tone::Value };
+                rows.push(line("hitches /min", format!("{hitches}"), tone));
             } else {
                 for label in ["1% low", "0.1% low", "longest"] {
                     rows.push(line(label, "-", Tone::Dim));
@@ -395,6 +434,15 @@ mod sampler {
             let [busy, copied] = [&BUSY, &COPIED].map(|v| f32::from_bits(v.load(Ordering::Relaxed)));
             if !busy.is_nan() {
                 rows.push(line("GPU", format!("{busy:.0}%  {copied:.0} MB/frame"), Tone::Value));
+            }
+            // LNX-xsp: the game's CPU use, of all cores; with the GPU's, which side limits.
+            let cpu = f32::from_bits(CPU.load(Ordering::Relaxed));
+            if !cpu.is_nan() {
+                rows.push(line("CPU (game)", format!("{cpu:.0}%"), Tone::Value));
+                if !busy.is_nan() {
+                    let limit = if busy >= 95.0 { "GPU" } else if busy < 80.0 { "CPU / sync" } else { "-" };
+                    rows.push(line("  limited by", limit, Tone::Dim));
+                }
             }
             // GIMZZY: while DLSS frame generation waits (`crate::dlssfg::off_reason`), what for.
             if let Some(why) = crate::dlssfg::off_reason() {

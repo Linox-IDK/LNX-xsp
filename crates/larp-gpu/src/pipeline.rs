@@ -202,7 +202,9 @@ impl Shader {
             &self.translated,
             || {
                 let zone = larp_tracy::zone!("shader translation", "{} {}", self.stage, self.hash);
-                let mut done = translate(&self.container.get(crate::memman::Kind::Container), false);
+                let mut done = catch_translation(self.stage, &self.hash, false, || {
+                    translate(&self.container.get(crate::memman::Kind::Container), false)
+                });
                 drop(zone);
                 // A program that does not translate, with a replacement whose interface is made
                 // from the console layout (`shader_replace::without_translation`).
@@ -357,7 +359,7 @@ impl Shader {
                 }
                 let zone = larp_tracy::zone!("shader translation (quad mask variant)", "{}", self.hash);
                 let container = self.container.get(crate::memman::Kind::Container);
-                let done = translate(&container, true);
+                let done = catch_translation(self.stage, &self.hash, true, || translate(&container, true));
                 drop(zone);
                 match done {
                     Ok(mut t) => {
@@ -484,6 +486,23 @@ fn untranslated(container: &[u8], hash: &str, stage: &str) -> Option<Translated>
 
 /// The translation of `container`, or with `quad_masked` its quad mask variant
 /// (`larp_shader::emit::translate_quad_masked`).
+/// LarpCity #1586: a translator panic fails this shader instead of killing
+/// the worker (and every pipeline waiting on it).
+fn catch_translation<T>(
+    stage: &str,
+    hash: &str,
+    quad_masked: bool,
+    translate: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(translate)) {
+        Ok(result) => result,
+        Err(_) => {
+            tracing::error!(stage, hash, quad_masked, "shader: translation panicked");
+            Err("shader translation panicked".to_owned())
+        }
+    }
+}
+
 fn translate(container: &[u8], quad_masked: bool) -> Result<Translated, String> {
     use larp_shader::{Container, FourCC};
     // The translation depends on it (a view index past a capped heap).
@@ -1093,9 +1112,27 @@ pub fn feed_watchdog_at(at: usize) {
     make::feed_watchdog_at(at);
 }
 
-/// Whether the title is kept at its menu while its pipelines are made
-/// (`make::holding_input`).
+/// Set once, before title code starts, when the render-phase loading barrier
+/// (`frame_render_phases_create`, which waits for every queued pipeline) is in.
+static PHASE_WAIT_INSTALLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Vodka 0.6.3: the loading barrier is in, so the menu may take input while
+/// pipelines are still made (`LARP_MENU_INPUT_EARLY=0`: held as before).
+pub fn render_phase_wait_installed() {
+    if std::env::var("LARP_MENU_INPUT_EARLY").is_ok_and(|v| v.trim() == "0") {
+        return;
+    }
+    PHASE_WAIT_INSTALLED.store(true, std::sync::atomic::Ordering::Release);
+}
+
+/// Whether the title gets no input yet: pipelines still made at startup and
+/// no loading barrier to wait at in their place.
 pub fn holding_input() -> bool {
+    make::holding_input() && !PHASE_WAIT_INSTALLED.load(std::sync::atomic::Ordering::Acquire)
+}
+
+/// Whether the startup pipelines are still being made (the menu warm), input or not.
+pub fn startup_active() -> bool {
     make::holding_input()
 }
 

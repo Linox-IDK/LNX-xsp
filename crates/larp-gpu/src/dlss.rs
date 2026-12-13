@@ -303,6 +303,11 @@ pub fn answers() -> bool {
 /// line of the title's grid ([`GRID`]) that is not past the output's.
 pub fn render_size(width: i32, height: i32) -> (i32, i32) {
     let scale = f64::from(f32::from_bits(taken() as u32));
+    // LNX-xsp, as Vodka 0.6.3: native (DLAA) renders the output rectangle itself; at
+    // 1080 lines the grid would cut it to 1072.
+    if scale >= 0.98 {
+        return (width, height);
+    }
     let side = |output: i32| {
         let lines = (f64::from(output) * scale / f64::from(GRID) + 0.5).floor() as i32;
         lines.min(output / GRID).max(1) * GRID

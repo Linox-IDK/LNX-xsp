@@ -200,9 +200,10 @@ fn heap_tables_exit() {
 fn rt_mode() -> Option<u8> {
     static MODE: OnceLock<Option<u8>> = OnceLock::new();
     *MODE.get_or_init(|| {
-        let v = std::env::var("LARP_RT_FAST_TRACE").ok()?;
+        // MiniXS 2.2 (#5498): on by default (mode 1); LARP_RT_FAST_TRACE=off for the title's flags.
+        let v = std::env::var("LARP_RT_FAST_TRACE").unwrap_or_else(|_| "1".into());
         let m = match v.trim() {
-            "" => return None,
+            "" | "off" => return None,
             "0" | "report" => 0,
             "1" => 1,
             "all" | "2" => 2,

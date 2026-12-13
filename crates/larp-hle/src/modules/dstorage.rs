@@ -35,6 +35,7 @@ use larp_formats::bcpack::{self, Tables};
 use larp_gpu::mips::Destination;
 
 mod destinations;
+mod inflate_cache;
 pub(crate) mod patch;
 mod prefetch;
 pub(crate) mod stats;
@@ -275,6 +276,8 @@ static FACTORY_VTABLE: Methods<16> = Methods([
 // Files.
 
 struct File {
+    /// Each open's own number (the decoded zlib cache's key, `inflate_cache`).
+    generation: u64,
     file: std::fs::File,
     /// What the decoded-result store knows it by (`None`: its size and
     /// time could not be read; nothing of it is stored).
@@ -290,7 +293,9 @@ struct File {
 
 impl File {
     fn new(file: std::fs::File, id: Option<store::FileId>, name: Box<str>) -> Self {
+        static NEXT_OPEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         Self {
+            generation: NEXT_OPEN.fetch_add(1, Ordering::Relaxed),
             file,
             id,
             name,
@@ -1092,6 +1097,16 @@ fn execute(request: &Request, into: Option<&Destination>) -> Result<Served, HRES
         })
         .map(|()| Served::Plain)
         .map_err(|hr| fail(hr, "copying"));
+    }
+    if let Some(result) = inflate_cache::serve(request) {
+        let data = result?;
+        stats::timed(Phase::Write, || {
+            into_destination(request, into, size, |out| {
+                out[..data.len()].copy_from_slice(&data);
+                Ok(data.len())
+            })
+        })?;
+        return Ok(Served::Decoded);
     }
     let tables = if bc != 0 { Some(bcpack_tables()?) } else { None };
     // The store: a BCPack request from a file it holds is written from

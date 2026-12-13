@@ -1,5 +1,38 @@
 # Changelog
 
+## LNX-xsp 1.0.4 (14 Dec 2026)
+Every change has its own switch; the value shown turns it off (or on, where it says so).
+
+### Added
+- MVFG frame generation (LarpCity 8f9b63f): the layer's own, from motion vectors, on any card, up to 4x. F10 > Frame generator: mvfg (`LARP_FRAME_GENERATOR=mvfg`).
+- F9 panel: "CPU (game)" (the game's share of all cores), "limited by" (GPU or CPU / sync, from the GPU's load) and "hitches /min" (frames over twice the median in the last minute).
+- F10 > LNX fixes: Dynamic texture budget (`LARP_STREAM_FOLLOW`), Halo and outline fix (`LARP_ALIAS_OVERLAP_LIMIT`, off by default: costs 0.5-0.9 GB). F10 > Settings > Game language (`LARP_GAME_LANGUAGE`, from Vodka).
+- Decoded zlib cache for zoom (`LARP_INFLATE_CACHE_MB`, 256; Vodka 0.6.x).
+
+### Changed
+- Ray tracing structures are built with `PREFER_FAST_TRACE` by default (MiniXS 2.2, #5498; `LARP_RT_FAST_TRACE=off`).
+- 8 GB cards: an emptied card heap goes back at once when use is past the target on a card under 9 GB (MiniXS 2.2; `LARP_HEAP_TIGHT=0`); empty card heaps go back when over budget by more than 1 GB (`LARP_FREE_EMPTY_OVER_GB=0`); 32 MB texture heaps on a card under 10 GB or with under 4 GB left (Vodka 0.7.0; `LARP_TEX_PACK_AUTO=0`); game-data copies held under 72% of the budget (`LARP_PLACE_LINE=72` in `bin\extra-env.txt`).
+- Empty heaps are released on a worker thread (`LARP_HEAP_RELEASE_THREAD`), texture read buffers are reused (`LARP_MIPS_READ_POOL`) (Vodka 0.6.x).
+- Mouse raw input on its own thread (Vodka 0.5.3; `LARP_MOUSE_RAW_THREAD=0`).
+- The menu takes input while startup pipelines are made (Vodka 0.6.3; `LARP_MENU_INPUT_EARLY=0`).
+- DLAA renders the output's own size (1080, not 1072 lines; Vodka 0.6.3).
+- The startup pipeline memory guard also watches free physical RAM and drops to one worker under 1 GiB (Vodka 0.7.0; `LARP_PIPELINE_PHYS_GUARD=0`).
+- LarpCity perf: table fill region checks batched (#5409), mip lock released before reading upload memory (#4448), zero-lock TLS cache for subrender (#2697).
+- Everything visible says LNX-xsp: window title, F10 header, menu background picker, launcher banner and launch check.
+
+### Fixed
+- Squares of sunlight on the ground: the sun shadow tile count shader is replaced (LarpCity #4602).
+- Cascade shadows: the tile list is read and marked as R32_UINT words (LarpCity #6313).
+- Grainy columns or blocks in local RT shadows: allocations reuse the ballot that reserved the slots (LarpCity #3958, via Vodka 0.7.0).
+- A freeze when the stream pool is full while the game waits for streaming (after a teleport): the budget is lent in that pause and steps back after (MiniXS 2.2; `LARP_STREAM_LOAN=0`; only with a lowered stream budget).
+- A translator panic fails one shader instead of stopping the pipeline worker and its waiters (LarpCity #1586, core part).
+- An outside close (End task, taskkill) ends the game cleanly (Vodka 0.7.0; `LARP_CLOSE_EXTERNAL=0`).
+- Shoreline fringe (`LARP_SHORELINE_FIX`, Vodka); CPU fence waits never start the device.
+- LarpCity stability: RT meshlet bounds and NaN vertices (#2004), Through layout validation (#1998), 3D slab mips (#3845), BVH prebuild null guard (#4927), a placed-buffer heap refused for lack of memory tried again after 2 s (#4620, `LARP_HEAP_OOM_RETRY`).
+
+### Not supported
+- GTX cards (1050, 1060, 1660 and others): no ray tracing or mesh shaders. An RTX 20 series or newer is needed.
+
 ## LNX-xsp 1.0.3 (11 Dec 2026)
 
 ### Added

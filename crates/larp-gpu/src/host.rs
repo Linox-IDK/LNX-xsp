@@ -1619,9 +1619,10 @@ fn vkd3d_reports_faults() -> Option<String> {
 }
 
 /// The host GPU, created on first use; `None` without one (a run then
+static HOST: OnceLock<Option<Host>> = OnceLock::new();
+
 /// behaves as before: nothing executes).
 pub(crate) fn host() -> Option<&'static Host> {
-    static HOST: OnceLock<Option<Host>> = OnceLock::new();
     HOST.get_or_init(|| match create() {
         Ok(host) => Some(host),
         Err(e) => {
@@ -5510,7 +5511,9 @@ pub(crate) fn settle_now(why: usize) {
     if !late() {
         return;
     }
-    let Some(host) = host() else {
+    // Vodka 0.6.1: until the device is made no flight can have been submitted; a CPU
+    // fence wait must not start (or wait on) making the device.
+    let Some(host) = HOST.get().and_then(Option::as_ref) else {
         return;
     };
     let locking = crate::submitzones::within(crate::submitzones::Kind::Lock);
@@ -13504,10 +13507,10 @@ impl Meter {
             // The window's own text, read without a message.
             // GIMZZY: our own window text, not the title's.
             let _ = hwnd;
-            self.caption = Some("Americas | GimzzyLarp".encode_utf16().collect());
+            self.caption = Some(format!("LNX-xsp {}", crate::overlay::LNX_VERSION).encode_utf16().collect());
         }
         let Some(caption) = &self.caption else { return };
-        let text = format!(" | larp {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame");
+        let text = format!(" | {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame");
         let mut text: Vec<u16> = caption.iter().copied().chain(text.encode_utf16()).collect();
         text.push(0);
         // Setting the text waits for the window's thread (a title thread,
@@ -14988,7 +14991,7 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
             CLASS,
-            w!("Americas | GimzzyLarp"),
+            w!("LNX-xsp"),
             WS_OVERLAPPEDWINDOW | WS_VISIBLE,
             CW_USEDEFAULT,
             CW_USEDEFAULT,

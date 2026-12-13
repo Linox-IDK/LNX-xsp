@@ -433,6 +433,10 @@ fn lay_out(
         size: u64,
         alignment: u64,
         heap: usize,
+        /// Console bytes the member covers in the pool.
+        bytes: u64,
+        /// Each page under it: (page, from, to) within the page.
+        spans: Vec<([usize; 2], usize, usize)>,
     }
     /// Largest first, each at the lowest offset (0, or the end of one
     /// placed) where everything placed that it would overlap shares a page
@@ -441,6 +445,7 @@ fn lay_out(
     fn pack(
         ones: &[One],
         shares: &[Vec<bool>],
+        allow: &dyn Fn(usize, usize) -> u64,
         heaps_n: usize,
         keep: impl Fn(usize) -> bool,
     ) -> (Vec<Vec<(u64, u64, usize)>>, Vec<u64>) {
@@ -455,7 +460,13 @@ fn lay_out(
             let at = ends[one.heap]
                 .iter()
                 .map(|&end| end.next_multiple_of(one.alignment))
-                .find(|&at| there.iter().all(|&(from, to, j)| to <= at || from >= at + one.size || shares[i][j]))
+                .find(|&at| {
+                    there.iter().all(|&(from, to, j)| {
+                        to <= at
+                            || from >= at + one.size
+                            || (shares[i][j] && to.min(at + one.size) - from.max(at) <= allow(i, j))
+                    })
+                })
                 .unwrap_or(0);
             offsets[i] = at;
             there.push((at, at + one.size, i));
@@ -517,7 +528,21 @@ fn lay_out(
                 info.Alignment.max(castable.map_or(0, |c| c.1)).max(PAGE as u64),
             )
         };
-        ones.push(One { address, desc: m.desc, size, alignment, heap: if one_heap { 0 } else { kind(&m.desc) } });
+        let first = pages.partition_point(|p| p.0 < address & !(PAGE - 1));
+        let spans = pages[first..]
+            .iter()
+            .take_while(|p| p.0 < m.end)
+            .map(|p| (p.1, address.max(p.0) - p.0, m.end.min(p.0 + PAGE) - p.0))
+            .collect();
+        ones.push(One {
+            address,
+            desc: m.desc,
+            size,
+            alignment,
+            heap: if one_heap { 0 } else { kind(&m.desc) },
+            bytes: (m.end - address) as u64,
+            spans,
+        });
     }
     let mut shares: Vec<Vec<bool>> = vec![vec![false; ones.len()]; ones.len()];
     for there in by_page.values() {
@@ -527,8 +552,68 @@ fn lay_out(
             }
         }
     }
+    // LNX-xsp, from Vodka 0.6.0 (PR #443, issues #295 / #322): the shoreline pass's
+    // RGBA32F storage image and an R11G11B10 target that covers only part of it have
+    // incompatible host layouts; sharing memory left a blue fringe along water edges.
+    // Such a pair is kept apart (`LARP_SHORELINE_FIX=0` turns it off). Only this one
+    // format pair is touched, so it costs a few MB at most.
+    if shoreline_fix() {
+        for i in 0..ones.len() {
+            for j in (i + 1)..ones.len() {
+                if !shares[i][j] || !is_shoreline_float_pair(&ones[i].desc, &ones[j].desc) {
+                    continue;
+                }
+                let mut both = 0u64;
+                for &(pa, a0, a1) in &ones[i].spans {
+                    for &(pb, b0, b1) in &ones[j].spans {
+                        if pa == pb && a1.min(b1) > a0.max(b0) {
+                            both += (a1.min(b1) - a0.max(b0)) as u64;
+                        }
+                    }
+                }
+                if both < ones[i].bytes || both < ones[j].bytes {
+                    shares[i][j] = false;
+                    shares[j][i] = false;
+                }
+            }
+        }
+    }
+    // LNX-xsp, from Vodka 0.5.3 (larpcity #1816): two members sharing a console page
+    // usually overlap on part of their bytes only, and the title reads the rest kept
+    // even across an UNDEFINED barrier. Any host overlap overwrote those bytes: white,
+    // blue, red or purple water and outlines along its edges. Each pair's host overlap
+    // is held to its common console bytes, scaled to the host size
+    // (`LARP_ALIAS_OVERLAP_LIMIT=1` turns it on; off by default).
+    let limit = alias_overlap_limit();
+    let common: Vec<Vec<u64>> = if limit {
+        let mut on_page: HashMap<[usize; 2], Vec<(usize, usize, usize)>> = HashMap::new();
+        for (i, one) in ones.iter().enumerate() {
+            for &(page, lo, hi) in &one.spans {
+                on_page.entry(page).or_default().push((i, lo, hi));
+            }
+        }
+        let mut c = vec![vec![0u64; ones.len()]; ones.len()];
+        for there in on_page.values() {
+            for &(i, a0, a1) in there {
+                for &(j, b0, b1) in there {
+                    if i != j && a1.min(b1) > a0.max(b0) {
+                        c[i][j] += (a1.min(b1) - a0.max(b0)) as u64;
+                    }
+                }
+            }
+        }
+        c
+    } else {
+        Vec::new()
+    };
+    let allow = |i: usize, j: usize| -> u64 {
+        if !limit {
+            return u64::MAX;
+        }
+        allowed_overlap(common[i][j], ones[i].bytes, ones[i].size, ones[j].bytes, ones[j].size)
+    };
     let heaps_n = if one_heap { 1 } else { 3 };
-    let (placed, offsets) = pack(&ones, &shares, heaps_n, |_| true);
+    let (placed, offsets) = pack(&ones, &shares, &allow, heaps_n, |_| true);
     let flags: [D3D12_HEAP_FLAGS; 3] = if one_heap {
         [D3D12_HEAP_FLAG_NONE; 3]
     } else {
@@ -598,7 +683,7 @@ fn lay_out(
     // The textures alone, as `textures` packs them (it leaves the buffers
     // out of the layout, which is the same packing).
     let textures_pack =
-        plan_only.then(|| pack(&ones, &shares, heaps_n, |i| ones[i].desc.Dimension != D3D12_RESOURCE_DIMENSION_BUFFER));
+        plan_only.then(|| pack(&ones, &shares, &allow, heaps_n, |i| ones[i].desc.Dimension != D3D12_RESOURCE_DIMENSION_BUFFER));
     let held_textures: u64 = if let Some((textures, _)) = &textures_pack {
         textures.iter().filter(|t| !t.is_empty()).map(|t| heap_size(&ones, t).0).sum()
     } else if !buffers {
@@ -1219,5 +1304,64 @@ fn at_exit() {
         tracing::warn!("{text}");
     } else {
         tracing::info!("{text}");
+    }
+}
+
+/// LNX-xsp: whether alias-pool host overlaps are held to each pair's common console
+/// bytes (`LARP_ALIAS_OVERLAP_LIMIT`: unset or anything but `0` is on; Vodka 0.5.3,
+/// larpcity #1816).
+fn shoreline_fix() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var_os("LARP_SHORELINE_FIX").is_none_or(|v| v.to_str().map(str::trim) != Some("0"));
+        tracing::info!(on, "alias pool: shoreline float images kept apart (LARP_SHORELINE_FIX)");
+        on
+    })
+}
+
+/// The shoreline RGBA32F storage image and the R11G11B10 render target + storage image
+/// that partly aliases it on the console (Vodka PR #443).
+fn is_shoreline_float_pair(a: &D3D12_RESOURCE_DESC, b: &D3D12_RESOURCE_DESC) -> bool {
+    use windows::Win32::Graphics::Direct3D12::{
+        D3D12_RESOURCE_DIMENSION_TEXTURE2D, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
+    };
+    use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_R11G11B10_FLOAT, DXGI_FORMAT_R32G32B32A32_FLOAT};
+    let (storage, target) = match (a.Format, b.Format) {
+        (DXGI_FORMAT_R32G32B32A32_FLOAT, DXGI_FORMAT_R11G11B10_FLOAT) => (a, b),
+        (DXGI_FORMAT_R11G11B10_FLOAT, DXGI_FORMAT_R32G32B32A32_FLOAT) => (b, a),
+        _ => return false,
+    };
+    storage.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D
+        && target.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D
+        && storage.Flags == D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS
+        && target.Flags == (D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET | D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS)
+}
+
+fn alias_overlap_limit() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        // Off by default: it costs 0.5-0.9 GB of card memory (more at 1440p); `1` turns it on.
+        let on = std::env::var_os("LARP_ALIAS_OVERLAP_LIMIT").is_some_and(|v| v.to_str().map(str::trim) == Some("1"));
+        tracing::info!(on, "alias pool: overlap held to common console bytes (LARP_ALIAS_OVERLAP_LIMIT)");
+        on
+    })
+}
+
+/// The most host bytes two members sharing `common` console bytes may overlap:
+/// `common` scaled to each one's host size, the smaller of the two.
+fn allowed_overlap(common: u64, bytes_a: u64, size_a: u64, bytes_b: u64, size_b: u64) -> u64 {
+    let scaled = |bytes: u64, size: u64| (common.min(bytes) as u128 * size as u128 / bytes.max(1) as u128) as u64;
+    scaled(bytes_a, size_a).min(scaled(bytes_b, size_b))
+}
+
+#[cfg(test)]
+mod overlap_tests {
+    use super::allowed_overlap;
+
+    #[test]
+    fn allowed_overlap_scales_common_console_bytes_to_host_size() {
+        assert_eq!(allowed_overlap(1 << 20, 4 << 20, 4 << 20, 2 << 20, 3 << 20), 1 << 20);
+        assert_eq!(allowed_overlap(0, 4 << 20, 4 << 20, 2 << 20, 2 << 20), 0);
+        assert_eq!(allowed_overlap(2 << 20, 4 << 20, 4 << 20, 2 << 20, 2 << 20), 2 << 20);
     }
 }

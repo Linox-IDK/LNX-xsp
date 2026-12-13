@@ -99,6 +99,15 @@ pub(crate) fn class(pool: Pool) -> Class {
 /// The budget the launch asked for, in bytes; 0: the system's.
 static ASKED: AtomicU64 = AtomicU64::new(0);
 
+/// The card's room under its target at the last look; `u64::MAX` where the
+/// system reports no figures (MiniXS 2.2, for `crate::pager`'s loan).
+static ROOM: AtomicU64 = AtomicU64::new(u64::MAX);
+
+/// [`ROOM`] without a look: safe under the title's pager lock.
+pub(crate) fn room() -> u64 {
+    ROOM.load(Relaxed)
+}
+
 /// The launch names a budget of the card's memory (`larp run
 /// --card-budget`), in bytes: it takes the place of the system's where it
 /// is lower. Call before the title runs.
@@ -332,6 +341,7 @@ fn look() -> (Option<Figures>, u64) {
         used,
     });
     l.heaps = crate::texheap::bytes().map_or(0, |[heaps, _]| heaps);
+    ROOM.store(l.figures.map_or(u64::MAX, |f| f.target().saturating_sub(f.used)), Relaxed);
     PLACED_SINCE.store(0, Relaxed);
     let now = Instant::now();
     (l.frame, l.at) = (frame, Some(now));

@@ -659,7 +659,7 @@ fn show(s: &State) {
     let button = if armed && !s.menu.quit { " Click again to restart " } else { " Restart now " };
     let second = if armed && s.menu.quit { " Click again to quit " } else { " Quit game " };
     let button_width = button.len() as u16;
-    let title = format!("GIMZZY {}", larp_gpu::overlay::RELEASE_VERSION);
+    let title = format!("LNX-xsp {}", larp_gpu::overlay::LNX_VERSION);
     let button_at = 17u16.max(2 + title.chars().count() as u16);
     let lit = s.menu.restart.is_some() && !s.menu.quit;
     let second_lit = s.menu.restart.is_some() && s.menu.quit;

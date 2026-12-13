@@ -13,6 +13,8 @@ LARP_GRAPHICS_QUEUE_LOCK=1
 LARP_DYNAMIC_VRAM=1
 # Saves: read the newest complete save, never a half-written one over the last good one (Gimzzy + LarpCity).
 LARP_SAVE_NEWEST=1
+# Game-data copies held under 72% of the VRAM budget (MiniXS): less over budget on 8 GB cards.
+LARP_PLACE_LINE=72
 
 # Not tested in game yet: sharper textures with DLSS/FSR (Vodka). auto-soft, auto or a number.
 #LARP_MIP_BIAS=auto-soft

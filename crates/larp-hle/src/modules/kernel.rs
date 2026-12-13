@@ -452,6 +452,50 @@ pub extern "C" fn _register_thread_local_exe_atexit_callback(_callback: usize) {
 const ERROR_MOD_NOT_FOUND: u32 = 126;
 const ERROR_PROC_NOT_FOUND: u32 = 127;
 
+/// LNX-xsp, from Vodka: a BCP-47 locale from `LARP_GAME_LANGUAGE` (`fr-FR`, `es-MX`, `pt-BR`...).
+/// `None` for empty, `auto`, `default` or `system`, or a malformed tag.
+fn parse_game_language(raw: Option<&str>) -> Option<String> {
+    let tag = raw?.trim();
+    if tag.is_empty() || ["auto", "default", "system"].iter().any(|w| tag.eq_ignore_ascii_case(w)) {
+        return None;
+    }
+    if tag.len() <= 32 && tag.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        Some(tag.replace('_', "-"))
+    } else {
+        tracing::warn!(value = tag, "LARP_GAME_LANGUAGE: not a locale tag, left out");
+        None
+    }
+}
+
+/// The game's language from `LARP_GAME_LANGUAGE`, if set.
+fn game_language() -> Option<&'static str> {
+    static LANG: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    LANG.get_or_init(|| {
+        let parsed = parse_game_language(std::env::var("LARP_GAME_LANGUAGE").ok().as_deref());
+        if let Some(locale) = &parsed {
+            tracing::info!(locale = %locale, "game language: the title is told {locale} in place of the system's (LARP_GAME_LANGUAGE)");
+        }
+        parsed
+    })
+    .as_deref()
+}
+
+/// `GetUserDefaultLocaleName`: the title reads its text and subtitle language from it
+/// at the start. `LARP_GAME_LANGUAGE` replaces the system's answer.
+pub extern "system" fn GetUserDefaultLocaleName(out: *mut u16, cap: i32) -> i32 {
+    if let Some(locale) = game_language() {
+        let wide: Vec<u16> = locale.encode_utf16().chain(Some(0)).collect();
+        if out.is_null() || cap <= 0 || (cap as usize) < wide.len() {
+            host::set_last_error(ERROR_INSUFFICIENT_BUFFER);
+            return 0;
+        }
+        // SAFETY: the caller gives `out` writable for `cap` UTF-16 units, checked above.
+        unsafe { std::ptr::copy_nonoverlapping(wide.as_ptr(), out, wide.len()) };
+        return wide.len() as i32;
+    }
+    host!("kernelbase.dll", "GetUserDefaultLocaleName": extern "system" fn(*mut u16, i32) -> i32)(out, cap)
+}
+
 pub(crate) fn module() -> HleModule {
     HleModule {
         name: "kernel",
@@ -465,6 +509,7 @@ pub(crate) fn module() -> HleModule {
             "api-ms-win-crt-runtime-*",
         ],
         exports: vec![
+            hle_export!(GetUserDefaultLocaleName),
             hle_export!(GetModuleHandleW),
             hle_export!(GetModuleHandleA),
             hle_export!(GetModuleFileNameW),

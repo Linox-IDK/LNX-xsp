@@ -42,7 +42,7 @@ fn picked_file() -> Option<PathBuf> {
 /// path picked is kept for the next starts. Blocks until then.
 pub(crate) fn browse() -> Option<PathBuf> {
     let filter: Vec<u16> = "Pictures\0*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp\0All files\0*.*\0\0".encode_utf16().collect();
-    let title = HSTRING::from(format!("GIMZZY {}: pick a menu background", super::RELEASE_VERSION));
+    let title = HSTRING::from(format!("LNX-xsp {}: pick a menu background", super::LNX_VERSION));
     let mut name = [0u16; 1024];
     let mut open = OPENFILENAMEW {
         lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,

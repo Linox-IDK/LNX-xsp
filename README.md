@@ -16,12 +16,15 @@ The previous LNX-xsp code (the VIctory-based one) is kept on the [`deprecated`](
 
 ## What's new
 
-**LNX-xsp 1.0.3** (11 Dec 2026), with a ready-to-run Windows package on the [releases page](https://github.com/Linox-IDK/LNX-xsp/releases).
+**LNX-xsp 1.0.4** (14 Dec 2026), with a ready-to-run Windows package on the [releases page](https://github.com/Linox-IDK/LNX-xsp/releases). Fixes from Vodka 0.7.0, MiniXS 2.2 and LarpCity.
 
-- **Clearer F9 panel:** shows the upscaler in use (for example "DLSS RR 67%" or "native"), RAM, and VRAM used against the budget.
-- **VRAM warning:** when the game uses more video memory than the card has room for, the panel turns red, says by how much, names the biggest user, and suggests lowering textures or resolution.
-- **Plain names:** "reserved, empty" (memory set aside but unused) and "driver, DLSS, other" (memory the layer does not track itself).
-- **F10 > LNX fixes > Texture memory packing:** off, blocks or tighter. Tested in game: off is the smoothest, so it stays the default.
+- **MVFG frame generation:** the layer's own frame generation from motion vectors, any GPU, up to 4x (F10 > Frame generator).
+- **Shadows:** no more "squares of sunlight", cascade shadows read their tile list correctly, no grainy blocks in RT shadows.
+- **8 GB cards:** empty card memory is given back sooner, game-data copies stay under 72% of the budget, 32 MB texture heaps on small cards, and no freeze when the stream pool is full after a teleport.
+- **F9 panel:** game CPU use, whether the GPU or the CPU limits, and hitches per minute.
+- **Stability:** a shader that crashes the translator fails alone instead of stopping the worker; End task closes the game cleanly; less RAM used while compiling on 16 GB PCs.
+- **Faster ray tracing:** structures are built for faster tracing (`LARP_RT_FAST_TRACE=off` for the old way).
+- **GTX cards are not supported:** they lack ray tracing and mesh shaders. You need an RTX 20 series or newer.
 
 Older updates and every detail: **[full changelog](docs/CHANGELOG.md)**.
 
@@ -132,6 +135,7 @@ The F10 settings are listed in [`crates/larp-game/src/settings.rs`](crates/larp-
 | Dark blocks in shadows on foliage or clothes | Delete `LARP_TILED_SHADOWS=pairs` from `bin\extra-env.txt`. |
 | Anything new after updating | Try `play-safe.cmd`. If that fixes it, turn the switches back on one at a time. |
 | Memory use rises in long sessions | Restart the game. |
+| Antivirus flags the zip (`Heur...Boxter`) | False positive. It is one BitDefender heuristic, and other AVs that use its engine (Arcabit, Emsisoft, GData, VIPRE) repeat it. The exe is unsigned and hooks into the game, which heuristics dislike. The source is public, so you can build it yourself if unsure. |
 
 ## Help
 

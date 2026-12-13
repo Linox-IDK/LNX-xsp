@@ -13,7 +13,7 @@ function Info([string]$text) { Say ' .. ' $text DarkGray }
 function Ask([string]$q) { (Read-Host "  $q [y/N]") -match '^(y|yes)$' }
 
 Write-Host ''
-Write-Host '  GIMZZY launch check' -ForegroundColor Cyan
+Write-Host '  LNX-xsp launch check' -ForegroundColor Cyan
 Write-Host '  -------------------' -ForegroundColor DarkGray
 
 # 1. Windows

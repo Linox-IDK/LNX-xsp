@@ -515,7 +515,7 @@ pub fn slow_cores() -> Option<usize> {
 /// caller that asks while the hold lasts sees it begin.
 fn warm_over() -> bool {
     static SEEN_HOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    if larp_gpu::pipeline::holding_input() {
+    if larp_gpu::pipeline::startup_active() {
         SEEN_HOLD.store(true, Relaxed);
         return false;
     }

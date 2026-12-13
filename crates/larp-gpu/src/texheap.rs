@@ -115,8 +115,21 @@ pub(crate) fn pack() -> Pack {
     *PACK.get_or_init(|| match std::env::var("LARP_TEX_PACK").unwrap_or_default().trim().to_ascii_lowercase().as_str() {
         "blocks" => Pack::Blocks,
         "tighter" => Pack::Tighter,
+        "off" => Pack::Off,
+        _ if auto_blocks() => Pack::Blocks,
         _ => Pack::Off,
     })
+}
+
+/// From Vodka 0.7.0: with `LARP_TEX_PACK` unset, 32 MB heaps on a card
+/// whose budget is under 10 GB or with under 4 GB of headroom left, since
+/// each half-used 64 MB heap strands more there. `LARP_TEX_PACK_AUTO=0` off.
+fn auto_blocks() -> bool {
+    if std::env::var_os("LARP_TEX_PACK_AUTO").is_some_and(|v| v == "0") {
+        return false;
+    }
+    crate::cardmem::figures()
+        .is_some_and(|f| f.budget < 10 << 30 || f.target().saturating_sub(f.used) < 4 << 30)
 }
 
 /// The heap size in use: [`BLOCK`], or 32 MB with `LARP_TEX_PACK=blocks`.

@@ -1,4 +1,4 @@
-# Starts the game at once (launch.ps1): the last choices, else Series X at the screen's own size
+﻿# Starts the game at once (launch.ps1): the last choices, else Series X at the screen's own size
 # without the ultrawide mod. choose-settings.cmd (-Ask) asks for each instead.
 param([switch]$Intro, [switch]$WhatIf, [switch]$Quick, [switch]$Ask)
 $ErrorActionPreference = 'Stop'
@@ -22,11 +22,11 @@ function Read-Choice($title, [string[]]$items, [int]$default) {
 }
 Write-Host @"
 
-  _        _    ____  ____              ____ ___ __  __ __________   __
- | |      / \  |  _ \|  _ \            / ___|_ _|  \/  |__  /__  /\ / /
- | |     / _ \ | |_) | |_) |   _____  | |  _ | || |\/| | / /  / /\ V /
- | |___ / ___ \|  _ <|  __/   |_____| | |_| || || |  | |/ /_ / /_ | |
- |_____/_/   \_\_| \_\_|               \____|___|_|  |_/____/____||_|
+  _     _   _ __  __     __  ______  ____
+ | |   | \ | |\ \/ /     \ \/ / ___||  _ \
+ | |   |  \| | \  /  _____\  /\___ \| |_) |
+ | |___| |\  | /  \ |_____/  \ ___) |  __/
+ |_____|_| \_|/_/\_\     /_/\_\____/|_|
 
 "@ -ForegroundColor Magenta
 $console = if ($last) { [int]$last[0] } elseif ($Ask) { Read-Choice 'Which Xbox?' @('Series X', 'Series S') 1 } else { 0 }
