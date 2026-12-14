@@ -16,21 +16,14 @@ The previous LNX-xsp code (the VIctory-based one) is kept on the [`deprecated`](
 
 ## What's new
 
-**LNX-xsp 1.0.41** (14 Dec 2026), with a ready-to-run Windows package on the [releases page](https://github.com/Linox-IDK/LNX-xsp/releases).
+**LNX-xsp 1.0.5** (15 Dec 2026), with a ready-to-run Windows package on the [releases page](https://github.com/Linox-IDK/LNX-xsp/releases).
 
-- **F10 menu in French and Romanian:** F10 > Settings > Menu language. Every option, tab and description is translated, with accented letters in the menu font.
-- **8 GB cards:** the teleport freeze fix no longer fights the dynamic texture budget (`LARP_STREAM_FOLLOW`); less locking when texture memory is freed.
-- **F9 panel:** the hitches row costs less to draw.
-
-**LNX-xsp 1.0.4** (14 Dec 2026), with a ready-to-run Windows package on the [releases page](https://github.com/Linox-IDK/LNX-xsp/releases). Fixes from Vodka 0.7.0, MiniXS 2.2 and LarpCity.
-
-- **MVFG frame generation:** the layer's own frame generation from motion vectors, any GPU, up to 4x (F10 > Frame generator).
-- **Shadows:** no more "squares of sunlight", cascade shadows read their tile list correctly, no grainy blocks in RT shadows.
-- **8 GB cards:** empty card memory is given back sooner, game-data copies stay under 72% of the budget, 32 MB texture heaps on small cards, and no freeze when the stream pool is full after a teleport.
-- **F9 panel:** game CPU use, whether the GPU or the CPU limits, and hitches per minute.
-- **Stability:** a shader that crashes the translator fails alone instead of stopping the worker; End task closes the game cleanly; less RAM used while compiling on 16 GB PCs.
-- **Faster ray tracing:** structures are built for faster tracing (`LARP_RT_FAST_TRACE=off` for the old way).
-- **GTX cards are not supported:** they lack ray tracing and mesh shaders. You need an RTX 20 series or newer.
+- **Faster shaders:** Vodka 0.7's shader optimizer passes (exact ones only), and 13 of its hand-written replacement shaders (hair, clouds, fog, foliage).
+- **Faster loading:** libdeflate unpacks game data (helps slower CPUs), and a faster BC7 texture packer (`LARP_BCPACK_BC7=fast`, off by default).
+- **F10 menu in 7 languages:** Spanish, Portuguese (Brazil), German and Italian join French and Romanian.
+- **Clearer NVIDIA setting error:** the launcher says why the driver setting is missing and how to fix it.
+- **F9 panel:** "hitches /min" no longer jumps to hundreds after a fast menu or a loading screen.
+- **Launcher:** warns when started from inside the zip; Series S at 1920x1080 is the default (Enter).
 
 Older updates and every detail: **[full changelog](docs/CHANGELOG.md)**.
 

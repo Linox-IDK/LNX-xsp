@@ -657,6 +657,36 @@ fn short(text: impl Into<String>) -> String {
     cut + ".."
 }
 
+/// LNX-xsp: the release named in LARP_LATEST_RELEASE, when newer than this one.
+fn newer_release() -> Option<String> {
+    let latest = std::env::var("LARP_LATEST_RELEASE").ok()?;
+    let latest = latest.trim().trim_start_matches('v').to_string();
+    is_newer(&latest, larp_gpu::overlay::LNX_VERSION).then_some(latest)
+}
+
+/// Whether release `a` comes after `b`. The last part is read as decimals
+/// (1.0.41 is between 1.0.4 and 1.0.5), the parts before it as numbers.
+fn is_newer(a: &str, b: &str) -> bool {
+    let parts = |v: &str| v.split('.').map(str::to_string).collect::<Vec<_>>();
+    let (a, b) = (parts(a), parts(b));
+    if a.len() != b.len() || a.iter().chain(&b).any(|p| p.is_empty() || !p.bytes().all(|c| c.is_ascii_digit())) {
+        return false;
+    }
+    let last = a.len() - 1;
+    for i in 0..a.len() {
+        let order = if i < last {
+            a[i].parse::<u64>().unwrap_or(0).cmp(&b[i].parse::<u64>().unwrap_or(0))
+        } else {
+            let n = a[i].len().max(b[i].len());
+            format!("{:0<n$}", a[i]).cmp(&format!("{:0<n$}", b[i]))
+        };
+        if order != std::cmp::Ordering::Equal {
+            return order == std::cmp::Ordering::Greater;
+        }
+    }
+    false
+}
+
 /// The panel for the menu as it stands, shown from the next present.
 fn show(s: &State) {
     let page = s.menu.page;
@@ -683,6 +713,12 @@ fn show(s: &State) {
             span(COLUMNS - 1 - tr("settings").chars().count() as u16, tr("settings"), Tone::Dim),
         ],
     ));
+    // LNX-xsp: a newer release on GitHub (launch.ps1 looks once a day and
+    // passes it as LARP_LATEST_RELEASE; LARP_NO_UPDATE_CHECK=1 turns it off).
+    if let Some(latest) = newer_release() {
+        let text = format!("{} {latest}  (GitHub > Releases)", tr("Update available:"));
+        rows.push(row(Band::Plain, vec![span(1, text, Tone::Rgb([120, 230, 140]))]));
+    }
     // Two rows of tabs: the layer's pages, then the game's own quality
     // settings. The row with the page shown is drawn with its highlight.
     for range in [0..SECOND_ROW, SECOND_ROW..PAGES.len()] {
@@ -879,5 +915,14 @@ mod tab_tests {
                 assert!(lines <= 8, "language {lang}: {}: {lines} lines", def.key);
             }
         }
+    }
+    #[test]
+    fn release_order() {
+        assert!(is_newer("1.0.5", "1.0.41"));
+        assert!(is_newer("1.0.41", "1.0.4"));
+        assert!(!is_newer("1.0.41", "1.0.41"));
+        assert!(!is_newer("1.0.4", "1.0.41"));
+        assert!(is_newer("1.1.0", "1.0.9"));
+        assert!(!is_newer("junk", "1.0.4"));
     }
 }

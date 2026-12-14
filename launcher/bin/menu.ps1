@@ -29,7 +29,7 @@ Write-Host @"
  |_____|_| \_|/_/\_\     /_/\_\____/|_|
 
 "@ -ForegroundColor Magenta
-$console = if ($last) { [int]$last[0] } elseif ($Ask) { Read-Choice 'Which Xbox?' @('Series X', 'Series S') 1 } else { 0 }
+$console = if ($last) { [int]$last[0] } elseif ($Ask) { Read-Choice 'Which Xbox?' @('Series X', 'Series S') 2 } else { 1 }
 $sizes = @('3840x2160', '7680x2160', '5120x2160', '5120x1440', '3440x1440', '2560x1080', '3840x2400', '2880x1800', '2560x1600', '2560x1440', '1920x1200', '1920x1080', '1664x936', '1280x720')
 # Say which sizes are bigger than the main screen; all stay pickable.
 $shown = $sizes
@@ -48,7 +48,7 @@ if ($screen) {
         Sort-Object { $w, $h = [int[]]($_ -split 'x'); $w * $h } -Descending | Select-Object -First 1
     if ($sizes -contains $own) { $fit = $own } elseif ($fits) { $fit = $fits }
 }
-$size = if ($last -and $sizes -contains $last[1]) { $last[1] } elseif ($Ask) { $sizes[(Read-Choice 'Which resolution?' $shown 10)] } else { $fit }
+$size = if ($last -and $sizes -contains $last[1]) { $last[1] } elseif ($Ask) { $sizes[(Read-Choice 'Which resolution?' $shown ([array]::IndexOf($sizes, '1920x1080') + 1))] } else { '1920x1080' }
 $run = @{ Resolution = $size }
 if ($console -eq 1) { $run.SeriesS = $true }
 if ($Intro) { $run.Intro = $true }

@@ -287,6 +287,9 @@ fn ours(target: Target, value: Option<f64>) {
                 // later change from the menu is kept for the next start.
                 if !SWITCHES_SET.load(std::sync::atomic::Ordering::Relaxed) {
                     unsafe { std::env::set_var(var, v) };
+                    if var == "LARP_MEMORY_PRESET" {
+                        memory_preset(v);
+                    }
                 }
             }
         }
@@ -1167,3 +1170,38 @@ mod floor_tests {
     }
 }
 
+/// LNX-xsp: F10 > LNX fixes > Memory preset. Sets the memory switches for a card's size, each
+/// only where nothing set it yet (extra-env.txt, the launcher or an F10 choice keep theirs).
+/// Starting points, not measured per card.
+fn memory_preset(which: &str) {
+    for &(var, value) in preset_values(which) {
+        if std::env::var_os(var).is_none() {
+            // SAFETY: as for the switches: at the start, before the title or the GPU runs.
+            unsafe { std::env::set_var(var, value) };
+        }
+    }
+    tracing::info!(preset = which, "memory preset applied where the switches were not set");
+}
+
+fn preset_values(which: &str) -> &'static [(&'static str, &'static str)] {
+    match which {
+        "8gb" => &[("LARP_DYNAMIC_VRAM", "1"), ("LARP_STREAM_FOLLOW", "1"), ("LARP_TEX_PACK", "tighter"), ("LARP_KEPT_MIPS_MB", "0")],
+        "12gb" => &[("LARP_DYNAMIC_VRAM", "1"), ("LARP_TEX_PACK", "blocks"), ("LARP_KEPT_MIPS_MB", "1024")],
+        "16gb" => &[("LARP_TEX_PACK", "off"), ("LARP_KEPT_MIPS_MB", "2048")],
+        _ => &[],
+    }
+}
+
+#[cfg(test)]
+mod preset_tests {
+    #[test]
+    fn presets_name_only_known_switches() {
+        for p in ["8gb", "12gb", "16gb"] {
+            assert!(!super::preset_values(p).is_empty());
+            for (var, _) in super::preset_values(p) {
+                assert!(larp_game::settings::SETTINGS.iter().any(|s| matches!(s.target, larp_game::settings::Target::Switch(v, ..) if v == *var)), "{var}");
+            }
+        }
+        assert!(super::preset_values("off").is_empty());
+    }
+}

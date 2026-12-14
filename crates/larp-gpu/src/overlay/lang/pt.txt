@@ -1,0 +1,978 @@
+; LNX-xsp F10 menu text. '= ' English, '> ' translation. Missing lines stay in English.
+
+= Picture
+> Imagem
+= Controls
+> Controles
+= Extras
+> Extras
+= Misc
+> Outros
+= Settings
+> Ajustes
+= Keybinds
+> Teclas
+= LNX fixes
+> Correções LNX
+= Shadows
+> Sombras
+= Lighting
+> Luz
+= Textures
+> Texturas
+= Detail
+> Detalhe
+= Water
+> Água
+= Ray tracing
+> Ray tracing
+= Engine
+> Motor
+= Controller, camera and mouse.
+> Controle, câmera e mouse.
+= Off unless turned on here. Takes effect at the next start.
+> Desligado a não ser que ligado aqui. Vale no próximo início.
+= Other things.
+> Outras coisas.
+= How the menu and panels look.
+> Aparência do menu e dos painéis.
+= Read in the title's code.
+> Lido no código do jogo.
+= LNX-xsp fixes. Default: as extra-env.txt. Next start.
+> Correções do LNX-xsp. Padrão: conforme extra-env.txt. Próximo início.
+= The game's shadows. Effect not confirmed for all.
+> As sombras do jogo. Efeito não confirmado em todos.
+= Lighting, fog and reflections. Effect not confirmed for all.
+> Luz, neblina e reflexos. Efeito não confirmado em todos.
+= Textures and their distances. Effect not confirmed for all.
+> Texturas e suas distâncias. Efeito não confirmado em todos.
+= Objects, trees, hair, vehicles. Effect not confirmed for all.
+> Objetos, árvores, cabelo, veículos. Efeito não confirmado em todos.
+= The game's water. Effect not confirmed for all.
+> A água do jogo. Efeito não confirmado em todos.
+= The game's ray tracing. Effect not confirmed for all.
+> O ray tracing do jogo. Efeito não confirmado em todos.
+= The game's engine switches. Effect not confirmed for all.
+> Opções do motor do jogo. Efeito não confirmado em todos.
+= Restart now
+> Reiniciar agora
+= Click again to restart
+> Clique de novo para reiniciar
+= Quit game
+> Sair do jogo
+= Click again to quit
+> Clique de novo para sair
+= settings
+> ajustes
+= environment
+> ambiente
+= now, resets
+> agora, reinicia
+= next start
+> próximo início
+= Up/Down move     Left/Right tab     Enter change     Esc close
+> Cima/Baixo mover   Esq/Dir aba   Enter mudar   Esc fechar
+= Left/Right choose     Enter set     Esc cancel
+> Esq/Dir escolher     Enter definir     Esc cancelar
+= Closes the game. Unsaved progress is lost: save in the game first.
+> Fecha o jogo. O progresso não salvo é perdido: salve no jogo antes.
+= Closes the game and starts it again, for settings that wait for the next start. Unsaved progress is lost: save in the game first.
+> Fecha o jogo e abre de novo, para ajustes que esperam o próximo início. O progresso não salvo é perdido: salve no jogo antes.
+= Fixed by {} in the environment; the file's value is not used.
+> Fixado em {} no ambiente; o valor do arquivo não é usado.
+= This run: {}.
+> Esta sessão: {}.
+= Takes effect at once.
+> Vale na hora.
+= Takes effect at once: the title makes its renderer's resources again.
+> Vale na hora: o jogo recria os recursos do seu renderizador.
+= Takes effect at the next start ({}).
+> Vale no próximo início ({}).
+= the title makes its window and back buffers at this size once, at start
+> o jogo cria a janela e os buffers neste tamanho uma vez, ao iniciar
+= No hooks for this build: the title's settings are not changed.
+> Sem hooks para esta versão: os ajustes do jogo não mudam.
+= Typed {}: Enter sets {}%
+> Digitado {}: Enter define {}%
+= Type a number from 10 to 300.
+> Digite um número de 10 a 300.
+= Not changed.
+> Sem mudança.
+= The shipped keys are back.
+> As teclas de fábrica voltaram.
+= Keyboard and mouse. Saved to bindings.ini at once.
+> Teclado e mouse. Salvo na hora em bindings.ini.
+= Mouse and keyboard is off.
+> Teclado e mouse está desligado.
+= press a key...
+> aperte uma tecla...
+= not bound
+> sem tecla
+= Put the shipped keys back
+> Voltar as teclas de fábrica
+= Press Enter, then the key or mouse button you want.
+> Aperte Enter e depois a tecla ou botão do mouse que quiser.
+= Delete removes the binding. Esc cancels.
+> Delete remove a tecla. Esc cancela.
+= Button pictures on screen follow at the next start.
+> Os ícones de botões mudam no próximo início.
+= Set keyboard = on in options.ini and start the game again.
+> Coloque keyboard = on no options.ini e inicie o jogo de novo.
+= Without the launcher: set LARP_MNK_BINDINGS to a bindings.ini path.
+> Sem o launcher: coloque em LARP_MNK_BINDINGS o caminho de um bindings.ini.
+= default
+> padrão
+= title
+> jogo
+= off
+> desligado
+= on
+> ligado
+= auto
+> auto
+= none
+> nenhum
+= quality
+> qualidade
+= balanced
+> equilibrado
+= performance
+> desempenho
+= ultra performance
+> ultra desempenho
+= native (DLAA)
+> nativo (DLAA)
+= reduced
+> reduzido
+= full
+> completo
+= ultra
+> ultra
+= low
+> baixo
+= medium
+> médio
+= high
+> alto
+= keyboard
+> teclado
+= DLSS where the card has it, else FSR
+> DLSS se a placa tiver, senão FSR
+= on where bin/mfg/MFGUnlocker.dll is there
+> ligado se bin/mfg/MFGUnlocker.dll existir
+= no cap
+> sem limite
+= Windows SDR white
+> branco SDR do Windows
+= display
+> tela
+= system
+> sistema
+= English
+> Inglês
+= French
+> Francês
+= German
+> Alemão
+= Italian
+> Italiano
+= Spanish
+> Espanhol
+= Spanish (Mexico)
+> Espanhol (México)
+= Portuguese (Brazil)
+> Português (Brasil)
+= Polish
+> Polonês
+= Russian
+> Russo
+= Japanese
+> Japonês
+= Korean
+> Coreano
+= Chinese (simplified)
+> Chinês (simplificado)
+= Chinese (traditional)
+> Chinês (tradicional)
+= english
+> inglês
+= french
+> francês
+= romanian
+> romeno
+= dark
+> escuro
+= black
+> preto
+= navy
+> marinho
+= purple
+> roxo
+= green
+> verde
+= red
+> vermelho
+= gray
+> cinza
+= picture
+> imagem
+= blue
+> azul
+= cyan
+> ciano
+= orange
+> laranja
+= white
+> branco
+= magenta
+> magenta
+= boost
+> boost
+= off; on with frame generation
+> desligado; ligado com geração de quadros
+= 1 level down
+> 1 nível abaixo
+= 2 levels down
+> 2 níveis abaixo
+= blocks
+> blocos
+= tighter
+> mais justo
+= soft
+> suave
+= Menu language
+> Idioma do menu
+= Resolution
+> Resolução
+= Output size the title renders at: its window, its back buffers and the targets sized from the output (the render size is a part of it).
+> Tamanho de saída em que o jogo renderiza: a janela, os buffers e os alvos que dependem da saída (o tamanho de render é uma parte dele).
+= Frame-rate cap
+> Limite de FPS
+= Frames a second the title aims for: the frame interval it asks for and the least step of its game clock.
+> Quadros por segundo que o jogo busca: o intervalo que pede e o passo mínimo do seu relógio.
+= Upscaler
+> Upscaler
+= What upscales the picture: NVIDIA DLSS, or AMD FSR (FSR 4 on the AMD cards that have it, else FSR 3.1), in place of the title's own, which renders at two thirds of the output size (off). dlss-rr: DLSS Ray Reconstruction (denoises and upscales from the G-buffer's guides; Super Resolution stands in where they or the camera are missing).
+> O que aumenta a imagem: NVIDIA DLSS ou AMD FSR (FSR 4 nas placas AMD que têm, senão FSR 3.1), no lugar do próprio do jogo, que renderiza a dois terços da saída (desligado). dlss-rr: DLSS Ray Reconstruction (limpa e aumenta com as guias do G-buffer; Super Resolution entra onde elas ou a câmera faltam).
+= Upscaler mode
+> Modo do upscaler
+= Render size while DLSS or FSR upscales, each side as a part of the output's: native (DLAA with DLSS, native AA with FSR) 1, quality 0.667, balanced 0.58, performance 0.5, ultra performance 0.333, to the nearest multiple of 16 pixels. Native looks best and costs the most.
+> Tamanho de render enquanto DLSS ou FSR aumenta, cada lado como parte do de saída: nativo (DLAA com DLSS, AA nativo com FSR) 1, qualidade 0.667, equilibrado 0.58, desempenho 0.5, ultra desempenho 0.333, no múltiplo de 16 pixels mais próximo. Nativo fica melhor e custa mais.
+= Upscaler sharpening
+> Nitidez do upscaler
+= Sharpening of the upscaled picture: FSR's own under FSR, NVIDIA Image Scaling's under DLSS, none with the title's own upscaler. The title's own sharpening never runs with an upscaler.
+> Nitidez da imagem aumentada: a do FSR com FSR, a do NVIDIA Image Scaling com DLSS, nenhuma com o upscaler do jogo. A nitidez do próprio jogo nunca roda com um upscaler.
+= Exposure (EV)
+> Exposição (EV)
+= Live brightness offset in EV for the finished picture (-2.0 to +2.0 EV). Works immediately without restarting.
+> Ajuste de brilho ao vivo em EV da imagem final (-2.0 a +2.0 EV). Funciona na hora, sem reiniciar.
+= Frame generation
+> Geração de quadros
+= Pictures generated between the title's frames: one to five to each (2x to 6x; FSR makes one, DLSS past 2x needs an RTX 50 card and is held to what the driver gives). Needs DLSS or FSR upscaling.
+> Imagens geradas entre os quadros do jogo: de uma a cinco para cada (2x a 6x; FSR faz uma, DLSS acima de 2x precisa de uma RTX 50 e fica no que o driver dá). Precisa de upscaling DLSS ou FSR.
+= Frame generator
+> Gerador de quadros
+= What generates the pictures between the title's frames: NVIDIA DLSS frame generation (through NVIDIA Streamline, which shows and paces them; RTX 40 and 50 cards) or AMD FSR's (any card; shown by the layer); or Skodar: DLSS frame generation as the larp-framegen build drives Streamline (RTX 40 and 50; try it if DLSS misbehaves; taken at the next start). Or MVFG: the layer's own, from the title's motion vectors, any card (GTX, RTX 20/30, AMD, Intel), up to 4x (from LarpCity). Each works with either upscaler.
+> O que gera as imagens entre os quadros: a geração do NVIDIA DLSS (pelo NVIDIA Streamline, que as mostra e cadencia; RTX 40 e 50) ou a do AMD FSR (qualquer placa; mostradas pela camada); ou Skodar: geração DLSS como a versão larp-framegen controla o Streamline (RTX 40 e 50; tente se o DLSS der problema; vale no próximo início). Ou MVFG: a própria da camada, com os vetores de movimento do jogo, qualquer placa (GTX, RTX 20/30, AMD, Intel), até 4x (do LarpCity). Cada um funciona com qualquer upscaler.
+= The title's ray-traced shadows and lighting: full as the console preset has it; reduced turns its ray-traced shadows off; off turns every ray-traced switch off (faster, flatter lighting).
+> O ray tracing de sombras e luz do jogo: completo como no preset do console; reduzido desliga as sombras com ray tracing; desligado desliga todo o ray tracing (mais rápido, luz mais chapada).
+= Graphics
+> Gráficos
+= Ultra holds every quality setting of the title that has an ultra level at ultra, and its ray-traced switches on, whatever the Untested page says. Costs frame rate. Performance puts the title's heavy quality settings one level under its own and detail distances at 0.75; low puts them at their lowest and distances at 0.5: for slower cards. A value set on the Untested page wins over these two.
+> Ultra põe em ultra cada ajuste de qualidade do jogo que tem nível ultra, e liga o ray tracing, seja o que for na página Não testado. Custa FPS. Desempenho baixa os ajustes pesados um nível e as distâncias de detalhe para 0.75; baixo põe tudo no mínimo e as distâncias em 0.5: para placas mais lentas. Um valor posto na página Não testado vence esses dois.
+= Fullscreen
+> Tela cheia
+= A borderless window over the whole monitor. Alt+Enter also switches the window, without changing this setting.
+> Uma janela sem bordas cobrindo o monitor todo. Alt+Enter também troca a janela, sem mudar este ajuste.
+= MFG Unlocker
+> MFG Unlocker
+= Someone else's mod (github.com/dashdogy/MFG-Unlocker, MIT), not included: put its release's MFGUnlocker.dll in bin/mfg. It brings DLSS multi frame generation to RTX 40, DLSS frame generation to RTX 30 and 20, and XeSS multi frame generation to other cards, through Streamline (Frame generator: dlss). Loaded at the start, before the game's device, so a change here takes effect at the next start; its own menu opens with F7. Loaded, the layer's own RTX 40 unlock stands aside. NVIDIA does not support what it does.
+> Mod de outra pessoa (github.com/dashdogy/MFG-Unlocker, MIT), não incluído: coloque o MFGUnlocker.dll da versão dele em bin/mfg. Ele leva a geração múltipla DLSS às RTX 40, a geração DLSS às RTX 30 e 20, e a geração múltipla XeSS a outras placas, pelo Streamline (Gerador de quadros: dlss). Carregado no início, antes do dispositivo do jogo, então uma mudança aqui vale no próximo início; o menu dele abre com F7. Carregado, o desbloqueio RTX 40 da camada fica de lado. A NVIDIA não dá suporte ao que ele faz.
+= DLSS multi frame generation
+> Geração múltipla DLSS
+= On an RTX 40 card: lets DLSS frame generation make 3x to 6x, as the MFG Unlocker does (Streamline's maximum and one check of NVIDIA's model changed in memory; nothing changes if their versions do not match). Turning it on takes effect at the next start, as Streamline reads its maximum when it starts; turned off, frame generation stays at 2x for the rest of the run. RTX 40 has no hardware pacing for more than 2x: pacing and latency may be worse. RTX 50 cards have it already.
+> Numa RTX 40: deixa a geração DLSS fazer de 3x a 6x, como o MFG Unlocker (o máximo do Streamline e uma checagem do modelo da NVIDIA mudados na memória; nada muda se as versões não baterem). Ligar vale no próximo início, pois o Streamline lê seu máximo ao iniciar; desligado, a geração fica em 2x pelo resto da sessão. RTX 40 não tem cadência por hardware acima de 2x: a cadência e a latência podem piorar. As RTX 50 já têm.
+= Memory Saver
+> Economia de memória
+= Releases unused system memory sooner. Auto turns it on with 32 GB of installed RAM or less.
+> Libera antes a memória do sistema não usada. Auto liga com 32 GB de RAM ou menos.
+= Speckle filter
+> Filtro de pontos
+= Cleans lone white or black dots (in dark rooms, reflections, glass) by comparing each pixel with those around it. Costs a little GPU and can remove or soften fine bright detail.
+> Limpa pontos brancos ou pretos soltos (em salas escuras, reflexos, vidro) comparando cada pixel com os vizinhos. Custa um pouco de GPU e pode tirar ou suavizar detalhe fino brilhante.
+= Driving camera
+> Câmera ao dirigir
+= The camera in a vehicle: auto stays where you put it for 1.5 s after you move the mouse, then centres smoothly; off never re-centres; on is the title's own. Build 1.0.2.1 only.
+> A câmera num veículo: auto fica onde você põe por 1.5 s depois de mexer o mouse e então centraliza suave; desligado nunca recentraliza; ligado é a do jogo. Só versão 1.0.2.1.
+= Button icons
+> Ícones de botões
+= Which button pictures the game shows: your keys (bindings.ini), PlayStation symbols, or xbox for the game's own Xbox ones. Switching between keyboard and PlayStation takes effect at the next start.
+> Quais ícones de botões o jogo mostra: suas teclas (bindings.ini), símbolos de PlayStation, ou xbox para os do Xbox do jogo. Trocar entre teclado e PlayStation vale no próximo início.
+= DualSense triggers
+> Gatilhos DualSense
+= The PlayStation version's trigger effects, vehicle notch, light bar and rumble on a DualSense. Takes effect at the next start.
+> Os efeitos de gatilho, o ponto de trava do veículo, a barra de luz e a vibração da versão PlayStation num DualSense. Vale no próximo início.
+= DualSense light bar
+> Barra de luz DualSense
+= The colour of a DualSense light bar. Takes effect at the next start.
+> A cor da barra de luz de um DualSense. Vale no próximo início.
+= Mouse capture
+> Prender o mouse
+= Holds the cursor inside the game while you play (F2 also frees it). Takes effect at the next start.
+> Mantém o cursor dentro do jogo enquanto você joga (F2 também solta). Vale no próximo início.
+= Field of view
+> Campo de visão
+= How wide the camera sees, as a part of the game's own: any whole number from 10% to 300%. Press Enter, then type it or use Left/Right. Aiming and scopes still zoom. Wider costs speed.
+> O quanto a câmera vê na largura, como parte do do jogo: qualquer número inteiro de 10% a 300%. Aperte Enter e digite ou use Esq/Dir. Mirar e as lunetas ainda dão zoom. Mais largo custa desempenho.
+= Draw while shaders build
+> Desenhar sem esperar shaders
+= Skips a thing until its shader is built instead of waiting for it: fewer stalls, brief pop-in. Takes effect at the next start.
+> Pula algo até o shader dele ficar pronto em vez de esperar: menos travadas, breve pop-in. Vale no próximo início.
+= Make GPU heaps ahead
+> Criar heaps de GPU antes
+= Fewer hitches, but memory use grows over a long session. Takes effect at the next start.
+> Menos engasgos, mas o uso de memória cresce numa sessão longa. Vale no próximo início.
+= Background work on spare cores
+> Trabalho em núcleos livres
+= Moves shader and storage work to other cores after warm-up. Tuned on one CPU. Takes effect at the next start.
+> Move o trabalho de shaders e armazenamento para outros núcleos após o aquecimento. Ajustado numa CPU. Vale no próximo início.
+= Reserve cores for rendering
+> Reservar núcleos p/ render
+= Keeps cores for the render threads. Made stutter worse on some CPUs. Takes effect at the next start.
+> Guarda núcleos para as threads de render. Piorou os engasgos em algumas CPUs. Vale no próximo início.
+= Kept texture limit
+> Limite de texturas guardadas
+= Caps the textures kept after use. A low cap can flicker ground black. Takes effect at the next start.
+> Limita as texturas guardadas após o uso. Um limite baixo pode fazer o chão piscar em preto. Vale no próximo início.
+= Frame gen: dilated motion
+> Geração: movimento dilatado
+= A motion flag to try against frame generation ghosting. Takes effect at the next start.
+> Uma flag de movimento para testar contra o ghosting da geração de quadros. Vale no próximo início.
+= Frame gen: jittered motion
+> Geração: movimento com jitter
+= Another motion flag to try against ghosting. Takes effect at the next start.
+> Outra flag de movimento para testar contra o ghosting. Vale no próximo início.
+= HDR10
+> HDR10
+= HDR output on an HDR display with Windows HDR on. Takes effect at the next start.
+> Saída HDR numa tela HDR com o HDR do Windows ligado. Vale no próximo início.
+= HDR UI white (nits)
+> Branco da UI em HDR (nits)
+= Brightness of SDR menus and the interface in HDR. Updates while playing.
+> Brilho dos menus SDR e da interface em HDR. Muda enquanto você joga.
+= HDR peak (nits)
+> Pico HDR (nits)
+= Peak brightness reported to the game. Default uses Windows. Takes effect at the next start.
+> Brilho máximo informado ao jogo. Padrão usa o Windows. Vale no próximo início.
+= HDR full frame (nits)
+> HDR tela cheia (nits)
+= Full-screen brightness reported to the game. Default uses Windows. Takes effect at the next start.
+> Brilho de tela cheia informado ao jogo. Padrão usa o Windows. Vale no próximo início.
+= HDR black floor (nits)
+> Nível de preto HDR (nits)
+= Minimum display luminance reported to the game. Default uses Windows. Takes effect at the next start.
+> Luminância mínima da tela informada ao jogo. Padrão usa o Windows. Vale no próximo início.
+= Intro video
+> Vídeo de abertura
+= Texture cache cap
+> Limite do cache de texturas
+= Most video memory kept for textures not on screen any more. Lower frees memory; textures may load in again when you come back. no cap: the card's room decides.
+> Máximo de memória de vídeo guardada para texturas que saíram da tela. Mais baixo libera memória; as texturas podem carregar de novo quando você voltar. sem limite: o espaço da placa decide.
+= Game language
+> Idioma do jogo
+= Language of the game's text and subtitles (and voices where the game has them). system: your Windows language. Takes effect at the next start.
+> Idioma dos textos e legendas do jogo (e vozes onde o jogo tiver). sistema: o idioma do seu Windows. Vale no próximo início.
+= Menu background
+> Fundo do menu
+= Background of the F10 menu, the compiling screen and the F9 panel. picture: opens a window to pick your own picture, any size.
+> Fundo do menu F10, da tela de compilação e do painel F9. imagem: abre uma janela para escolher sua própria imagem, de qualquer tamanho.
+= Menu color
+> Cor do menu
+= Colour of the tabs, bars and values in the F10 menu, the compiling screen and the F9 panel.
+> Cor das abas, barras e valores do menu F10, da tela de compilação e do painel F9.
+= Lens flare
+> Reflexo de lente
+= Turns the lens flare off. Takes effect at the next start.
+> Desliga o reflexo de lente. Vale no próximo início.
+= Aiming vignette
+> Vinheta ao mirar
+= Turns off the dark edges when aiming or moving fast. Takes effect at the next start.
+> Desliga as bordas escuras ao mirar ou andar rápido. Vale no próximo início.
+= Depth of field
+> Profundidade de campo
+= Experimental (vodka). Off: no depth-of-field blur, everything stays in focus. Takes effect at the next start; the shaders it changes are translated again once.
+> Experimental (vodka). Desligado: sem desfoque de profundidade, tudo fica em foco. Vale no próximo início; os shaders que ele muda são traduzidos de novo uma vez.
+= Dark screen edges
+> Bordas escuras da tela
+= Experimental, partial (vodka): if square blocks show, turn it back on. Off: the top, bottom and sides are not darkened. Takes effect at the next start; the shaders it changes are translated again once.
+> Experimental, parcial (vodka): se aparecerem blocos quadrados, ligue de novo. Desligado: topo, base e laterais não escurecem. Vale no próximo início; os shaders que ele muda são traduzidos de novo uma vez.
+= Heat haze
+> Distorção de calor
+= Experimental (vodka). Off: skips heat shimmer distortion while keeping sky and atmosphere intact. Takes effect at the next start; the shaders it changes are translated again once.
+> Experimental (vodka). Desligado: pula a distorção de calor mantendo céu e atmosfera. Vale no próximo início; os shaders que ele muda são traduzidos de novo uma vez.
+= Even frame pacing
+> Ritmo de quadros uniforme
+= Never starts a frame early to catch up: less judder with frame generation. Takes effect at the next start.
+> Nunca começa um quadro antes para compensar: menos tremida com geração de quadros. Vale no próximo início.
+= Reflex frame limit
+> Limite de FPS do Reflex
+= Reflex holds the frame-rate cap, as NVIDIA asks with frame generation. Takes effect at the next start.
+> O Reflex segura o limite de FPS, como a NVIDIA pede com geração de quadros. Vale no próximo início.
+= Extra sharpening
+> Nitidez extra
+= Sharpens the finished picture, under the interface. Takes effect at the next start.
+> Deixa a imagem final mais nítida, por baixo da interface. Vale no próximo início.
+= Colour boost
+> Reforço de cor
+= Vibrance: dull colours get stronger. Takes effect at the next start.
+> Vibração: cores apagadas ficam mais fortes. Vale no próximo início.
+= First-person view
+> Primeira pessoa
+= The view from the character's eyes, on foot and driving. F6 switches it too.
+> A visão pelos olhos do personagem, a pé e dirigindo. F6 também troca.
+= Weather fix
+> Correção do clima
+= Releases stuck weather and keeps seasons in step with the story. Takes effect at the next start.
+> Solta o clima travado e mantém as estações no ritmo da história. Vale no próximo início.
+= DLSS model
+> Modelo DLSS
+= Which DLSS model upscales. Try another if thin wires glow or smear. Takes effect at the next start.
+> Qual modelo DLSS aumenta a imagem. Tente outro se fios finos brilharem ou borrarem. Vale no próximo início.
+= Skip the game's TAA
+> Pular o TAA do jogo
+= Turns the game's own anti-aliasing off while DLSS or FSR upscales. May sharpen thin wires. Takes effect at the next start.
+> Desliga o antialiasing do jogo enquanto DLSS ou FSR aumenta. Pode afinar fios finos. Vale no próximo início.
+= Remove vignette
+> Tirar vinheta
+= No darkened screen corners. Takes effect at the next start.
+> Sem cantos escurecidos na tela. Vale no próximo início.
+= RT structures built for tracing
+> Estruturas RT para traçado
+= Slower to build, faster to trace. Takes effect at the next start.
+> Mais lentas de criar, mais rápidas de traçar. Vale no próximo início.
+= Reuse ray-tracing structures
+> Reusar estruturas RT
+= Reuses structures the game loads again. Takes effect at the next start.
+> Reusa estruturas que o jogo carrega de novo. Vale no próximo início.
+= NVIDIA Reflex
+> NVIDIA Reflex
+= The driver starts each frame's game tick as late as the card can take the frame, so what the pad does shows sooner. Boost also holds the card at its highest clock. NVIDIA cards.
+> O driver começa o tick de cada quadro o mais tarde que a placa aguenta, então o que o controle faz aparece antes. Boost também mantém a placa no clock mais alto. Placas NVIDIA.
+= Texture detail
+> Detalhe de texturas
+= Streamed textures one or two levels coarser than the title asks for, at every distance: each level down takes about three quarters off the nearest textures' memory on the card. For a card whose memory fills (the VRAM row of the panel, F9).
+> Texturas transmitidas um ou dois níveis mais grosseiras do que o jogo pede, em toda distância: cada nível tira uns três quartos da memória das texturas mais próximas. Para uma placa cuja memória enche (a linha VRAM do painel, F9).
+= Render scale (title's)
+> Escala de render (jogo)
+= The title's own render size as a part of the output size; while DLSS or FSR upscales its size is used instead.
+> O tamanho de render do próprio jogo como parte do de saída; enquanto DLSS ou FSR aumenta, usa-se o dele.
+= Temporal anti-aliasing
+> Antialiasing temporal
+= The title's temporal anti-aliasing: 0 turns it off, above 0 on (1 is the title's default).
+> O antialiasing temporal do jogo: 0 desliga, acima de 0 liga (1 é o padrão do jogo).
+= Motion blur
+> Desfoque de movimento
+= The title's motion blur.
+> O desfoque de movimento do jogo.
+= Motion blur limit
+> Limite do desfoque
+= Longest blur, the limit of the motion blur's length (the title's default is 16).
+> Desfoque mais longo, o limite do comprimento do desfoque (o padrão do jogo é 16).
+= Motion blur scale
+> Escala do desfoque
+= Strength of the motion blur, a factor on its length (the title's default is 1).
+> Força do desfoque de movimento, um fator no comprimento (o padrão do jogo é 1).
+= Gamma
+> Gama
+= The picture's gamma, 2.4 at the title's default of 15 (gamma x 0.0533 + 1.6).
+> A gama da imagem, 2.4 no padrão do jogo de 15 (gama x 0.0533 + 1.6).
+= Sync interval
+> Intervalo de sincronia
+= Display refreshes a frame; it sets the frame rate only while the frame-rate cap is 0.
+> Atualizações da tela por quadro; define o FPS só enquanto o limite de FPS é 0.
+= Threaded list recording
+> Gravação de listas em threads
+= Records and translates the game's draw lists on worker threads: smoother play, better 1% lows (from Vodka). Takes effect at the next start.
+> Grava e traduz as listas de desenho do jogo em threads de trabalho: jogo mais suave, melhores 1% baixos (do Vodka). Vale no próximo início.
+= Tiled shadow pairs
+> Pares de sombras em blocos
+= No square or 16x16 stair-step shadows on NVIDIA (from LarpCity). Turn off if foliage or cloth shadows look dark and blocky. Takes effect at the next start.
+> Sem sombras quadradas ou em escada 16x16 na NVIDIA (do LarpCity). Desligue se as sombras de folhagem ou tecido ficarem escuras e quadriculadas. Vale no próximo início.
+= VRAM residency tiers
+> Níveis de residência VRAM
+= Windows keeps frame targets in video memory and evicts cold memory first (from LarpCity). Takes effect at the next start.
+> O Windows mantém os alvos do quadro na memória de vídeo e despeja primeiro a memória fria (do LarpCity). Vale no próximo início.
+= Frame gen queue lock
+> Trava da fila de geração
+= One graphics-queue submit or present at a time with frame generation, against a driver crash (from LarpCity). Takes effect at the next start.
+> Um envio ou apresentação da fila gráfica por vez com geração de quadros, contra um crash do driver (do LarpCity). Vale no próximo início.
+= Dynamic VRAM
+> VRAM dinâmica
+= Streamed texture detail steps down while video memory stays full, and back up when there is room (from MiniXS). Takes effect at the next start.
+> O detalhe das texturas transmitidas desce enquanto a memória de vídeo está cheia, e volta a subir quando há espaço (do MiniXS). Vale no próximo início.
+= Drop finest textures first
+> Tirar texturas finas primeiro
+= When memory is tight, kept textures leave their largest levels first. Takes effect at the next start.
+> Com pouca memória, as texturas guardadas perdem primeiro seus maiores níveis. Vale no próximo início.
+= Sky square fix
+> Correção de quadrados no céu
+= Fog and cloud tiles in open sky are rebuilt every frame, not left two frames old: no squares in the sky (from LarpCity). Takes effect at the next start.
+> Os blocos de neblina e nuvens no céu aberto são refeitos a cada quadro, não deixados com dois quadros de atraso: sem quadrados no céu (do LarpCity). Vale no próximo início.
+= Dynamic texture budget
+> Orçamento de texturas dinâmico
+= The game's budget for streamed textures and geometry follows the video memory free: it shrinks when the card is full (down to half) and grows back when there is room. Stops the slow-down when VRAM overflows in the city. Takes effect at the next start.
+> O orçamento do jogo para texturas e geometria transmitidas segue a memória de vídeo livre: encolhe quando a placa está cheia (até a metade) e cresce de novo quando há espaço. Evita a lentidão quando a VRAM transborda na cidade. Vale no próximo início.
+= Halo and outline fix
+> Correção de halos e contornos
+= Render targets that share memory no longer overwrite each other's kept parts: no white or coloured outlines around trees, objects and water edges (from Vodka and LarpCity). Uses 0.5-0.9 GB more video memory. Takes effect at the next start.
+> Alvos de render que dividem memória não sobrescrevem mais as partes guardadas um do outro: sem contornos brancos ou coloridos em volta de árvores, objetos e bordas da água (do Vodka e LarpCity). Usa 0.5-0.9 GB a mais de memória de vídeo. Vale no próximo início.
+= Texture memory packing
+> Empacotamento de texturas
+= Leaves less video memory reserved but empty (F9: reserved, empty). Blocks: smaller texture heaps. Tighter: each texture in the smallest gap. Not tested in game yet. Takes effect at the next start.
+> Deixa menos memória de vídeo reservada mas vazia (F9: reservada, vazia). Blocos: heaps de texturas menores. Mais justo: cada textura no menor espaço. Ainda não testado no jogo. Vale no próximo início.
+= Sharper textures with upscaler
+> Texturas nítidas com upscaler
+= Texture level bias from the upscaler's render scale (from Vodka); soft is the milder one. Not tested in game yet. Takes effect at the next start.
+> Viés de nível de texturas pela escala de render do upscaler (do Vodka); suave é o mais leve. Ainda não testado no jogo. Vale no próximo início.
+= Async compute
+> Computação assíncrona
+= Runs the game's compute work on a compute queue beside rendering. Can add frame rate on a busy GPU, or do nothing. Takes effect at the next start.
+> Roda a computação do jogo numa fila de computação ao lado do render. Pode subir o FPS numa GPU ocupada, ou não fazer nada. Vale no próximo início.
+= Safe saves
+> Saves seguros
+= Loads the newest complete save, and never takes a half-written one over the last good one. Takes effect at the next start.
+> Carrega o save completo mais novo, e nunca troca o último bom por um escrito pela metade. Vale no próximo início.
+= Frame gen screen area
+> Área de tela da geração
+= Tells DLSS frame generation which part of the screen the picture fills (from LarpCity). Takes effect at the next start.
+> Diz à geração DLSS qual parte da tela a imagem ocupa (do LarpCity). Vale no próximo início.
+= Quiet Streamline warnings
+> Silenciar avisos do Streamline
+= Streamline's three harmless startup warnings go to the debug log. Takes effect at the next start.
+> Os três avisos inofensivos do Streamline ao iniciar vão para o log de depuração. Vale no próximo início.
+= Sun shadow quality
+> Qualidade das sombras do sol
+= Quality of the sun's shadows.
+> Qualidade das sombras do sol.
+= Local shadow quality
+> Qualidade das sombras locais
+= Quality of the shadows of local lights.
+> Qualidade das sombras de luzes locais.
+= Sun screen-space shadows
+> Sombras do sol na tela
+= Quality of the sun's screen-space shadows.
+> Qualidade das sombras do sol em espaço de tela.
+= See-through shadow quality
+> Sombras de transparentes
+= Quality of shadows of see-through surfaces.
+> Qualidade das sombras de superfícies transparentes.
+= Tinted see-through shadows
+> Sombras transparentes tingidas
+= Tinted shadows of see-through surfaces.
+> Sombras tingidas de superfícies transparentes.
+= Grass shadows
+> Sombras da grama
+= Quality of grass shadows.
+> Qualidade das sombras da grama.
+= Long shadows
+> Sombras longas
+= Long shadows.
+> Sombras longas.
+= Particle shadows
+> Sombras de partículas
+= Shadows of particles.
+> Sombras das partículas.
+= Soft shadows
+> Sombras suaves
+= Soft shadows.
+> Sombras suaves.
+= Height-map shadow quality
+> Sombras do mapa de altura
+= Quality of the world height-map shadows.
+> Qualidade das sombras do mapa de altura do mundo.
+= Global illumination quality
+> Iluminação global
+= Quality of the global illumination.
+> Qualidade da iluminação global.
+= Lighting quality
+> Qualidade da iluminação
+= Quality of the lighting.
+> Qualidade da iluminação.
+= Volumetrics quality
+> Qualidade volumétrica
+= Quality of volumetric effects (fog, light shafts).
+> Qualidade dos efeitos volumétricos (neblina, feixes de luz).
+= Volumetric lighting quality
+> Luz volumétrica
+= Quality of the lighting of volumetric effects.
+> Qualidade da luz dos efeitos volumétricos.
+= Volumetric full resolution
+> Volumétricos em resolução total
+= Ray marching of volumetric effects at an unclamped resolution.
+> Ray marching dos efeitos volumétricos sem limitar a resolução.
+= Subsurface scattering
+> Dispersão subsuperficial
+= Quality of subsurface scattering (skin and the like).
+> Qualidade da dispersão subsuperficial (pele e afins).
+= Light through thin surfaces
+> Luz por superfícies finas
+= Quality of light through thin surfaces (leaves, cloth).
+> Qualidade da luz através de superfícies finas (folhas, tecido).
+= Time-of-day quality
+> Qualidade da hora do dia
+= Quality of the time-of-day effects.
+> Qualidade dos efeitos da hora do dia.
+= Reflection quality
+> Qualidade dos reflexos
+= Quality of reflections.
+> Qualidade dos reflexos.
+= Mirror quality
+> Qualidade dos espelhos
+= Quality of mirror reflections.
+> Qualidade dos reflexos em espelhos.
+= Screen-space samples
+> Amostras em tela
+= Samples of the screen-space reflection and occlusion.
+> Amostras de reflexo e oclusão em espaço de tela.
+= Lens flare resolution shift
+> Resolução dos reflexos de lente
+= Resolution of lens flares, as a power-of-two division of the screen.
+> Resolução dos reflexos de lente, como divisão em potência de dois da tela.
+= Texture quality
+> Qualidade das texturas
+= Texture quality; no reader of it was found.
+> Qualidade das texturas; não foi achado quem a lê.
+= Texture streaming quality
+> Qualidade do streaming
+= Quality of texture streaming.
+> Qualidade do streaming de texturas.
+= Texture upgrades a frame
+> Melhorias de texturas
+= Texture detail upgrades the streamer makes a frame at most.
+> Melhorias de detalhe de texturas que o streamer faz por quadro no máximo.
+= Texture distance, all
+> Dist. de texturas, todas
+= Texture detail distance scale, all textures.
+> Escala de distância de detalhe das texturas, todas as texturas.
+= Texture distance, high mat.
+> Dist. de texturas, mat. alto
+= Texture detail distance scale, high-detail materials.
+> Escala de distância de detalhe das texturas, materiais de detalhe alto.
+= Texture distance, medium mat.
+> Dist. de texturas, mat. médio
+= Texture detail distance scale, medium-detail materials.
+> Escala de distância de detalhe das texturas, materiais de detalhe médio.
+= Texture distance, low mat.
+> Dist. de texturas, mat. baixo
+= Texture detail distance scale, low-detail materials.
+> Escala de distância de detalhe das texturas, materiais de detalhe baixo.
+= Texture distance, buildings
+> Dist. de texturas, prédios
+= Texture detail distance scale, buildings.
+> Escala de distância de detalhe das texturas, prédios.
+= Texture distance, objects
+> Dist. de texturas, objetos
+= Texture detail distance scale, objects.
+> Escala de distância de detalhe das texturas, objetos.
+= Texture distance, HD models
+> Dist. de texturas, HD
+= Texture detail distance scale, high-detail models.
+> Escala de distância de detalhe das texturas, modelos de alto detalhe.
+= Texture distance, lone HD
+> Dist. de texturas, HD soltos
+= Texture detail distance scale, high-detail models without a parent.
+> Escala de distância de detalhe das texturas, modelos de alto detalhe sem pai.
+= Texture distance, distant
+> Dist. de texturas, distantes
+= Texture detail distance scale, distant models.
+> Escala de distância de detalhe das texturas, modelos distantes.
+= Texture distance, far 1
+> Dist. de texturas, longe 1
+= Texture detail distance scale, far models, level 1.
+> Escala de distância de detalhe das texturas, modelos longe, nível 1.
+= Texture distance, far 2
+> Dist. de texturas, longe 2
+= Texture detail distance scale, far models, level 2.
+> Escala de distância de detalhe das texturas, modelos longe, nível 2.
+= Texture distance, far 3
+> Dist. de texturas, longe 3
+= Texture detail distance scale, far models, level 3.
+> Escala de distância de detalhe das texturas, modelos longe, nível 3.
+= Texture distance, far 4
+> Dist. de texturas, longe 4
+= Texture detail distance scale, far models, level 4.
+> Escala de distância de detalhe das texturas, modelos longe, nível 4.
+= Decoration texture shift
+> Redução texturas decoração
+= Resolution of decoration textures, as a power-of-two shift down.
+> Resolução das texturas de decoração, como redução em potência de dois.
+= People texture limit
+> Limite de texturas de pessoas
+= Highest texture quality of people.
+> Qualidade máxima de texturas das pessoas.
+= People props texture limit
+> Limite texturas acessórios
+= Highest texture quality of people's props.
+> Qualidade máxima de texturas dos acessórios das pessoas.
+= Vehicle texture limit
+> Limite de texturas de veículos
+= Highest texture quality of vehicles.
+> Qualidade máxima de texturas dos veículos.
+= Weapon texture limit
+> Limite de texturas de armas
+= Highest texture quality of weapons.
+> Qualidade máxima de texturas das armas.
+= Texture level bias
+> Viés de nível de texturas
+= Texture level bias added by hand (below 0 sharper, above 0 blurrier).
+> Viés de nível de texturas posto à mão (abaixo de 0 mais nítido, acima de 0 mais borrado).
+= Parallax occlusion quality
+> Oclusão por paralaxe
+= Quality of parallax occlusion mapping.
+> Qualidade do mapeamento de oclusão por paralaxe.
+= Object detail distance
+> Distância de detalhe de objetos
+= Distance scale of object detail.
+> Escala de distância do detalhe de objetos.
+= Grass detail distance
+> Distância de detalhe da grama
+= Distance scale of grass detail.
+> Escala de distância do detalhe da grama.
+= Small object cull size
+> Tamanho de corte de objetos
+= Size under which small objects are not drawn.
+> Tamanho abaixo do qual objetos pequenos não são desenhados.
+= Tessellation
+> Tesselação
+= Tessellation level.
+> Nível de tesselação.
+= Tree quality
+> Qualidade das árvores
+= Quality of trees.
+> Qualidade das árvores.
+= Tree tessellation
+> Tesselação das árvores
+= Tessellation of trees.
+> Tesselação das árvores.
+= Imposter quality
+> Qualidade dos impostores
+= Quality of imposters (flat stand-ins for distant objects).
+> Qualidade dos impostores (substitutos planos de objetos distantes).
+= Vehicle detail bias
+> Viés de detalhe de veículos
+= Detail bias of vehicles.
+> Viés de detalhe dos veículos.
+= High-detail vehicles
+> Veículos em alto detalhe
+= Vehicles in high detail at once.
+> Veículos em alto detalhe ao mesmo tempo.
+= Fur display quality
+> Qualidade dos pelos
+= Quality of fur.
+> Qualidade dos pelos.
+= Hair memory budget
+> Memória para cabelo
+= Memory budget of hair on the card.
+> Orçamento de memória do cabelo na placa.
+= Hair simulation quality
+> Simulação do cabelo
+= Quality of the hair simulation.
+> Qualidade da simulação do cabelo.
+= Decal quality
+> Qualidade dos decalques
+= Quality of decals.
+> Qualidade dos decalques.
+= Deep surface quality
+> Superfícies profundas
+= Quality of deep surfaces (snow, mud, sand that deforms).
+> Qualidade de superfícies profundas (neve, lama, areia que deformam).
+= Damage models
+> Modelos de dano
+= Damage models of vehicles and objects.
+> Modelos de dano de veículos e objetos.
+= Particle quality
+> Qualidade das partículas
+= Quality of particles.
+> Qualidade das partículas.
+= Water quality
+> Qualidade da água
+= Quality of water.
+> Qualidade da água.
+= Water lighting quality
+> Iluminação da água
+= Quality of the lighting of water.
+> Qualidade da iluminação da água.
+= Water reflection width
+> Largura do reflexo da água
+= Width of the water reflection.
+> Largura do reflexo da água.
+= Water reflection height
+> Altura do reflexo da água
+= Height of the water reflection.
+> Altura do reflexo da água.
+= Water screen-space reflection
+> Reflexo em tela da água
+= Screen-space reflections on water.
+> Reflexos em espaço de tela na água.
+= Water simulation quality
+> Simulação da água
+= Quality of the water simulation.
+> Qualidade da simulação da água.
+= Water wave simulation
+> Simulação de ondas
+= Quality of the water surface wave simulation.
+> Qualidade da simulação de ondas da superfície da água.
+= Water tessellation
+> Tesselação da água
+= Tessellation of water.
+> Tesselação da água.
+= Ray-tracing structure quality
+> Qualidade das estruturas RT
+= Quality of the ray-tracing structures.
+> Qualidade das estruturas de ray tracing.
+= Ray-traced sun shadows
+> Sombras RT do sol
+= Ray-traced shadows of the sun. Medium at least: Low draws blocky tiles.
+> Sombras com ray tracing do sol. Pelo menos médio: baixo desenha blocos quadriculados.
+= Ray-traced local shadows
+> Sombras RT locais
+= Ray-traced shadows of local lights.
+> Sombras com ray tracing de luzes locais.
+= Ray-traced distant lights
+> Luzes distantes RT
+= Ray-traced shadows of distant lights.
+> Sombras com ray tracing de luzes distantes.
+= Ray-traced moving shadows
+> Sombras RT em movimento
+= Ray-traced shadows of moving objects.
+> Sombras com ray tracing de objetos em movimento.
+= Desired frame rate
+> FPS desejado
+= A frame rate the title keeps beside the cap; no reader of it was found.
+> Um FPS que o jogo guarda junto ao limite; não foi achado quem o lê.
+= Graphics quality preset
+> Preset gráfico
+= The title's graphics preset number; no reader of it was found.
+> O número do preset gráfico do jogo; não foi achado quem o lê.
+= Asynchronous compute
+> Computação assíncrona (jogo)
+= Lets the title run work on its asynchronous compute queue.
+> Deixa o jogo usar sua fila de computação assíncrona.
+= Transfer queues
+> Filas de transferência
+= Lets the title use its transfer queues.
+> Deixa o jogo usar suas filas de transferência.
+= Variable-rate shading
+> Sombreamento de taxa variável
+= Variable-rate shading.
+> Sombreamento de taxa variável.
+= Map multisampling
+> Multiamostragem do mapa
+= Multisampling of the map.
+> Multiamostragem do mapa.
+= Sharpening strength (adv.)
+> Nitidez (avançada)
+= A second sharpening strength, of the advanced part; no reader of it was found.
+> Uma segunda força de nitidez, da parte avançada; não foi achado quem a lê.
+= 1% low
+> 1% baixos
+= 0.1% low
+> 0.1% baixos
+= longest
+> mais longo
+= hitches /min
+> engasgos /min
+= GPU
+> GPU
+= MB/frame
+> MB/quadro
+= CPU (game)
+> CPU (jogo)
+=   limited by
+>   limitado por
+= CPU / sync
+> CPU / sincronia
+= FG off
+> FG desligado
+= waiting:
+> esperando:
+= upscaler
+> upscaler
+= RAM (commit)
+> RAM (usada)
+= VRAM used
+> VRAM usada
+=   aim / budget
+>   meta / limite
+= ! OVER BUDGET BY
+> ! ACIMA DO LIMITE EM
+= lower textures or res
+> baixe texturas ou resolução
+= shared
+> compartilhada
+= pipelines
+> pipelines
+= compiling
+> compilando
+= {} now, {} queued
+> {} agora, {} na fila
+= streamed textures
+> texturas transmitidas
+= texture objects
+> objetos de textura
+= title memory copies
+> cópias de memória do jogo
+= fed graphics heap
+> heap gráfico alimentado
+= geometry pieces
+> peças de geometria
+= bind scratch, tables
+> scratch de bind, tabelas
+= frame generation
+> geração de quadros
+= sharpening
+> nitidez
+= upload, staging
+> envio, staging
+= read-backs
+> leituras de volta
+= diagnostics
+> diagnóstico
+= alias pool, shared
+> pool de alias, compartilhado
+= reserved, empty
+> reservada, vazia
+= driver, DLSS, other
+> driver, DLSS, outros
+= the smaller ones
+> os menores
+= Update available:
+> Atualização disponível:
+= Bloom
+> Bloom
+= How much of the glow around bright light is kept: lower takes away the white haze around the sun and glowing edges. Takes effect at the next start.
+> Quanto brilho fica em volta de luzes fortes: mais baixo tira a névoa branca em volta do sol e das bordas que brilham. Vale no próximo início.
+= less
+> menos
+= Memory preset
+> Preset de memória
+= Sets the memory fixes for your graphics card's memory in one go. A fix you set yourself keeps your choice. Takes effect at the next start.
+> Ajusta de uma vez as correções de memória conforme a memória da sua placa de vídeo. Uma correção que você mesmo ajustou mantém sua escolha. Vale no próximo início.
+= 16 GB+
+> 16 GB+
+= 8 GB
+> 8 GB
+= 12 GB
+> 12 GB
+= Compiling pipelines
+> Compilando pipelines
+= Language of the F10 menu (not the game's: Game language).
+> Idioma do menu F10 (não o do jogo: Idioma do jogo).
+= spanish
+> espanhol
+= portuguese
+> português
+= german
+> alemão
+= italian
+> italiano

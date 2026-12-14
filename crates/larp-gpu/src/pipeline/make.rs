@@ -1321,8 +1321,8 @@ fn progress_panel(made: u64, of: u64) -> crate::overlay::Panel {
             Row {
                 band: Band::Plain,
                 spans: vec![
-                    Span { column: 0, text: "Compiling pipelines".into(), tone: Tone::Text },
-                    Span { column: COLUMNS - count.len() as u16, text: count, tone: Tone::Value },
+                    Span { column: 0, text: crate::overlay::tr("Compiling pipelines").into(), tone: Tone::Text },
+                    Span { column: COLUMNS - count.chars().count() as u16, text: count, tone: Tone::Value },
                 ],
             },
             Row { band: Band::Meter { parts: vec![(filled, [120, 170, 255])], mark: None, thick: 4 }, spans: Vec::new() },

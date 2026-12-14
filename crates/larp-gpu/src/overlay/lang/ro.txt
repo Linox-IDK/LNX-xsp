@@ -242,8 +242,6 @@
 > moale
 = Menu language
 > Limba meniului
-= Language of the F10 menu (not the game's: Game language). English, French or Romanian.
-> Limba meniului F10 (nu a jocului: Limba jocului). Engleză, franceză sau română.
 = Resolution
 > Rezoluție
 = Output size the title renders at: its window, its back buffers and the targets sized from the output (the render size is a part of it).
@@ -876,3 +874,105 @@
 > Putere claritate (avansat)
 = A second sharpening strength, of the advanced part; no reader of it was found.
 > O a doua putere de claritate, din partea avansată; nu s-a găsit cine o citește.
+= 1% low
+> 1% low
+= 0.1% low
+> 0.1% low
+= longest
+> cel mai lung
+= hitches /min
+> sacadări /min
+= GPU
+> GPU
+= MB/frame
+> MB/cadru
+= CPU (game)
+> CPU (joc)
+=   limited by
+>   limitat de
+= CPU / sync
+> CPU / sincron
+= FG off
+> Generare oprită
+= waiting:
+> așteaptă:
+= upscaler
+> upscaler
+= RAM (commit)
+> RAM (alocată)
+= VRAM used
+> VRAM folosită
+=   aim / budget
+>   țintă / buget
+= ! OVER BUDGET BY
+> ! PESTE BUGET CU
+= lower textures or res
+> scade texturi/rezoluția
+= shared
+> partajată
+= pipelines
+> pipeline-uri
+= compiling
+> compilare
+= {} now, {} queued
+> {} acum, {} la rând
+= streamed textures
+> texturi streamate
+= texture objects
+> obiecte texturi
+= title memory copies
+> copii memorie joc
+= fed graphics heap
+> heap grafic
+= geometry pieces
+> geometrie
+= bind scratch, tables
+> tabele de legare
+= frame generation
+> generare cadre
+= sharpening
+> claritate
+= upload, staging
+> încărcare, tranzit
+= read-backs
+> recitiri
+= diagnostics
+> diagnostic
+= alias pool, shared
+> pool alias, partajat
+= reserved, empty
+> rezervată, goală
+= driver, DLSS, other
+> driver, DLSS, altele
+= the smaller ones
+> cele mai mici
+= Update available:
+> Actualizare disponibilă:
+= Bloom
+> Bloom (strălucire)
+= How much of the glow around bright light is kept: lower takes away the white haze around the sun and glowing edges. Takes effect at the next start.
+> Cât din strălucirea din jurul luminilor puternice rămâne: mai jos scoate ceața albă din jurul soarelui și marginile care strălucesc. Se aplică la următoarea pornire.
+= less
+> mai puțin
+= Memory preset
+> Presetare memorie
+= Sets the memory fixes for your graphics card's memory in one go. A fix you set yourself keeps your choice. Takes effect at the next start.
+> Setează dintr-o dată remedierile de memorie după memoria plăcii video. O remediere setată de tine își păstrează alegerea. Se aplică la următoarea pornire.
+= 16 GB+
+> 16 GB+
+= 8 GB
+> 8 GB
+= 12 GB
+> 12 GB
+= Compiling pipelines
+> Compilare pipeline-uri
+= Language of the F10 menu (not the game's: Game language).
+> Limba meniului F10 (nu a jocului: Limba jocului).
+= spanish
+> spaniolă
+= portuguese
+> portugheză
+= german
+> germană
+= italian
+> italiană

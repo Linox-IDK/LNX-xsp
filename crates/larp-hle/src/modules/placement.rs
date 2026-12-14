@@ -331,8 +331,46 @@ enum Side {
 /// bound by class (the record side's reserve); and binds the host refused.
 static BOUND_THREADS: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
 
+/// `THREAD_POWER_THROTTLING_STATE` (`SetThreadInformation` class 3).
+#[repr(C)]
+struct ThreadPowerThrottlingState {
+    version: u32,
+    control_mask: u32,
+    state_mask: u32,
+}
+
+/// LNX-xsp, from Whiskey (nerofrizzy/Whiskey 0.1.1, GPL-3.0): whether the title's and the
+/// layer's threads are taken out of Windows' EcoQoS (on unless `LARP_DISABLE_ECOQOS` is
+/// `0`, `off`, `false` or `no`).
+fn disable_ecoqos_from(val: Option<&str>) -> bool {
+    !val.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"))
+}
+
+fn disable_ecoqos() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| disable_ecoqos_from(std::env::var("LARP_DISABLE_ECOQOS").ok().as_deref()))
+}
+
+/// Opts `thread` out of execution-speed throttling, so Windows does not run it on
+/// efficiency cores or at low clocks when the game window loses focus or the PC is on battery.
+fn no_ecoqos(thread: *mut c_void) {
+    if !disable_ecoqos() {
+        return;
+    }
+    const THREAD_POWER_THROTTLING: u32 = 3;
+    let state = ThreadPowerThrottlingState { version: 1, control_mask: 1, state_mask: 0 };
+    let set_info = host!("kernel32.dll", "SetThreadInformation": extern "system" fn(*mut c_void, u32, *const c_void, u32) -> i32);
+    let _ = set_info(
+        thread,
+        THREAD_POWER_THROTTLING,
+        (&raw const state).cast(),
+        std::mem::size_of::<ThreadPowerThrottlingState>() as u32,
+    );
+}
+
 /// Binds `thread` to [`bound_to`]'s processors, if any.
 fn bind(thread: *mut c_void, side: Side) {
+    no_ecoqos(thread);
     let Some(mask) = bound_to() else { return };
     bind_mask(thread, side, mask);
 }
@@ -356,6 +394,7 @@ fn bind_mask(thread: *mut c_void, side: Side, mask: usize) -> bool {
 /// Binds `thread` of `class` where `LARP_RECORD_SIDE=1`'s reserve puts it,
 /// or, where that does not move it, as [`bind`] does for `side`.
 fn bind_class(thread: *mut c_void, side: Side, class: recordside::Class) {
+    no_ecoqos(thread);
     match recordside::live_mask(class) {
         Some(mask) => {
             if !bind_mask(thread, Side::Record, mask) {
@@ -1125,5 +1164,13 @@ mod upstream_tests {
     #[test]
     fn no_l3_cache_data_returns_an_empty_mask() {
         assert_eq!(largest_cache_mask(&[], u64::MAX), 0);
+    }
+    #[test]
+    fn ecoqos_switch_and_layout() {
+        assert_eq!(std::mem::size_of::<super::ThreadPowerThrottlingState>(), 12);
+        assert!(super::disable_ecoqos_from(None));
+        assert!(super::disable_ecoqos_from(Some("1")));
+        assert!(!super::disable_ecoqos_from(Some("0")));
+        assert!(!super::disable_ecoqos_from(Some(" Off ")));
     }
 }

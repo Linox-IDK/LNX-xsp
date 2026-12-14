@@ -197,6 +197,9 @@ pub fn loop_report() -> bool {
 ///   which half has a lane (where every lane has one).
 ///   64 one read for one place of a buffer the program cannot change,
 ///   over the blocks above it.
+///   From VODKA 0.7: 128 integer bounds and cast chains, 1024 native
+///   idioms, 2048 guards on one side of a select, 8192 reads reused across
+///   dominated blocks; 4096 wide loads and wave scans (not in the default).
 ///
 /// Part of the translation: the shader cache keys on it (`larp-gpu`'s
 /// does).
@@ -265,7 +268,9 @@ fn parse_shader_opt(value: Option<&str>) -> u32 {
             Some(hex) => u32::from_str_radix(hex, 16).ok(),
             None => v.parse().ok(),
         });
-    parsed.map_or(bitcode::opt::ALL, |n| n & bitcode::opt::ALL)
+    // `WIDE` (wide loads, wave scans; VODKA 0.7) is not in the default: it
+    // depends more on the driver. A number with 4096 in it turns it on.
+    parsed.map_or(bitcode::opt::ALL & !bitcode::opt::WIDE, |n| n & bitcode::opt::ALL)
 }
 
 /// `LARP_SHADER_LOOP_LIMIT`'s value; the default when it is unset,

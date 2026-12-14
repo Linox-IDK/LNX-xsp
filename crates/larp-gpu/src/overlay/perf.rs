@@ -227,7 +227,7 @@ mod sampler {
     fn line(label: &str, value: impl Into<String>, tone: Tone) -> Row {
         Row {
             band: Band::Plain,
-            spans: vec![span(0, label, Tone::Dim), right(value, tone)],
+            spans: vec![span(0, crate::overlay::tr(label), Tone::Dim), right(value, tone)],
         }
     }
 
@@ -323,7 +323,7 @@ mod sampler {
             // The remainder's name in the panel's dim tone: its colour is
             // dimmer, as its bar's place is.
             let tone = if c == UNNAMED { Tone::Dim } else { Tone::Rgb(c) };
-            let spans = vec![span(0, name, tone), right(size(bytes), Tone::Text)];
+            let spans = vec![span(0, crate::overlay::tr(name), tone), right(size(bytes), Tone::Text)];
             rows.push(Row { band: Band::Plain, spans });
             rows.push(meter(vec![(share(bytes), c)], None, 2));
         }
@@ -418,9 +418,16 @@ mod sampler {
                 rows.push(line("1% low", rate_and_time(low(0.01)), Tone::Value));
                 rows.push(line("0.1% low", rate_and_time(low(0.001)), Tone::Value));
                 rows.push(line("longest", rate_and_time(slowest[0]), Tone::Dim));
-                // LNX-xsp: hitches in the last minute (frames over twice its median).
-                let mid = slowest[slowest.len() / 2]; // already sorted, slowest first
-                let hitches = slowest.iter().take_while(|&&ms| ms > 2.0 * mid).count();
+                // LNX-xsp: hitches in the last minute: frames over twice the
+                // mean of the 8 frames before them, so a change of pace (a
+                // 120 fps menu, then 30 fps play) is not counted.
+                // LARP_HITCH_GLOBAL=1: the old count, over the minute's median.
+                let hitches = if std::env::var("LARP_HITCH_GLOBAL").is_ok_and(|v| v.trim() == "1") {
+                    let mid = slowest[slowest.len() / 2]; // already sorted, slowest first
+                    slowest.iter().take_while(|&&ms| ms > 2.0 * mid).count()
+                } else {
+                    super::local_hitches(&self.minute)
+                };
                 let tone = if hitches > 10 { Tone::Rgb(WARN) } else if hitches > 0 { Tone::Fixed } else { Tone::Value };
                 rows.push(line("hitches /min", format!("{hitches}"), tone));
             } else {
@@ -431,7 +438,7 @@ mod sampler {
             // The card's last second, from the frame line.
             let [busy, copied] = [&BUSY, &COPIED].map(|v| f32::from_bits(v.load(Ordering::Relaxed)));
             if !busy.is_nan() {
-                rows.push(line("GPU", format!("{busy:.0}%  {copied:.0} MB/frame"), Tone::Value));
+                rows.push(line("GPU", format!("{busy:.0}%  {copied:.0} {}", crate::overlay::tr("MB/frame")), Tone::Value));
             }
             // LNX-xsp: the game's CPU use, of all cores; with the GPU's, which side limits.
             let cpu = f32::from_bits(CPU.load(Ordering::Relaxed));
@@ -439,12 +446,12 @@ mod sampler {
                 rows.push(line("CPU (game)", format!("{cpu:.0}%"), Tone::Value));
                 if !busy.is_nan() {
                     let limit = if busy >= 95.0 { "GPU" } else if busy < 80.0 { "CPU / sync" } else { "-" };
-                    rows.push(line("  limited by", limit, Tone::Dim));
+                    rows.push(line("  limited by", crate::overlay::tr(limit), Tone::Dim));
                 }
             }
             // GIMZZY: while DLSS frame generation waits (`crate::dlssfg::off_reason`), what for.
             if let Some(why) = crate::dlssfg::off_reason() {
-                rows.push(line("FG off", format!("waiting: {why}"), Tone::Dim));
+                rows.push(line("FG off", format!("{} {why}", crate::overlay::tr("waiting:")), Tone::Dim));
             }
             // Memory: the process's committed private memory, labelled
             // Commit, not RAM: it counts pages committed whether in the PC's
@@ -474,11 +481,11 @@ mod sampler {
                     rows.push(line("! OVER BUDGET BY", format!("{:.1} GB", gb(g[0][1] - g[0][0])), Tone::Rgb(WARN)));
                     let a = crate::hostmem::now();
                     if let Some(&(pool, bytes)) = a.largest(Place::Card).first() {
-                        rows.push(line(&format!("  {}", pool.name()), size(bytes), Tone::Rgb(WARN)));
+                        rows.push(line(&format!("  {}", crate::overlay::tr(pool.name())), size(bytes), Tone::Rgb(WARN)));
                     }
                     rows.push(Row {
                         band: Band::Plain,
-                        spans: vec![span(0, "  lower textures or res", Tone::Rgb(WARN))],
+                        spans: vec![span(0, format!("  {}", crate::overlay::tr("lower textures or res")), Tone::Rgb(WARN))],
                     });
                 }
                 memory(&mut rows, g[0][0], g[0][1]);
@@ -492,10 +499,43 @@ mod sampler {
             let [made, loaded, making, waiting] = crate::pipeline::host_counts();
             rows.push(line("pipelines", format!("{}", made + loaded), Tone::Value));
             if waiting > 0 {
-                rows.push(line("compiling", format!("{making} now, {} queued", waiting.saturating_sub(making)), Tone::Fixed));
+                rows.push(line("compiling", crate::overlay::tr("{} now, {} queued").replacen("{}", &making.to_string(), 1).replacen("{}", &waiting.saturating_sub(making).to_string(), 1), Tone::Fixed));
             }
             rows.push(line("LNX-xsp", format!("{} (G {})", crate::overlay::LNX_VERSION, crate::overlay::RELEASE_VERSION), Tone::Dim));
             Panel { columns: COLUMNS, rows }
         }
+    }
+}
+
+/// Frames over twice the mean of the 8 frames before them (LNX-xsp).
+fn local_hitches(frames: &std::collections::VecDeque<f32>) -> usize {
+    const BEFORE: usize = 8;
+    let mut sum = 0.0f32;
+    let mut count = 0;
+    for (i, &ms) in frames.iter().enumerate() {
+        if i >= BEFORE {
+            if ms > 2.0 * sum / BEFORE as f32 {
+                count += 1;
+            }
+            sum -= frames[i - BEFORE];
+        }
+        sum += ms;
+    }
+    count
+}
+
+#[cfg(test)]
+mod hitch_tests {
+    use super::*;
+
+    #[test]
+    fn a_change_of_pace_is_not_a_hitch() {
+        let mut f: std::collections::VecDeque<f32> = std::iter::repeat_n(8.3, 600).collect();
+        f.extend(std::iter::repeat_n(33.3, 1200));
+        let at_change = local_hitches(&f);
+        assert!(at_change <= 3, "a change of pace: a few frames, not {at_change}");
+        f.push_back(150.0);
+        f.extend(std::iter::repeat_n(33.3, 20));
+        assert_eq!(local_hitches(&f), at_change + 1, "a real spike counts");
     }
 }

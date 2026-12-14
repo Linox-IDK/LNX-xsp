@@ -231,9 +231,37 @@ struct Interface {
     samplers: Vec<([u32; 4], bool)>,
 }
 
+/// The replacements taken from VODKA 0.7 (skuza-oss/vodka, GPL-3.0; seen in
+/// SHADDER): its compute (clouds, screen-space GI, froxel fog, fluid, radix
+/// sort, material masks) and pixel (hair visibility, G-buffer, foliage)
+/// programs. `LARP_VODKA_SHADERS=0` leaves them all to the translation.
+const VODKA: &[&str] = &[
+    "0908c3a85098c08c", "2d0cace65bc05bb2", "2dc364df5d3278b8", "34fb51b8a0312e82",
+    "43e24028d4a1faef", "43fc2af1f70920f1", "6539386abadf88c7", "64ea0f3428db6a24",
+    "6697dff15287e544", "940c2635dc1312f4", "a25ed0e3d4d521ba", "b1317a69b11072be",
+    "f0c91b4d2578f5bf",
+];
+
+/// Whether program `hash`'s replacement is switched off: one of [`VODKA`]
+/// with `LARP_VODKA_SHADERS=0`, or listed in `LARP_SHADER_SKIP=<hash>,<hash>`.
+fn skipped(hash: &str) -> bool {
+    static SKIP: std::sync::OnceLock<(bool, Vec<String>)> = std::sync::OnceLock::new();
+    let (vodka_off, list) = SKIP.get_or_init(|| {
+        let off = std::env::var("LARP_VODKA_SHADERS").is_ok_and(|v| matches!(v.trim(), "0" | "off"));
+        let list = std::env::var("LARP_SHADER_SKIP")
+            .map(|v| v.split([',', ' ', ';']).map(|h| h.trim().to_ascii_lowercase()).filter(|h| !h.is_empty()).collect())
+            .unwrap_or_default();
+        (off, list)
+    });
+    (*vodka_off && VODKA.contains(&hash)) || list.iter().any(|h| h == hash)
+}
+
 /// The usable file for program `hash` of `stage`.
 fn file(hash: &str, stage: &str) -> Option<&'static File> {
     let stage = STAGES.iter().find(|s| s.0 == stage)?.0;
+    if skipped(hash) {
+        return None;
+    }
     files().get(&(hash.to_owned(), stage))
 }
 

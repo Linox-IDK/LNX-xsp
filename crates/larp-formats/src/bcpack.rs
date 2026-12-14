@@ -39,6 +39,8 @@ const BUILTIN: &[u8] = include_bytes!("bcpack-tables.bin");
 
 // x86_64 only, like the rest of the workspace.
 mod avx2;
+// `LARP_BCPACK_BC7=fast`: BC7 blocks with BMI2 (LarpCeption, via SHADDER).
+mod bc7_fast;
 
 /// What decides this decoder's output: its source and its tables. The
 /// storage module's store of decoded results is valid only for the decoder
@@ -116,6 +118,8 @@ pub struct Tables {
     /// Per BC7 dictionary entry: whether the two readings of its indices
     /// differ (`LARP_BCPACK_FIX`).
     bc7_differs: Vec<bool>,
+    /// The BC7 controls and dictionary packed for [`bc7_fast`], made once.
+    packed_bc7: std::sync::OnceLock<bc7_fast::Packed>,
 }
 
 struct Reader<'a>(&'a [u8]);
@@ -286,6 +290,7 @@ impl Tables {
             bc7,
             models,
             bc7_differs,
+            packed_bc7: std::sync::OnceLock::new(),
         })
     }
 }
@@ -385,6 +390,8 @@ pub fn decode(bc: u8, src: &[u8], dst: &mut [u8], tables: &Tables) -> Result<(),
         4 => plain(records, out, &t.bc4, &BC4, |s| bc4_residual(t, s), bc4_pack),
         5 => plain(records, out, &t.bc5, &BC5, |s| bc5_residual(t, s), bc5_pack),
         6 => bc6(records, out, &t.bc6),
+        // The fast path does not count for `LARP_BCPACK_FIX=report`.
+        _ if bc7_fix() != Bc7Fix::Report && bc7_fast::on() => bc7_fast::blocks(records, out, t),
         _ => bc7(records, out, t),
     }
 }
@@ -1662,5 +1669,40 @@ mod tests {
             }
         }
         println!("all layouts: {:.2}x", all_scalar / all_avx2);
+    }
+
+    /// `LARP_BCPACK_BC7=fast` gives the scalar BC7 path's bytes, on random
+    /// records over every used control code.
+    #[test]
+    fn bc7_fast_matches_scalar() {
+        if !std::arch::is_x86_feature_detected!("bmi2") {
+            return;
+        }
+        let t = Tables::parse(&tables()).unwrap();
+        let used: Vec<usize> = (0..512).filter(|&c| t.ctrl7[c] != 0).collect();
+        assert!(!used.is_empty());
+        let mut x = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x
+        };
+        let n = 4096;
+        let mut records = vec![0u8; 32 * n];
+        for r in records.chunks_exact_mut(32) {
+            for b in r.iter_mut() {
+                *b = next() as u8;
+            }
+            let c = used[(next() as usize) % used.len()];
+            r[30] = (r[30] & !31) | (c & 31) as u8;
+            r[31] = (r[31] & !15) | (c >> 5) as u8;
+        }
+        let mut a = vec![0u8; 16 * n];
+        let mut b = vec![0u8; 16 * n];
+        let ra = bc7(records.chunks_exact(32), a.chunks_exact_mut(16), &t);
+        let rb = bc7_fast::blocks(records.chunks_exact(32), b.chunks_exact_mut(16), &t);
+        assert!(ra.is_ok() && rb.is_ok(), "{ra:?} {rb:?}");
+        assert!(a == b, "fast BC7 differs from the scalar path");
     }
 }

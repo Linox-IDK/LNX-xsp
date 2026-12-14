@@ -1,5 +1,22 @@
 # Changelog
 
+## LNX-xsp 1.0.5 (15 Dec 2026)
+Every change has its own switch; the value shown turns it off (or on, where it says so).
+
+### Added
+- Vodka 0.7 shader optimizer passes (`bitcode/opt.rs`): integer bounds and cast chains (128), native idioms (1024), select-side guards (2048), reads reused across dominated blocks (8192), on by default as `LARP_SHADER_OPT` bits (`LARP_SHADER_OPT=127` for the old passes only). Wide loads and wave scans (4096) are in but off by default. Float algebra stays off.
+- Vodka 0.7 loop shaping for vkd3d-proton on Linux (`LARP_LOOP_SHAPE=1`, off by default).
+- 13 of Vodka 0.7's replacement shaders in `shaders/replace` (hair, clouds, fog, foliage G-buffer, volumetric march) (`LARP_VODKA_SHADERS=0`); `LARP_SHADER_SKIP=hash,...` skips any replacement.
+- libdeflate 1.27 for zlib data (`crates/larp-deflate`; `LARP_INFLATE=zlib-rs` for the old one).
+- Fast BC7 packer (`LARP_BCPACK_BC7=fast`, off by default), checked byte for byte against the scalar one.
+- F10 menu in Spanish, Portuguese (Brazil), German and Italian. The menu font draws ñ ã õ ò ì ß ¿ ¡ and their capitals.
+- Launcher: stops with a message when started from inside the zip; a hint when game files look modded; crash logs are kept; F10 shows when an update is out; the F9 panel and the compiling screen are translated.
+
+### Changed
+- `nvidia-profile.ps1` says why the driver setting is missing (no profile, wrong value, or not kept after saving: NVIDIA App optimize, antivirus) and gives the manual fix.
+- F9 "hitches /min" counts frames over twice the mean of the 8 frames before them, not the minute's median (`LARP_HITCH_GLOBAL=1` for the old count).
+- play.cmd: Series S at 1920x1080 is the default when you press Enter.
+
 ## LNX-xsp 1.0.41 (14 Dec 2026)
 
 ### Added

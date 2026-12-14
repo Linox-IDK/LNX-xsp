@@ -15478,3 +15478,13 @@ mod point_rounds_tests {
         assert!(!point_rounds(0, 2 << 26), "linear mip filter");
     }
 }
+
+/// The host GPU's `WaveLaneCountMax` (`0` when unknown); read by the
+/// optimizer (VODKA 0.7's opt.rs).
+pub fn host_max_wave() -> u32 {
+    #[cfg(test)]
+    if let Some(wave32) = TEST_HOST_WAVE32.get() {
+        return if wave32 { 32 } else { 64 };
+    }
+    HOST_MAX_WAVE.load(std::sync::atomic::Ordering::Relaxed)
+}

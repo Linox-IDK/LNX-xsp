@@ -123,7 +123,7 @@ fn rows(c: char) -> [u8; HEIGHT] {
 /// mark. Cedilla and comma go below the baseline.
 fn accented(c: char) -> Option<[u8; HEIGHT]> {
     #[derive(Clone, Copy)]
-    enum Mark { Acute, Grave, Circumflex, Diaeresis, Breve, Cedilla, Comma }
+    enum Mark { Acute, Grave, Circumflex, Diaeresis, Breve, Cedilla, Comma, Tilde }
     use Mark::*;
     let (base, mark) = match c {
         'á' => ('a', Acute), 'à' => ('a', Grave), 'â' => ('a', Circumflex), 'ä' => ('a', Diaeresis), 'ă' => ('a', Breve),
@@ -132,6 +132,12 @@ fn accented(c: char) -> Option<[u8; HEIGHT]> {
         'ô' => ('o', Circumflex), 'ö' => ('o', Diaeresis), 'ó' => ('o', Acute),
         'ù' => ('u', Grave), 'û' => ('u', Circumflex), 'ü' => ('u', Diaeresis), 'ú' => ('u', Acute),
         'ÿ' => ('y', Diaeresis), 'ç' => ('c', Cedilla),
+        'ì' => ('ı', Grave), 'ò' => ('o', Grave), 'ñ' => ('n', Tilde), 'ã' => ('a', Tilde), 'õ' => ('o', Tilde),
+        'Í' => ('I', Acute), 'Ì' => ('I', Grave), 'Ó' => ('O', Acute), 'Ò' => ('O', Grave), 'Ú' => ('U', Acute),
+        'Ä' => ('A', Diaeresis), 'Ö' => ('O', Diaeresis), 'Ñ' => ('N', Tilde), 'Ã' => ('A', Tilde), 'Õ' => ('O', Tilde),
+        'ß' => return Some([0, 0b01100, 0b10010, 0b10010, 0b10100, 0b10010, 0b10001, 0b10110, 0]),
+        '¿' => return Some(flipped('?')),
+        '¡' => return Some(flipped('!')),
         'ș' | 'ş' => ('s', Comma), 'ț' | 'ţ' => ('t', Comma),
         'Á' => ('A', Acute), 'À' => ('A', Grave), 'Â' => ('A', Circumflex), 'Ă' => ('A', Breve),
         'É' => ('E', Acute), 'È' => ('E', Grave), 'Ê' => ('E', Circumflex), 'Ë' => ('E', Diaeresis),
@@ -163,6 +169,7 @@ fn accented(c: char) -> Option<[u8; HEIGHT]> {
                 Grave => 0b01100,
                 Circumflex => 0b01010,
                 Diaeresis => 0b10001,
+                Tilde => 0b01101,
                 _ => 0b01110, // breve
             };
         }
@@ -172,11 +179,22 @@ fn accented(c: char) -> Option<[u8; HEIGHT]> {
                 Grave => (0b01000, 0b00100),
                 Circumflex => (0b00100, 0b01010),
                 Diaeresis => (0, 0b01010),
+                Tilde => (0b01101, 0b10110),
                 _ => (0b10001, 0b01110), // breve
             };
         }
     }
     Some(out)
+}
+
+/// `c` upside down within its cap height (rows 0 to 6), for ¿ and ¡.
+fn flipped(c: char) -> [u8; HEIGHT] {
+    let up = ascii_rows(c);
+    let mut out = [0u8; HEIGHT];
+    for row in 0..7 {
+        out[row + 1] = up[6 - row];
+    }
+    out
 }
 
 /// Whether the font draws `c` (not as a box).

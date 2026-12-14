@@ -148,14 +148,27 @@ pub fn no_vignette_summary() -> Option<String> {
     ))
 }
 
+/// LNX-xsp, from Whiskey 0.1.1 (larpcity/larp PR #2998, GPL-3.0-or-later): a fog tile
+/// program's bounds guard. `LARP_FOG_TILE_BOUNDS=0` turns it off.
+const FOG_TILE_BOUNDS: &[Code] = include!("by_hash/fog_tile_bounds.rs");
+const FOG_TILE_GUARD: &[u32] = include!("by_hash/fog_tile_guard.rs");
+
+fn fog_tile_bounds() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("LARP_FOG_TILE_BOUNDS")
+        .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false")))
+}
+
 /// The rules of [`CODE`] (and, switched on, [`NO_VIGNETTE`]) for a program's GFX10 code as
 /// stored, on this host, in the table's order: a program may have several, each a stretch of
 /// its own.
 pub(super) fn code_rules(code: &[u8]) -> impl Iterator<Item = &'static Code> {
     let (len, fnv) = (code.len(), code_key(code));
     let opt_in: &[Code] = if no_vignette() { NO_VIGNETTE } else { &[] };
+    let fog: &[Code] = if fog_tile_bounds() { FOG_TILE_BOUNDS } else { &[] };
     CODE.iter()
         .chain(opt_in)
+        .chain(fog)
         .filter(|r| r.every_host || super::host_uses_wave32())
         .filter(move |r| r.len == len && r.fnv == fnv)
 }

@@ -1221,7 +1221,48 @@ fn inflate(source: &[u8], out: &mut [u8]) -> Result<usize, HRESULT> {
     stats::timed(Phase::Inflate, || inflate_into(source, out))
 }
 
+/// Whether zlib streams go through libdeflate 1.27 (Eric Biggers, MIT; from
+/// SHADDER): on unless `LARP_INFLATE=zlib` (or `zlib-rs`, `0`), which keeps
+/// `zlib-rs`. Same bytes out; faster on every processor, most on slow ones.
+fn use_libdeflate() -> bool {
+    static USE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *USE.get_or_init(|| {
+        let on = !matches!(std::env::var("LARP_INFLATE").as_deref().map(str::trim), Ok("zlib" | "zlib-rs" | "0"));
+        if on {
+            tracing::info!("dstorage: zlib streams inflated with libdeflate 1.27 (LARP_INFLATE=zlib for zlib-rs)");
+        }
+        on
+    })
+}
+
 fn inflate_into(source: &[u8], out: &mut [u8]) -> Result<usize, HRESULT> {
+    if use_libdeflate() {
+        thread_local! {
+            static DECOMP: std::cell::RefCell<Option<larp_deflate::Decompressor>> =
+                std::cell::RefCell::new(larp_deflate::Decompressor::new());
+        }
+        let done = DECOMP.with_borrow_mut(|slot| {
+            let d = slot.as_mut()?;
+            let out_len = out.len();
+            let mut scratch = [0u8; 1];
+            let dest = if out_len == 0 { &mut scratch[..] } else { &mut *out };
+            Some(match d.zlib(source, dest) {
+                Ok(written) if written <= out_len => Ok(written),
+                other => {
+                    tracing::debug!(?other, "dstorage: libdeflate zlib stream");
+                    Err(INVALID_DATA)
+                }
+            })
+        });
+        // No decompressor (out of memory): zlib-rs below.
+        if let Some(r) = done {
+            return r;
+        }
+    }
+    inflate_zlib_rs(source, out)
+}
+
+fn inflate_zlib_rs(source: &[u8], out: &mut [u8]) -> Result<usize, HRESULT> {
     thread_local! {
         static INFLATE: std::cell::RefCell<zlib_rs::Inflate> =
             std::cell::RefCell::new(zlib_rs::Inflate::new(true, 15));
@@ -1452,5 +1493,64 @@ pub(crate) fn module() -> HleModule {
         name: "dstorage",
         dlls: &["xcrdapi.dll"],
         exports: vec![hle_export!(DStorageGetFactory)],
+    }
+}
+
+#[cfg(test)]
+mod inflate_tests {
+    use super::*;
+
+    /// A zlib stream of `data` in stored blocks.
+    fn stored(data: &[u8]) -> Vec<u8> {
+        let mut s = vec![0x78, 0x01];
+        let chunks: Vec<&[u8]> = if data.is_empty() { vec![&[][..]] } else { data.chunks(65535).collect() };
+        for (i, c) in chunks.iter().enumerate() {
+            s.push(u8::from(i + 1 == chunks.len()));
+            let n = c.len() as u16;
+            s.extend(n.to_le_bytes());
+            s.extend((!n).to_le_bytes());
+            s.extend_from_slice(c);
+        }
+        let (mut a, mut b) = (1u32, 0u32);
+        for &x in data {
+            a = (a + u32::from(x)) % 65521;
+            b = (b + a) % 65521;
+        }
+        s.extend((b << 16 | a).to_be_bytes());
+        s
+    }
+
+    /// libdeflate (the default) and zlib-rs give the same result: exact fit,
+    /// a stream shorter than the output, an output too small, bad data.
+    #[test]
+    fn libdeflate_matches_zlib_rs() {
+        let hello = [
+            0x78u8, 0x9c, 0xcb, 0x48, 0xcd, 0xc9, 0xc9, 0x57, 0xc8, 0x40, 0x27, 0x01, 0x68, 0x03, 0x08, 0xb1,
+        ];
+        let data: Vec<u8> = (0..200_000u32).map(|i| (i.wrapping_mul(2654435761) >> 13) as u8).collect();
+        let big = stored(&data);
+        let mut bad = big.clone();
+        let last = bad.len() - 1;
+        bad[last] ^= 1;
+        for (src, len) in [
+            (&hello[..], 23),
+            (&hello[..], 40),
+            (&hello[..], 10),
+            (&big[..], data.len()),
+            (&big[..], data.len() + 7),
+            (&big[..], 1000),
+            (&bad[..], data.len()),
+            (&stored(&[])[..], 0),
+        ] {
+            let mut a = vec![0u8; len];
+            let mut b = vec![0u8; len];
+            let ra = inflate_into(src, &mut a);
+            let rb = inflate_zlib_rs(src, &mut b);
+            assert_eq!(ra.is_ok(), rb.is_ok(), "len {len}");
+            if let (Ok(x), Ok(y)) = (ra, rb) {
+                assert_eq!(x, y);
+                assert_eq!(a[..x], b[..y]);
+            }
+        }
     }
 }

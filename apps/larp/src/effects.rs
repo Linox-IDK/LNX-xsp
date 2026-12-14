@@ -4,7 +4,7 @@
 //! its switch, and each compares the title's bytes first: another build of the title is left
 //! alone.
 //!
-//! What the title does (the title's exe, 1.0.2.1, image offsets): +0x496970 applies
+//! What the title does (game_scarlett_master.exe 1.0.2.1, image offsets): +0x496970 applies
 //! the exposure spot meter's modifiers by the camera's state, `SPOTMETER_aiming` when aiming and
 //! `SPOTMETER_fast` when moving fast. Both bring a black vignette and move the spot the exposure
 //! is metered on. Both blocks are skipped: the `jne` ahead of each becomes `jmp`.
@@ -33,6 +33,21 @@ const APPLY: usize = 0x52a_9890;
 const SET: usize = 0xab4_68c0;
 /// joaat("photomode_lensflaresmin").
 const LENS_FLARES_MIN: u32 = 0x17e9_ad94;
+/// joaat("photomode_bloommin") (VI-Patch's "No bloom").
+const BLOOM_MIN: u32 = 0x45a1_580f;
+
+/// LNX-xsp: what the slot applies: no lens flare, and `PhotoMode_BloomMin` at this strength
+/// (`LARP_LESS_BLOOM`, 0.0 to 1.0; 1.0 is no bloom). f32 bits; 0 is none.
+static FLARE_OFF: OnceLock<bool> = OnceLock::new();
+static BLOOM_LESS: OnceLock<f32> = OnceLock::new();
+
+/// `LARP_LESS_BLOOM`: a strength from 0 to 1 (`1` or `on` is 0.6), none when unset or 0.
+fn bloom_strength() -> f32 {
+    let Ok(v) = std::env::var("LARP_LESS_BLOOM") else { return 0.0 };
+    let v = v.trim();
+    if v.eq_ignore_ascii_case("on") { return 0.6 }
+    v.parse::<f32>().map_or(0.0, |x| if x.is_finite() { x.clamp(0.0, 1.0) } else { 0.0 })
+}
 
 fn asked(name: &str) -> bool {
     std::env::var_os(name).is_some_and(|v| v == "1")
@@ -53,7 +68,11 @@ pub fn install(base: usize, size: usize) {
     if asked("LARP_NO_AIM_VIGNETTE") {
         println!("title patch    {}", aim_vignette(base, size));
     }
-    if asked("LARP_NO_LENS_FLARE") {
+    let flare = asked("LARP_NO_LENS_FLARE");
+    let bloom = bloom_strength();
+    let _ = FLARE_OFF.set(flare);
+    let _ = BLOOM_LESS.set(bloom);
+    if flare || bloom > 0.0 {
         println!("title patch    {}", lens_flare(base, size));
     }
 }
@@ -91,9 +110,18 @@ extern "system" fn flare_slot(a: u64, b: u64, c: u64, d: u64) -> u64 {
         let find: Find = std::mem::transmute(base + FIND);
         let apply: Apply = std::mem::transmute(base + APPLY);
         let out = slot(a, b, c, d);
-        let modifier = find(base + SET, LENS_FLARES_MIN);
-        if modifier != 0 {
-            apply(modifier, 1.0, -1);
+        if FLARE_OFF.get().copied().unwrap_or(true) {
+            let modifier = find(base + SET, LENS_FLARES_MIN);
+            if modifier != 0 {
+                apply(modifier, 1.0, -1);
+            }
+        }
+        let bloom = BLOOM_LESS.get().copied().unwrap_or(0.0);
+        if bloom > 0.0 {
+            let modifier = find(base + SET, BLOOM_MIN);
+            if modifier != 0 {
+                apply(modifier, bloom, -1);
+            }
         }
         out
     }
@@ -109,7 +137,11 @@ fn lens_flare(base: usize, size: usize) -> String {
     // SAFETY: a direct call of this image, compared above; the hook has the called function's
     // (register) arguments and return; no title code runs yet.
     match unsafe { larp_loader::call_site(call, &old, flare_slot as *const () as usize) } {
-        Ok(()) => "no lens flare (LARP_NO_LENS_FLARE=1)".into(),
+        Ok(()) => format!(
+            "post-effect slot: lens flare {}, bloom lowered by {:.0}% (LARP_NO_LENS_FLARE, LARP_LESS_BLOOM)",
+            if FLARE_OFF.get().copied().unwrap_or(true) { "off" } else { "on" },
+            BLOOM_LESS.get().copied().unwrap_or(0.0) * 100.0
+        ),
         Err(e) => format!("LARP_NO_LENS_FLARE: title+{:#x} not patched: {e}", call - base),
     }
 }

@@ -10,7 +10,6 @@ param([switch]$Intro, [switch]$SeriesS, [string]$Resolution, [switch]$ChooseCach
 $ErrorActionPreference = 'Stop'
 $bin = $PSScriptRoot
 $here = Split-Path -Parent $bin
-. (Join-Path $bin 'game-config.ps1')
 
 # GIMZZY: where the shader cache goes. Asked before it is first built, and kept in
 # %APPDATA%\GimzzyLarp\cache-dir.txt; change-cache.cmd asks again.
@@ -55,9 +54,8 @@ if ($ChooseCache) { exit 0 }
 $gameFile = Join-Path $here 'game-dir.txt'
 if (-not (Test-Path $gameFile)) { throw 'no game-dir.txt: run configure.cmd first' }
 $gameDir = (Get-Content $gameFile -TotalCount 1).Trim()
-$title = Get-GameExe $gameDir
-if (-not $title) { throw "no game in ${gameDir} (MicrosoftGame.config and its executable): run configure.cmd again" }
-$titleId = (Get-GameConfig $gameDir).TitleId
+$title = Join-Path $gameDir 'game_scarlett_master.exe'
+if (-not (Test-Path -LiteralPath $title)) { throw "no game at ${title}: run configure.cmd again" }
 
 # options.ini: `key = value` lines, `;` starts a comment. A key left out keeps the value below.
 $ini = Join-Path $here 'options.ini'
@@ -111,7 +109,7 @@ if (-not (Test-Path $env:LARP_DATA_DIR) -and (Test-Path $oldData)) {
     Write-Host "saves: copied from $oldData to $($env:LARP_DATA_DIR)"
 }
 # GIMZZY: the frame cap is set in the F10 menu. A settings.ini from before gets options.ini's value once.
-$settings = Join-Path (Join-Path $env:LARP_DATA_DIR $titleId) 'settings.ini'
+$settings = Join-Path $env:LARP_DATA_DIR '7952987A\settings.ini'
 if (Test-Path $settings) {
     $text = [IO.File]::ReadAllText($settings)
     $new = $text -replace '(?m)^frame_rate = default(?=\r?$)', "frame_rate = $($opt['frame_rate'])"
@@ -174,22 +172,29 @@ if (-not $ChooseCache -and (Test-Path -LiteralPath $nvapi)) {
     $nvScript = Join-Path $bin 'nvidia-profile.ps1'
     $nvCmd = Join-Path $here 'nvidia-profile.cmd'
     try {
-        & powershell -NoProfile -ExecutionPolicy Bypass -File $nvScript -Status | Out-Null
+        $nvWhy = "$(& powershell -NoProfile -ExecutionPolicy Bypass -File $nvScript -Status)"
         $nvState = $LASTEXITCODE
-    } catch { $nvState = 0 }
+    } catch { $nvState = 0; $nvWhy = '' }
+    if ($nvState -eq 2) { Write-Host "NVIDIA setting: $nvWhy" -ForegroundColor Yellow }
     if ($nvState -eq 1) {
         $nvSaid = if (Test-Path -LiteralPath $nvAsked) { "$(Get-Content -LiteralPath $nvAsked -TotalCount 1)" } else { '' }
         Write-Host ''
         Write-Host 'The NVIDIA driver setting the game needs is MISSING (a clean driver install removes it).' -ForegroundColor Yellow
+        Write-Host "  why: $nvWhy" -ForegroundColor Yellow
         if ($nvSaid -like '*no*') {
             Write-Host 'You said no to it earlier. If the game crashes, run nvidia-profile.cmd (asks for administrator).' -ForegroundColor Yellow
         } else {
             Write-Host 'Setting it again now: Windows will ask for administrator rights, answer Yes.' -ForegroundColor Cyan
             try {
                 Start-Process -FilePath $nvCmd -Verb RunAs -Wait
-                & powershell -NoProfile -ExecutionPolicy Bypass -File $nvScript -Status | Out-Null
-                if ($LASTEXITCODE -eq 0) { Write-Host 'NVIDIA setting: set.' -ForegroundColor Green }
-                else { Write-Host 'NVIDIA setting: still missing. Run nvidia-profile.cmd and answer Yes to the administrator prompt.' -ForegroundColor Red }
+                $nvWhy = "$(& powershell -NoProfile -ExecutionPolicy Bypass -File $nvScript -Status)"
+                if ($LASTEXITCODE -eq 0) { Write-Host "NVIDIA setting: $nvWhy" -ForegroundColor Green }
+                else {
+                    Write-Host "NVIDIA setting: still missing ($nvWhy)." -ForegroundColor Red
+                    Write-Host '  1. Run nvidia-profile.cmd, answer Yes, and read the line it prints (send it when asking for help).' -ForegroundColor Red
+                    Write-Host '  2. NVIDIA App: turn off automatic game optimization, it can undo the setting.' -ForegroundColor Red
+                    Write-Host '  3. Manual fix: NVIDIA Profile Inspector, profile with larp.exe, setting 0x001ABC0F = 0x40000000, Apply.' -ForegroundColor Red
+                }
             } catch {
                 Write-Host "NVIDIA setting not set: $($_.Exception.Message). The game may crash; run nvidia-profile.cmd." -ForegroundColor Red
             }
@@ -197,10 +202,25 @@ if (-not $ChooseCache -and (Test-Path -LiteralPath $nvapi)) {
     }
 }
 
+# LNX-xsp: the newest release on GitHub, looked up at most once a day (3 s at most), for F10's
+# "Update available" line. Only the public release list is read. LARP_NO_UPDATE_CHECK=1 turns it off.
+if ($env:LARP_NO_UPDATE_CHECK -ne '1') {
+    try {
+        $seen = Join-Path $env:APPDATA 'GimzzyLarp\latest-release.txt'
+        if (-not (Test-Path -LiteralPath $seen) -or (Get-Item -LiteralPath $seen).LastWriteTime -lt (Get-Date).AddDays(-1)) {
+            $r = Invoke-RestMethod -Uri 'https://api.github.com/repos/Linox-IDK/LNX-xsp/releases/latest' -TimeoutSec 3 -Headers @{ 'User-Agent' = 'LNX-xsp-launcher' }
+            New-Item -ItemType Directory -Force (Split-Path $seen) | Out-Null
+            Set-Content -LiteralPath $seen -Encoding ascii -Value ([string]$r.tag_name).TrimStart('v')
+        }
+        $env:LARP_LATEST_RELEASE = "$(Get-Content -LiteralPath $seen -TotalCount 1)".Trim()
+    }
+    catch { }
+}
+
 # Exit code 199 is F10 > Misc > Restart now: start the game again.
 do {
     # The saves and settings, copied before each start; the last 5 copies are kept.
-    $titleData = Join-Path $env:LARP_DATA_DIR $titleId
+    $titleData = Join-Path $env:LARP_DATA_DIR '7952987A'
     if (Test-Path (Join-Path $titleData 'saves')) {
         try {
             $backups = Join-Path $home_ 'save-backups'
@@ -216,7 +236,7 @@ do {
         }
         catch { Write-Host "save backup failed: $($_.Exception.Message)" -ForegroundColor Yellow }
     }
-# The logs of earlier runs are kept in logs\previous (the last 6 files), so a new start does not wipe them.
+# The logs of earlier runs are kept in logs\previous (the last 10 files), so a new start does not wipe them.
     try {
         $old = Join-Path $logs 'previous'
         # Moved, not rewritten: a detailed log can be very large.
@@ -227,7 +247,7 @@ do {
             Move-Item -LiteralPath $f -Destination (Join-Path $old $name) -Force
         }
         Get-ChildItem -LiteralPath $old -Filter 'play-*.log' -ErrorAction SilentlyContinue | Sort-Object Name -Descending |
-            Select-Object -Skip 6 | Remove-Item -Force
+            Select-Object -Skip 10 | Remove-Item -Force
     }
     catch { Write-Host "keeping the last log failed: $($_.Exception.Message)" -ForegroundColor Yellow }
 $p = Start-Process -FilePath (Join-Path $bin 'larp.exe') -ArgumentList $args_ -NoNewWindow -PassThru `
@@ -251,12 +271,39 @@ if ($p.ExitCode -ne 0 -and $p.ExitCode -ne -1073741510) {
         -1073741515 { 'A file the game needs is missing. Unzip the whole download again.' }
         default { 'No known explanation for this number.' }
     }
+    # LNX-xsp: the game's own file check stops it with this number when its files were changed (mods).
+    # Archives written after the game was installed, or common mod loaders in its folder, give it away.
+    if ($p.ExitCode -eq -2147483645 -and $env:LARP_NO_MOD_HINT -ne '1') {
+        try {
+            $installed = (Get-Item -LiteralPath (Join-Path $gameDir 'MicrosoftGame.config')).LastWriteTime.AddDays(1)
+            $changed = @(Get-ChildItem -LiteralPath $gameDir -Recurse -Filter '*.rpf' -File -ErrorAction SilentlyContinue |
+                Where-Object LastWriteTime -gt $installed | Sort-Object LastWriteTime -Descending)
+            $loaders = @(Get-ChildItem -LiteralPath $gameDir -File -ErrorAction SilentlyContinue |
+                Where-Object { $_.Name -match '^(dinput8|version|winmm)\.dll$|\.asi$|^scripthook' })
+            if ($changed.Count -or $loaders.Count -or (Test-Path -LiteralPath (Join-Path $gameDir 'mods'))) {
+                $why = 'Your game files look MODIFIED, and the game''s own file check stopped it. Put back the original files (or reinstall the game), then try again.'
+                foreach ($f in @($changed | Select-Object -First 3) + $loaders) {
+                    $why += "`n  changed: $($f.FullName.Substring($gameDir.Length).TrimStart('\'))"
+                }
+            }
+        }
+        catch { }
+    }
     # Out of memory ends the game with the same numbers as a driver fault: the log's last lines tell them apart.
     $oom = Get-Content -LiteralPath $log -Tail 400 -ErrorAction SilentlyContinue |
         Select-String -Quiet -Pattern 'paging file is too small|LLVM ERROR: out of memory|memory allocation of \d+ bytes failed|refused to commit pages'
     if ($oom) { $why = 'Your PC ran out of memory (not the graphics driver). Close browsers and other big programs, and make the Windows page file bigger (32768 MB), then restart the PC.' }
+    # LNX-xsp: crash logs are kept apart (the last 5), so later good runs do not rotate them away.
+    try {
+        $crashes = Join-Path $logs 'crashes'
+        New-Item -ItemType Directory -Force $crashes | Out-Null
+        Copy-Item -LiteralPath $log -Destination (Join-Path $crashes ('crash-{0:yyyyMMdd-HHmmss}-{1}.log' -f (Get-Date), $p.ExitCode)) -Force
+        Get-ChildItem -LiteralPath $crashes -Filter 'crash-*.log' | Sort-Object Name -Descending | Select-Object -Skip 5 | Remove-Item -Force
+    }
+    catch { }
     Write-Host ""
     Write-Host "THE GAME CLOSED WITH ERROR $($p.ExitCode)" -ForegroundColor Red
+    Write-Host "crash log kept: $crashes" -ForegroundColor DarkGray
     Write-Host $why -ForegroundColor Yellow
     try {
         if ((Read-Host 'Make a zip of the log on your Desktop for a bug report? (y/n)') -match '^\s*y') {

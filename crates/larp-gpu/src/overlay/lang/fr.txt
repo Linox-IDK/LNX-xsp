@@ -242,8 +242,6 @@
 > doux
 = Menu language
 > Langue du menu
-= Language of the F10 menu (not the game's: Game language). English, French or Romanian.
-> Langue du menu F10 (pas celle du jeu : Langue du jeu). Anglais, français ou roumain.
 = Resolution
 > Résolution
 = Output size the title renders at: its window, its back buffers and the targets sized from the output (the render size is a part of it).
@@ -876,3 +874,105 @@
 > Force de netteté (avancé)
 = A second sharpening strength, of the advanced part; no reader of it was found.
 > Une seconde force de netteté, de la partie avancée ; aucun lecteur trouvé.
+= 1% low
+> 1% bas
+= 0.1% low
+> 0.1% bas
+= longest
+> plus longue
+= hitches /min
+> saccades /min
+= GPU
+> GPU
+= MB/frame
+> Mo/image
+= CPU (game)
+> CPU (jeu)
+=   limited by
+>   limité par
+= CPU / sync
+> CPU / synchro
+= FG off
+> Génération off
+= waiting:
+> attente :
+= upscaler
+> upscaler
+= RAM (commit)
+> RAM (engagée)
+= VRAM used
+> VRAM utilisée
+=   aim / budget
+>   cible / budget
+= ! OVER BUDGET BY
+> ! HORS BUDGET DE
+= lower textures or res
+> baissez textures/réso
+= shared
+> partagée
+= pipelines
+> pipelines
+= compiling
+> compilation
+= {} now, {} queued
+> {} en cours, {} en attente
+= streamed textures
+> textures streamées
+= texture objects
+> objets textures
+= title memory copies
+> copies mémoire jeu
+= fed graphics heap
+> tas graphique
+= geometry pieces
+> géométrie
+= bind scratch, tables
+> tables de liaison
+= frame generation
+> génération d'images
+= sharpening
+> netteté
+= upload, staging
+> envoi, transit
+= read-backs
+> relectures
+= diagnostics
+> diagnostics
+= alias pool, shared
+> pool d'alias, partagé
+= reserved, empty
+> réservée, vide
+= driver, DLSS, other
+> pilote, DLSS, autre
+= the smaller ones
+> les plus petits
+= Update available:
+> Mise à jour dispo :
+= Bloom
+> Bloom (halo)
+= How much of the glow around bright light is kept: lower takes away the white haze around the sun and glowing edges. Takes effect at the next start.
+> Quantité de halo gardée autour des lumières fortes : plus bas enlève le voile blanc autour du soleil et les bords qui brillent. Prend effet au prochain lancement.
+= less
+> moins
+= Memory preset
+> Préréglage mémoire
+= Sets the memory fixes for your graphics card's memory in one go. A fix you set yourself keeps your choice. Takes effect at the next start.
+> Règle d'un coup les correctifs mémoire selon la mémoire de ta carte graphique. Un correctif que tu as réglé toi-même garde ton choix. Prend effet au prochain lancement.
+= 16 GB+
+> 16 Go+
+= 8 GB
+> 8 Go
+= 12 GB
+> 12 Go
+= Compiling pipelines
+> Compilation pipelines
+= Language of the F10 menu (not the game's: Game language).
+> Langue du menu F10 (pas celle du jeu : Langue du jeu).
+= spanish
+> espagnol
+= portuguese
+> portugais
+= german
+> allemand
+= italian
+> italien

@@ -6,8 +6,16 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-/// The menu's languages in the option's order: English (none), French, Romanian.
-const FILES: [&str; 2] = [include_str!("lang/fr.txt"), include_str!("lang/ro.txt")];
+/// The menu's languages in the option's order: English (none), French,
+/// Romanian, Spanish, Portuguese (Brazil), German, Italian.
+const FILES: [&str; 6] = [
+    include_str!("lang/fr.txt"),
+    include_str!("lang/ro.txt"),
+    include_str!("lang/es.txt"),
+    include_str!("lang/pt.txt"),
+    include_str!("lang/de.txt"),
+    include_str!("lang/it.txt"),
+];
 
 fn table(file: &'static str) -> HashMap<&'static str, &'static str> {
     let mut out = HashMap::new();
@@ -22,8 +30,8 @@ fn table(file: &'static str) -> HashMap<&'static str, &'static str> {
     out
 }
 
-fn tables() -> &'static [HashMap<&'static str, &'static str>; 2] {
-    static T: OnceLock<[HashMap<&'static str, &'static str>; 2]> = OnceLock::new();
+fn tables() -> &'static [HashMap<&'static str, &'static str>; FILES.len()] {
+    static T: OnceLock<[HashMap<&'static str, &'static str>; FILES.len()]> = OnceLock::new();
     T.get_or_init(|| FILES.map(table))
 }
 
@@ -32,7 +40,7 @@ pub fn tr(english: &str) -> &str {
     tr_in(super::picked(2), english)
 }
 
-/// `english` in language `lang` (0 English, 1 French, 2 Romanian).
+/// `english` in language `lang` (0 English, then `FILES` in order).
 pub fn tr_in(lang: usize, english: &str) -> &str {
     match lang {
         0 => english,

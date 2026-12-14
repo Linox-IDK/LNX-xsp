@@ -825,6 +825,18 @@ impl Shader {
         // The clean-up, before anything is declared about the code: a
         // feature whose last use it removed must not be declared (the
         // validator compares the flags with what the code uses).
+        // VODKA 0.7's optimizer: float algebra and contraction stay off (they
+        // are not exact); outputs whose value must be kept exactly are named.
+        self.m.set_fast_fp(false);
+        let strict_outputs: Vec<u32> = self
+            .outputs
+            .iter()
+            .enumerate()
+            .filter(|(_, el)| matches!(el.kind, 3 | 4 | 5 | 17 | 18 | 19))
+            .map(|(id, _)| id as u32)
+            .collect();
+        self.m.set_strict_outputs(strict_outputs);
+        self.m.set_allow_fmad_contract(false);
         let passes = super::shader_opt() & super::bitcode::opt::MODULE;
         if passes != 0 {
             self.m.optimise(passes);
@@ -840,6 +852,10 @@ impl Shader {
                 if !used {
                     self.flags &= !flag;
                 }
+            }
+            // A pass may add wave operations (the wave scans of `WIDE`).
+            if used.wave_ops {
+                self.flags |= flags::WAVE_OPS;
             }
         }
         let mut resources = None;
@@ -1158,6 +1174,8 @@ impl Shader {
             self.m.skip_empty_edges();
         }
         self.m.single_latches();
+        // `LARP_LOOP_SHAPE=1` (VODKA 0.7): loops in DXC's shape, for Linux.
+        self.m.shape_loops();
         let bitcode = self.m.write();
         let mut dxil = Vec::with_capacity(24 + bitcode.len());
         dxil.extend((kind << 16 | 0x66).to_le_bytes());

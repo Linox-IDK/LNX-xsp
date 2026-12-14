@@ -98,6 +98,10 @@ pub fn sources() -> &'static [&'static str] {
 /// The switches the translation of a shader reads (`LARP_...`): part of
 /// what a kept translation was made with.
 pub const SWITCHES: &[&str] = &[
+    "LARP_FOG_TILE_BOUNDS",
+    "LARP_LOOP_SHAPE",
+    "LARP_LOOP_SHAPE_DEMOTE",
+    "LARP_LOOP_SHAPE_OFF",
     "LARP_TILE_ALLOC_PATCH",
     "LARP_WAVE_FOLDED",
     "LARP_WAVE_FOLDED_ONLY",
