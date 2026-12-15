@@ -185,6 +185,11 @@ fn used(said: [u32; 2], texture: [u32; 2]) -> [u32; 2] {
 /// Called by the present's copy with `picture` readable as a copy source and
 /// `list` open: records the model over it and gives the texture to show in
 /// its place (in COPY_SOURCE), or None to show the picture as it is.
+/// Whether the model was given up for this run.
+pub(crate) fn given_up() -> bool {
+    GIVEN_UP.load(Relaxed)
+}
+
 pub(crate) fn run(host: &Host, list: &ID3D12GraphicsCommandList, picture: &ID3D12Resource) -> Option<ID3D12Resource> {
     if !wanted() || GIVEN_UP.load(Relaxed) {
         return None;

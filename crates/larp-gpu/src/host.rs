@@ -13781,7 +13781,10 @@ impl Host {
             // Its card time under its own name; it goes with the
             // submission made of it below (`crate::cardzones::layer`).
             crate::cardzones::layer(list, false, "layer: the present's copy");
-            let reads = if whole { crate::barriers::ACCESS_COPY_SOURCE } else { crate::barriers::ACCESS_SHADER_RESOURCE };
+            // LNX-xsp: `LNX_DLSS_NR=1` with the picture drawn (speckle filter, exposure) at its own
+            // size: the model reads it by a copy, and its picture is drawn in its place.
+            let nr = !whole && own == (width, height) && crate::dlssnr::wanted() && !crate::dlssnr::given_up();
+            let reads = if whole || nr { crate::barriers::ACCESS_COPY_SOURCE } else { crate::barriers::ACCESS_SHADER_RESOURCE };
             let (mut read, mut unread) = crate::barriers::bracket(shown, reads);
             for plane in &over {
                 let (there, from) = crate::barriers::bracket(plane.0, crate::barriers::ACCESS_SHADER_RESOURCE);
@@ -13803,9 +13806,19 @@ impl Host {
                 to(&mut state, D3D12_RESOURCE_STATE_COPY_DEST);
                 list.CopyResource(&back, enhanced.as_ref().unwrap_or(texture));
             }
+            let enhanced_drawn = if nr { crate::dlssnr::run(self, list, texture) } else { None };
+            if nr && enhanced_drawn.is_none() {
+                // The model skipped this picture: copied as it is (no filter this frame).
+                to(&mut state, D3D12_RESOURCE_STATE_COPY_DEST);
+                list.CopyResource(&back, texture);
+            }
             if drawn {
                 to(&mut state, D3D12_RESOURCE_STATE_RENDER_TARGET);
-                if !whole {
+                if let Some(out) = &enhanced_drawn {
+                    list.ResourceBarrier(&[transition(out, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE)]);
+                    crate::planes::record(self, list, &back, [width, height], format, out, windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R8G8B8A8_UNORM, false);
+                    list.ResourceBarrier(&[transition(out, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_SOURCE)]);
+                } else if !whole && !nr {
                     crate::planes::record(self, list, &back, [width, height], format, texture, format, false);
                 }
                 for plane in &over {
