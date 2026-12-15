@@ -119,6 +119,20 @@ impl Opt {
         }
         match pick {
             Some(i) => self.def.choices[i].text.to_owned(),
+            // LNX-xsp: a switch left at default shows what is on now (from extra-env.txt or the
+            // launcher), as one of its own choices, not where it comes from.
+            None if let Target::Switch(var, values, from) = self.def.target => {
+                match std::env::var(var).ok().map(|v| v.trim().to_owned()).filter(|v| !v.is_empty()) {
+                    Some(v) => match values.iter().position(|x| x.eq_ignore_ascii_case(&v)) {
+                        Some(i) => format!("default ({})", self.def.choices.get(i).map_or(v.as_str(), |c| c.text)),
+                        None => format!("default ({v})"),
+                    },
+                    None if from.contains("extra-env") || from.is_empty() => {
+                        format!("default ({})", self.def.choices.first().map_or("off", |c| c.text))
+                    }
+                    None => format!("default ({from})"),
+                }
+            }
             None if let Some(ours) = self.def.target.layer_default() => format!("default ({ours})"),
             None => match self.title {
                 Some(v) => format!("title ({})", self.number(v)),
