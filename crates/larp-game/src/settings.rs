@@ -462,6 +462,16 @@ pub const SETTINGS: &[Setting] = &[
         env: None,
     },
     Setting {
+        key: "dlss_neural_strength",
+        page: Page::Picture,
+        label: "DLSS 5 strength",
+        about: "How strongly DLSS 5 Neural Rendering changes the picture. Lower keeps the game's own colors and brightness and still adds skin and material detail; full can tint and darken the scene. Takes effect at the next start.",
+        target: Target::Switch("LNX_DLSS_NR_INTENSITY", &["0.25", "0.5", "0.75", "1"], "extra-env.txt"),
+        choices: &[c("low", 0.0), c("medium", 1.0), c("high", 2.0), c("full", 3.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
         key: "exposure",
         page: Page::Picture,
         label: "Exposure (EV)",
