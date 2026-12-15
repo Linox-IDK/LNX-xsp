@@ -9997,6 +9997,38 @@ impl<'a> Lower<'a> {
     /// ([`super::shader::SLOT_TABLES`]), and an index the program computes
     /// into the view heap stops at the end of the title's slots
     /// ([`super::shader::view_title_limit`], a null slot).
+    /// LNX: CS_TemporalResolve2_Water (Vodka 0.7.1, from TibixDev, iceboerg00/larp-amd #720).
+    /// A miss leaves its radiance texel unwritten in aliased memory: read the ray ID at the
+    /// same mip and coordinates and reject it, so the search tries the next neighbour.
+    fn water_ray_valid(&mut self, radiance: &Source, args: &[V]) -> Option<V> {
+        let Source::Loaded { load, .. } = radiance else {
+            return None;
+        };
+        let param = self.scalar.get(load)?.param;
+        let (slot, dword) = super::by_hash::water_ray_view(
+            self.table_place(radiance),
+            self.x.native.layout.get(param)?.user_data,
+            &self.x.native.used,
+        )?;
+        let Val::I32(base) = self.user(param, 0) else {
+            return None;
+        };
+        // As in note_slot, the host tracks a texture by its 32-byte entry.
+        self.slot_entries.insert((slot, dword / 8));
+        let offset = self.s.m.i32(dword * 4);
+        let address = self.s.m.bin(self.cur, Bin::Add, base, offset);
+        let index = self.heap_slot(RootType::Table, address, false);
+        let mut args = args.to_vec();
+        args[0] = self.s.heap_handle(self.cur, index, false, false, (2, 0x405));
+        let ret = self.s.m.named_struct("dx.types.ResRet.i32", vec![self.s.t.i32; 5]);
+        let result = self.s.op(self.cur, "textureLoad.i32", Attr::ReadOnly, ret, 66, &args);
+        let id = self.s.m.extract(self.cur, result, 0);
+        let mask = self.s.m.i32(super::by_hash::WATER_REJECT_BIT);
+        let rejected = self.s.m.bin(self.cur, Bin::And, id, mask);
+        let zero = self.s.m.i32(0);
+        Some(self.s.m.cmp(self.cur, pred::EQ, rejected, zero))
+    }
+
     fn heap_slot(&mut self, root: RootType, addr: V, sampler: bool) -> V {
         let c = self.cur;
         let shift = self.s.m.i32(if sampler { 4 } else { 5 });
@@ -13180,6 +13212,7 @@ impl<'a> Lower<'a> {
         let iu = self.s.m.undef(self.s.t.i32);
         // A gather at a named level, done as four texel reads (below).
         let mut gathered: Option<[V; 4]> = None;
+        let mut valid_ray = None;
         // The results to take the channels from: one, or one per sampler a branch chooses
         // between, with the number of the chosen one (`chosen_samplers`).
         let mut chosen = None;
@@ -13687,6 +13720,11 @@ impl<'a> Lower<'a> {
             let mut args = vec![h, mip];
             args.extend(&cs);
             args.extend([iu, iu, iu]);
+            if kind == 2 && !uav && !*d16
+                && super::by_hash::water_fallback_load(super::by_hash::current_hash(), inst.machine.offset)
+            {
+                valid_ray = self.water_ray_valid(src, &args);
+            }
             vec![self.s.op(
                 c,
                 "textureLoad.f32",
@@ -13722,6 +13760,13 @@ impl<'a> Lower<'a> {
                     }
                     x
                 }
+            };
+            // LNX: a rejected water ray's radiance reads as black (Vodka 0.7.1).
+            let x = if let Some(valid) = valid_ray {
+                let black = self.s.m.f32(0);
+                self.s.m.select(c, valid, x, black)
+            } else {
+                x
             };
             xs.push(if *d16 {
                 // shortcut: d16 results are taken as floats, rounded to nearest even by

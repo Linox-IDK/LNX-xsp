@@ -238,6 +238,28 @@ extern "C" void larp_d3d12ma_blocks(Heaps* heaps, UINT64* count, UINT64* bytes) 
     }
 }
 
+// LNX-xsp `LNX_VRAM` (`larp_gpu::lnxvram`): the bytes taken in each heap of the three pools, in
+// pool order, up to `cap` values into `taken`; the heaps there are (may be more than `cap`).
+extern "C" UINT32 lnx_d3d12ma_block_fills(Heaps* heaps, UINT64* taken, ID3D12Heap** blocks, UINT32 cap) {
+    UINT32 all = 0;
+    for (D3D12MA::Pool* pool : heaps->pools) {
+        const UINT32 at = all < cap ? all : cap;
+        all += pool->LnxBlockFills(taken + at, blocks + at, cap - at);
+    }
+    return all;
+}
+
+// LNX-xsp LNX_VRAM: the heap a texture placed here is in (null: not one of ours, or a heap of its
+// own). Not referenced: the caller compares it with `lnx_d3d12ma_block_fills`' heaps only.
+extern "C" ID3D12Heap* lnx_d3d12ma_heap_of(ID3D12Resource* texture) {
+    IUnknown* piece = nullptr;
+    UINT size = sizeof(piece);
+    if (FAILED(texture->GetPrivateData(PIECE, &size, &piece)) || !piece) return nullptr;
+    ID3D12Heap* heap = static_cast<D3D12MA::Allocation*>(piece)->GetHeap();
+    piece->Release();
+    return heap;
+}
+
 // `LARP_TEX_SPARES` (`larp_gpu::texheap::spares`; the allocator's patch in D3D12MemAlloc.cpp,
 // `larp_spares`): while the card's use is over its target nothing is kept, and the spares the pools
 // hold now are given back (live) or forgotten (report).

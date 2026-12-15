@@ -306,7 +306,7 @@ impl Front {
         // ([`adapt`]). Not while this thread rewrites a global table: the
         // translation would wait for the rewrite it is inside.
         if !deferring() && !REWRITING.get() {
-            recording.clone().run_guarded();
+            let _ = recording.clone().run_guarded(false);
             return;
         }
         held(&READY).push_back(recording.clone());
@@ -431,6 +431,106 @@ fn give_back(streams: Vec<Vec<u64>>) {
 static READY: Mutex<VecDeque<Arc<Recording>>> = Mutex::new(VecDeque::new());
 static WORK: Condvar = Condvar::new();
 
+// ---------------------------------------------------------------------------
+// LNX-xsp `LNX_LIST_PRIORITY` (idea: VODKA 0.7.3's demand priority, skuza-oss/vodka
+// #2091, GPL-3.0-or-later; our own code for our translator).
+//
+// The translating threads run at normal priority, below none of the title's
+// threads. A list the title's submission waits on is `required` (marked in
+// [`submitted`] for as long as the submission waits): a thread translating one
+// is raised to above normal for that time, and lowered again when it goes on
+// to a list nobody waits on. A thread translating a list nobody waits on gives
+// it back to [`READY`] between two chunks when a required one is queued, and
+// takes that one. The threads are also taken out of Windows' EcoQoS.
+//
+// `off` (or unset): none of this, today's translator. `demand`: the above.
+
+/// What `LNX_LIST_PRIORITY` asks for (read once).
+fn demand() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let v = std::env::var("LNX_LIST_PRIORITY").unwrap_or_default().trim().to_ascii_lowercase();
+        let on = matches!(v.as_str(), "demand" | "1" | "on");
+        if !on && !matches!(v.as_str(), "" | "0" | "off") {
+            tracing::warn!("LNX_LIST_PRIORITY: {v:?} is not demand or off; off");
+        }
+        if on {
+            tracing::info!("lists (LNX_LIST_PRIORITY=demand): translating threads above normal only for lists a submission waits on");
+        }
+        on
+    })
+}
+
+/// Submissions waiting on lists now.
+static SUBMITTING: AtomicU64 = AtomicU64::new(0);
+
+/// Counts since the start: [raised, given back for a required list].
+static PRIORITY_COUNTS: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+
+/// While it lives, a submission waits on its lists ([`SUBMITTING`]).
+struct Waiting;
+
+impl Waiting {
+    fn begin() -> Self {
+        SUBMITTING.fetch_add(1, AcqRel);
+        Waiting
+    }
+}
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        SUBMITTING.fetch_sub(1, Release);
+    }
+}
+
+thread_local! {
+    /// This translating thread is above normal now.
+    static RAISED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// This thread above normal (`up`) or back to normal, if not so already.
+fn raise(up: bool) {
+    if RAISED.get() == up {
+        return;
+    }
+    RAISED.set(up);
+    if up {
+        PRIORITY_COUNTS[0].fetch_add(1, Relaxed);
+    }
+    // SAFETY: a plain call on this thread.
+    unsafe {
+        use windows::Win32::System::Threading::*;
+        let _ = SetThreadPriority(GetCurrentThread(), if up { THREAD_PRIORITY_ABOVE_NORMAL } else { THREAD_PRIORITY_NORMAL });
+    }
+}
+
+/// This thread out of EcoQoS (`THREAD_POWER_THROTTLING_EXECUTION_SPEED` controlled, not set).
+fn no_ecoqos() {
+    #[repr(C)]
+    struct State {
+        version: u32,
+        control_mask: u32,
+        state_mask: u32,
+    }
+    let state = State { version: 1, control_mask: 1, state_mask: 0 };
+    // SAFETY: a plain call on this thread with a state of the documented layout.
+    unsafe {
+        use windows::Win32::System::Threading::*;
+        let _ = SetThreadInformation(
+            GetCurrentThread(),
+            ThreadPowerThrottling,
+            (&raw const state).cast(),
+            std::mem::size_of::<State>() as u32,
+        );
+    }
+}
+
+/// With [`READY`] held: the first required recording queued, taken out.
+fn take_required(ready: &mut VecDeque<Arc<Recording>>) -> Option<Arc<Recording>> {
+    let i = ready.iter().position(|r| r.required.load(Acquire))?;
+    ready.remove(i)
+}
+
 
 /// Lists of ours no recording uses.
 static BACKS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
@@ -453,6 +553,8 @@ pub(crate) struct Recording {
     /// Chunks handed over, and translated.
     handed: AtomicU64,
     translated: AtomicU64,
+    /// A submission waits on it (`LNX_LIST_PRIORITY`).
+    required: AtomicBool,
 }
 
 #[derive(Default)]
@@ -483,6 +585,7 @@ impl Recording {
             abandoned: AtomicBool::new(false),
             handed: AtomicU64::new(0),
             translated: AtomicU64::new(0),
+            required: AtomicBool::new(false),
         }
     }
 
@@ -523,7 +626,7 @@ impl Recording {
                 return;
             }
             if self.claim() {
-                self.run_guarded();
+                let _ = self.run_guarded(false);
                 continue;
             }
             let inner = held(&self.inner);
@@ -540,15 +643,17 @@ impl Recording {
         }
     }
 
-    fn run_guarded(self: &Arc<Self>) {
-        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.run())).is_err() {
-            crate::host::fail(format_args!("a thread that translates lists panicked"));
-        }
+    /// [`Self::run`], a panic failing the host. `worker`: on one of our
+    /// translating threads (not a submitter's); the recording to go on with,
+    /// if it gave this one back for it (`LNX_LIST_PRIORITY`).
+    fn run_guarded(self: &Arc<Self>, worker: bool) -> Option<Arc<Self>> {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.run(worker)))
+            .unwrap_or_else(|_| crate::host::fail(format_args!("a thread that translates lists panicked")))
     }
 
     /// Translates what there is. Combines recording the previous chunk's
     /// completion with popping the next chunk under a single `self.inner` lock.
-    fn run(self: &Arc<Self>) {
+    fn run(self: &Arc<Self>, worker: bool) -> Option<Arc<Self>> {
         let mut prev: Option<(Vec<u64>, bool)> = None;
         let mut back: This = std::ptr::null();
         loop {
@@ -578,13 +683,34 @@ impl Recording {
                             self.moved.notify_all();
                         }
                         let Some(next_chunk) = next_chunk else {
-                            return;
+                            return None;
                         };
                         prev = Some((next_chunk, false));
                         // Re-enter with `next_chunk` already popped below.
                         let (c, _) = prev.take().unwrap();
                         (c, false)
                     } else {
+                        // `LNX_LIST_PRIORITY=demand`: a list nobody waits on goes back
+                        // to the queue for a required one (it stays scheduled; the next
+                        // thread to take it goes on from its next chunk).
+                        if worker
+                            && demand()
+                            && !self.required.load(Acquire)
+                            && self.waiters.load(Acquire) == 0
+                            && SUBMITTING.load(Acquire) != 0
+                            && !inner.chunks.is_empty()
+                            && let Ok(mut ready) = READY.try_lock()
+                            && let Some(next) = take_required(&mut ready)
+                        {
+                            ready.push_back(self.clone());
+                            drop(ready);
+                            drop(inner);
+                            PRIORITY_COUNTS[1].fetch_add(1, Relaxed);
+                            if wake {
+                                self.moved.notify_all();
+                            }
+                            return Some(next);
+                        }
                         let next_chunk = inner.chunks.pop_front();
                         if next_chunk.is_none() {
                             inner.scheduled = false;
@@ -592,7 +718,7 @@ impl Recording {
                             if wake {
                                 self.moved.notify_all();
                             }
-                            return;
+                            return None;
                         }
                         (next_chunk.unwrap(), wake)
                     }
@@ -604,7 +730,7 @@ impl Recording {
                         if wake {
                             self.moved.notify_all();
                         }
-                        return;
+                        return None;
                     };
                     if inner.back == 0 {
                         let b = back_list(self.kind) as usize;
@@ -617,6 +743,10 @@ impl Recording {
             };
             if wake_done {
                 self.moved.notify_all();
+            }
+            if worker && demand() {
+                // Waited on: by a submission, or by a thread in [`Self::wait`].
+                raise((self.required.load(Acquire) && SUBMITTING.load(Acquire) != 0) || self.waiters.load(Acquire) != 0);
             }
             // (A global table is read under [`reading`], at each draw.)
             let (_calls, closed) = translate(back, &chunk, &self.abandoned);
@@ -693,17 +823,29 @@ fn start() {
         let worker = move || {
             TRANSLATOR.set(true);
             SHARD.set(i.min(MOST_THREADS - 1));
+            if demand() {
+                no_ecoqos();
+            }
             loop {
-                let recording = {
+                let mut recording = {
                     let mut ready = held(&READY);
+                    if demand() && RAISED.get() && ready.is_empty() {
+                        drop(ready);
+                        raise(false);
+                        ready = held(&READY);
+                    }
                     loop {
-                        if let Some(r) = ready.pop_front() {
+                        // `LNX_LIST_PRIORITY=demand`: what a submission waits on first.
+                        let next = if demand() && SUBMITTING.load(Acquire) != 0 { take_required(&mut ready) } else { None };
+                        if let Some(r) = next.or_else(|| ready.pop_front()) {
                             break r;
                         }
                         ready = WORK.wait(ready).unwrap_or_else(|e| e.into_inner());
                     }
                 };
-                recording.run_guarded();
+                while let Some(next) = recording.run_guarded(true) {
+                    recording = next;
+                }
             }
         };
         if let Err(e) = std::thread::Builder::new().name(format!("larp-list-{i}")).spawn(worker) {
@@ -789,6 +931,13 @@ pub(crate) fn submitted(lists: &[This]) -> Vec<This> {
             slots.push(Some(recording));
         }
     }
+    // `LNX_LIST_PRIORITY=demand`: the batch is required while this waits.
+    let _waiting = (demand() && !pending.is_empty()).then(|| {
+        for r in &pending {
+            r.required.store(true, Release);
+        }
+        Waiting::begin()
+    });
     if !pending.is_empty() {
         // Promote every queued recording in this blocking submission to the
         // front of `READY` (preserving batch order) and immediately claim one
@@ -815,7 +964,7 @@ pub(crate) fn submitted(lists: &[This]) -> Vec<This> {
             }
         }
         if let Some(rec) = first_claimed {
-            rec.run_guarded();
+            let _ = rec.run_guarded(false);
         }
         // Drain all remaining incomplete recordings: prefer stealing any
         // queued item in this batch over sleeping on an in-flight item.
@@ -836,7 +985,7 @@ pub(crate) fn submitted(lists: &[This]) -> Vec<This> {
                 found
             };
             if let Some(rec) = claimed {
-                rec.run_guarded();
+                let _ = rec.run_guarded(false);
                 continue;
             }
             // All remaining recordings are actively running on `larp-list-*`
@@ -851,6 +1000,7 @@ pub(crate) fn submitted(lists: &[This]) -> Vec<This> {
             }
         }
     }
+    drop(_waiting);
     let mut final_out = Vec::with_capacity(out.len());
     for (i, slot) in slots.into_iter().enumerate() {
         match slot {

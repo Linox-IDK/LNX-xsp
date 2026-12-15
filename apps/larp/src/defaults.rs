@@ -77,6 +77,23 @@ const DEFAULTS: &[(&str, &str)] = &[
     ("WC_KEEP", "1"),
     // The stuck weather of this game version.
     ("WEATHER_FIX", "1"),
+    // LNX-xsp 1.0.6: the switches 1.0.4 and 1.0.5 shipped on in extra-env.txt, proven
+    // there, now defaults so the file holds only a player's own choices. Each takes 0 as off.
+    // Recording on worker threads (Vodka): smoother, higher 1% lows.
+    ("DEFER_LISTS", "1"),
+    // Tiled shadows as lane pairs (LarpCity): no stair-step shadows on NVIDIA.
+    ("TILED_SHADOWS", "pairs"),
+    // Frame targets kept in VRAM, cold memory evicted first (LarpCity).
+    ("RESIDENCY_TIERS", "1"),
+    // Frame generation: one graphics-queue submit or present at a time (LarpCity).
+    // Measured 14 Dec 2026: idle 4.8 ms a frame with it, 8.9 ms without.
+    ("GRAPHICS_QUEUE_LOCK", "1"),
+    // Streamed texture detail steps down while VRAM stays full (MiniXS).
+    ("DYNAMIC_VRAM", "1"),
+    // Saves: the newest complete save is read, never a half-written one (Gimzzy + LarpCity).
+    ("SAVE_NEWEST", "1"),
+    // Game-data copies held under 72% of the VRAM budget (MiniXS).
+    ("PLACE_LINE", "72"),
 ];
 
 /// Names whose parser takes `0` or `off` as off with a warning ("none of

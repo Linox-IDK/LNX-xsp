@@ -1,0 +1,85 @@
+# lnx-vram: LNX-xsp's own video memory manager
+
+Status: design (2026-12-15). Switch: `LNX_VRAM=1` (off = the old `cardmem` path, unchanged).
+
+## The problem, measured
+
+Log of 2026-12-14, RTX 5060 Ti 8 GB, frame generation off:
+
+| | MB |
+|---|---|
+| system budget | 6715 |
+| card memory in use | 7392 (**677 over budget**) |
+| "reserved, empty" (F9) | 1031 |
+| of it in the streamed-texture heaps | 775 |
+| streamed-texture heaps | 24 blocks x 64 MB = 1536 |
+| streamed textures in them | ~760 |
+
+The streamed-texture heaps are **half holes**. D3D12MA gives a block back only
+when it is fully empty, and nothing ever moves a texture, so the holes stay.
+The card's reserve is meant to be about 210 MB; the other ~565 MB is stuck. Being
+over budget makes Windows push memory to system RAM. That is the blurry, stuttery
+streaming in new areas.
+
+The old design spreads one job over five files (`cardmem`, `cardmem/placeline`,
+`hostmem`, `texheap` (+ `spares`, `make`), `heaps`, and `mips` `Store::trim`).
+Each one only looks at its own part. None of them can shrink a heap that has
+holes.
+
+## What lnx-vram does
+
+One module, `crates/larp-gpu/src/lnxvram/`, owns the card budget:
+
+1. **Budget** (`budget.rs`): the system's figures once a frame. Same budget,
+   target and reserve maths as `cardmem` today, in one place, plus one new figure:
+   **holes** = texture heaps minus textures minus reserve.
+2. **Compactor** (`compact.rs`): the new part. While `holes` is more than one
+   block (64 MB), it moves streamed textures out of the emptiest blocks into
+   holes of fuller ones, so the emptied blocks go back to the system.
+   - A move is a mip **change** that brings no new levels (`mips.rs`
+     `open_change` with `new = (first, first)` and a `relocate` flag). Its
+     texture is new (placed by the allocator), its levels are copied on the card
+     from the old one (`Op::Copy`, the same path a level drop uses), then
+     `exchange` swaps the handle to it. The old texture is retired only after
+     the lists that use it are done (`crate::host::retire`). That's the same
+     lifetime rule as every texture today, so no new kind of hazard.
+   - Victim choice: per block fill from the shim (new
+     `larp_d3d12ma_block_of(texture)` and `larp_d3d12ma_block_fill`). Only blocks
+     under 50% full, emptiest first. Only handles that are complete, with no
+     change open, not CPU-read, not loaded handles.
+   - New placement must not land in a victim block. While a block is being
+     emptied, the shim marks it "draining" so the best-fit search skips it.
+   - Rate limit: at most 32 MB copied per frame (`LNX_VRAM_MOVE_MB`), only on
+     frames where the copy queue is idle, none during loads.
+3. **Pressure order** (`pressure.rs`): when use > target, in this order:
+   compact holes → drop kept mips → (placeable copies stay in PC RAM) →
+   governor steps texture detail down. Today the governor can drop texture
+   detail while 775 MB of holes sit unused. That's the wrong order.
+
+## Switches
+
+- `LNX_VRAM=1`: on. Off: today's path, byte for byte.
+- `LNX_VRAM_MOVE_MB=<n>`: copy budget per frame (default 32).
+- `LNX_VRAM=report`: counts holes and the moves it would make, moves nothing.
+  This is the first build to test.
+
+## Must-be-zero counters (logged every 5 s and at exit)
+
+- moves whose new texture landed in a draining block
+- moves exchanged while their handle had another change open
+- textures retired while a list still named them (already counted by `host`)
+
+## Steps
+
+1. `report` mode: budget figures + holes + block fill + would-move list. No
+   behaviour change. Test in game: confirm holes are mostly in a few sparse
+   blocks.
+2. Shim: block of a texture, block fill, draining flag. Unit-test with the
+   allocator on a WARP device.
+3. Relocate change in `mips.rs` + compactor loop. Test: holes go down, F9
+   "reserved, empty" drops toward ~210 MB, no visual corruption, no device removed.
+4. Pressure order: compactor before governor.
+5. Once proven: `cardmem` becomes a thin wrapper over `lnxvram::budget`.
+
+Credit: GPL-3.0-or-later like the rest of the project. It builds on Gimzzy's
+`cardmem` / `mips` change machinery and on AMD's D3D12MA v3.3.0 (MIT).

@@ -213,6 +213,8 @@ pub fn run(
     // nothing (sov87/larp-weather-fix).
     // SAFETY: the image is mapped at its base and no title code runs yet.
     unsafe { crate::weather::install(&hash, image.base()) };
+    // Falling rain in free roam (`LNX_RAIN_FIX=1`; unset: nothing placed).
+    crate::rain::install(&hash, image.base(), image.info().size_of_image as usize, crate::weather::installed());
     // No vignette when aiming or moving fast, no lens flare (LARP_NO_AIM_VIGNETTE, LARP_NO_LENS_FLARE).
     crate::effects::install(image.base(), image.info().size_of_image as usize);
     larp_hle::modules::gameinput::install_dualsense();

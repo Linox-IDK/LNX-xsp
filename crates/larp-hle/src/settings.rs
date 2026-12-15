@@ -1185,8 +1185,8 @@ fn memory_preset(which: &str) {
 
 fn preset_values(which: &str) -> &'static [(&'static str, &'static str)] {
     match which {
-        "8gb" => &[("LARP_DYNAMIC_VRAM", "1"), ("LARP_STREAM_FOLLOW", "1"), ("LARP_TEX_PACK", "tighter"), ("LARP_KEPT_MIPS_MB", "0")],
-        "12gb" => &[("LARP_DYNAMIC_VRAM", "1"), ("LARP_TEX_PACK", "blocks"), ("LARP_KEPT_MIPS_MB", "1024")],
+        "8gb" => &[("LARP_STREAM_FOLLOW", "1"), ("LARP_TEX_PACK", "tighter"), ("LARP_KEPT_MIPS_MB", "0")],
+        "12gb" => &[("LARP_TEX_PACK", "blocks"), ("LARP_KEPT_MIPS_MB", "1024")],
         "16gb" => &[("LARP_TEX_PACK", "off"), ("LARP_KEPT_MIPS_MB", "2048")],
         _ => &[],
     }

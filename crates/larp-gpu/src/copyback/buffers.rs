@@ -295,6 +295,11 @@ pub fn texture_buffer(resource: usize, case: Case) -> Result<usize, &'static str
     add(ASKED + case as usize, 1);
     if let Some(k) = kept().by_resource.get(&resource) {
         add(AGAIN, 1);
+        if matches!(case, Case::ReadMap)
+            && let Some(steady) = steady::answer(k)
+        {
+            return Ok(steady);
+        }
         return Ok(k.data);
     }
     let made = make_kept(resource, case);
@@ -989,5 +994,111 @@ mod tests {
         let mut huge_fp = placed_footprint(256, 1024);
         assert_eq!(apply_item_pitch(&mut huge_fp, 0x1000_0000, 1024, 0xFFFF_FF00), None);
         assert_eq!(huge_fp.Footprint.RowPitch, 256);
+    }
+}
+
+/// LNX-xsp `LNX_EXPOSURE_GUARD=1`: the small float targets the title Maps to
+/// read on the CPU (its exposure values) are answered from a steady copy of
+/// the readback buffer rather than the buffer itself. The copy takes the
+/// buffer only once a copy into it has run and only when every float there is
+/// finite; otherwise the title reads the last good values again. A never-run
+/// buffer is zeros (an exposure of nothing: the picture flashes white), and a
+/// non-finite value spreads into the whole exposure. Counted, and logged as it
+/// happens, so the log says which one the title met. Unset or `0`: as before.
+pub(crate) mod steady {
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+    use std::sync::{LazyLock, Mutex};
+
+    use windows::Win32::Graphics::Dxgi::Common::*;
+
+    /// At most this many bytes: a few texels of floats.
+    const MOST: usize = 256;
+
+    static TAKEN: AtomicU64 = AtomicU64::new(0);
+    static NOT_RUN: AtomicU64 = AtomicU64::new(0);
+    static NON_FINITE: AtomicU64 = AtomicU64::new(0);
+
+    /// The steady copies, by the readback buffer's mapped address: boxed, so
+    /// each stays at one address for the title's readers.
+    static COPIES: LazyLock<Mutex<HashMap<usize, Box<[u32; MOST / 4]>>>> = LazyLock::new(Default::default);
+
+    pub(crate) fn on() -> bool {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ON.get_or_init(|| {
+            let on = std::env::var("LNX_EXPOSURE_GUARD").is_ok_and(|v| matches!(v.trim(), "1" | "on"));
+            if on {
+                tracing::info!(
+                    "exposure guard (LNX_EXPOSURE_GUARD=1): the CPU's reads of small float targets see only finite values of a copy that has run"
+                );
+            }
+            on
+        })
+    }
+
+    /// The floats' byte count of `k`'s first row when it is a small float
+    /// target (one row, 32-bit or 16-bit floats), else `None`.
+    fn float_bytes(k: &super::Kept) -> Option<(usize, bool)> {
+        let f = &k.footprint.Footprint;
+        let (texel, half) = match f.Format {
+            DXGI_FORMAT_R32_FLOAT => (4, false),
+            DXGI_FORMAT_R32G32_FLOAT => (8, false),
+            DXGI_FORMAT_R32G32B32A32_FLOAT => (16, false),
+            DXGI_FORMAT_R16_FLOAT => (2, true),
+            DXGI_FORMAT_R16G16_FLOAT => (4, true),
+            DXGI_FORMAT_R16G16B16A16_FLOAT => (8, true),
+            _ => return None,
+        };
+        let bytes = f.Width as usize * texel;
+        (f.Height == 1 && f.Depth <= 1 && bytes <= MOST && bytes <= k.size as usize).then_some((bytes, half))
+    }
+
+    fn finite(words: &[u32], bytes: usize, half: bool) -> bool {
+        if half {
+            (0..bytes / 2).all(|i| (words[i / 2] >> (16 * (i % 2))) & 0x7C00 != 0x7C00)
+        } else {
+            words[..bytes / 4].iter().all(|w| w & 0x7F80_0000 != 0x7F80_0000)
+        }
+    }
+
+    /// The address to answer a read Map of `k` with, or `None` (off, or not a
+    /// small float target: the buffer itself).
+    pub(super) fn answer(k: &super::Kept) -> Option<usize> {
+        if !on() {
+            return None;
+        }
+        let (bytes, half) = float_bytes(k)?;
+        let mut now = [0u32; MOST / 4];
+        // SAFETY: the buffer is mapped for its life, and `bytes` lies in it.
+        unsafe { std::ptr::copy_nonoverlapping(k.data as *const u8, now.as_mut_ptr().cast::<u8>(), bytes) };
+        let mut copies = COPIES.lock().unwrap_or_else(|e| e.into_inner());
+        let steady = copies.entry(k.data).or_insert_with(|| Box::new(now));
+        if k.ran_sent.load(Relaxed) == 0 {
+            if NOT_RUN.fetch_add(1, Relaxed) < 20 {
+                tracing::warn!(texture = k.data, "exposure guard: a read before any copy ran (zeros): the last good values are kept");
+            }
+        } else if !finite(&now, bytes, half) {
+            if NON_FINITE.fetch_add(1, Relaxed) < 20 {
+                tracing::warn!(texture = k.data, values = ?&now[..bytes.div_ceil(4)], "exposure guard: a NaN or infinity in a value the CPU reads: the last good values are kept");
+            }
+        } else {
+            steady[..bytes.div_ceil(4)].copy_from_slice(&now[..bytes.div_ceil(4)]);
+            if TAKEN.fetch_add(1, Relaxed) % 18_000 == 17_999 {
+                report();
+            }
+        }
+        Some(steady.as_ptr() as usize)
+    }
+
+    /// The counts so far: a line every 18,000 good reads.
+    fn report() {
+        if on() {
+            tracing::info!(
+                taken = TAKEN.load(Relaxed),
+                not_run = NOT_RUN.load(Relaxed),
+                non_finite = NON_FINITE.load(Relaxed),
+                "exposure guard (LNX_EXPOSURE_GUARD=1) so far"
+            );
+        }
     }
 }

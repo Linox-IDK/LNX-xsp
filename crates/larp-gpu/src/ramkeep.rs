@@ -33,7 +33,7 @@
 //! free allocators' locks for a sum) only when a line is written. Nothing on
 //! a frame or audio thread.
 
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
 const MB: u64 = 1 << 20;
@@ -65,8 +65,30 @@ fn trim_mode() -> Trim {
     match std::env::var("LARP_RAM_TRIM").as_deref().map(str::trim) {
         Ok("report") => Trim::Report,
         Ok("1") => Trim::Live,
-        _ => Trim::Off,
+        Ok(_) => Trim::Off,
+        // LNX: on by itself where Memory Saver is (PCs of 32 GB or less), the
+        // idea of Vodka 0.7.2's 16 GiB retention on this layer's memory.
+        // `LARP_LOW_RAM=0` turns it off.
+        Err(_) if auto_low_ram() => Trim::Live,
+        Err(_) => Trim::Off,
     }
+}
+
+/// LNX: `LARP_LOW_RAM` (on unless `0`) with Memory Saver on.
+fn auto_low_ram() -> bool {
+    std::env::var("LARP_LOW_RAM").map_or(true, |v| v.trim() != "0") && crate::memory_saver::enabled()
+}
+
+/// LNX: free RAM is low: under the figure, until it is 1 GB over it again.
+/// Spare upload arenas are then let go at once (`crate::staging`).
+static LOW: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn low() -> bool {
+    LOW.load(Relaxed)
+}
+
+fn low_after(was: bool, free: u64, figure: u64) -> bool {
+    free < (figure + if was { 1024 } else { 0 }) * MB
 }
 
 /// Times under the figure, lowest free RAM seen (MB, `u64::MAX` none), the
@@ -103,6 +125,9 @@ fn run(report: bool, figure: u64, trim: Trim) {
         std::thread::sleep(LOOK);
         let free = crate::ramacct::system()[0];
         let under = free < figure * MB;
+        if trim == Trim::Live {
+            LOW.store(low_after(LOW.load(Relaxed), free, figure), Relaxed);
+        }
         if report && under {
             FIG[0].fetch_add(1, Relaxed);
             FIG[1].fetch_min(free / MB, Relaxed);
@@ -228,4 +253,18 @@ fn at_exit() {
         f[5],
         f[6],
     );
+}
+
+#[cfg(test)]
+mod low_ram_tests {
+    use super::{MB, low_after};
+
+    /// Low under the figure; back to normal only 1 GB above it.
+    #[test]
+    fn low_ram_has_a_gap_before_it_lets_go() {
+        assert!(low_after(false, 2999 * MB, 3000));
+        assert!(!low_after(false, 3000 * MB, 3000));
+        assert!(low_after(true, 3500 * MB, 3000));
+        assert!(!low_after(true, 4024 * MB, 3000));
+    }
 }

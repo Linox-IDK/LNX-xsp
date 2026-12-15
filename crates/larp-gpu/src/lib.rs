@@ -33,6 +33,8 @@ mod made;
 mod heaps;
 mod sparse;
 pub mod cardmem;
+/// LNX-xsp's own video memory manager (`LNX_VRAM`; docs/lnx-vram.md).
+mod lnxvram;
 mod hostmem;
 // `LARP_RAM_ACCOUNT=report|walk`, `LARP_DRIVER_CACHE_TRIM=report|1`,
 // `LARP_RAM_KEEP_FREE_MB=report`, `LARP_RAM_TRIM=report|1` (off when unset).

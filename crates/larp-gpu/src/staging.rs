@@ -63,6 +63,11 @@ struct Arena {
 /// GIMZZY: a spare arena is let go after this long unused (from DelusionFix).
 const IDLE_MS: u64 = 5_000;
 
+/// LNX: [`IDLE_MS`], or none while free RAM is low (`crate::ramkeep::low`).
+fn idle_ms() -> u64 {
+    if crate::ramkeep::low() { 0 } else { IDLE_MS }
+}
+
 /// A user's arenas.
 pub(crate) struct Staging {
     // An emptied place stays: queued pieces name arenas by index.
@@ -205,7 +210,7 @@ impl Staging {
         for (i, slot) in self.arenas.iter_mut().enumerate() {
             let expired = Some(i) != self.current
                 && slot.as_mut().is_some_and(|a| {
-                    a.waiting == 0 && a.sent_in <= finished && now.saturating_sub(*a.idle_since.get_or_insert(now)) >= IDLE_MS
+                    a.waiting == 0 && a.sent_in <= finished && now.saturating_sub(*a.idle_since.get_or_insert(now)) >= idle_ms()
                 });
             if expired {
                 released.extend(slot.take().map(|a| a.buffer));

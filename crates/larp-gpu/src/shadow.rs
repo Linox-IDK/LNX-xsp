@@ -1666,6 +1666,8 @@ pub(crate) fn window_use() -> [u64; 7] {
 pub(crate) fn let_go_idle() {
     // `LARP_PLACE_MOVE`: once a frame, here (before a submission starts).
     crate::cardmem::placeline::mover();
+    // `LARP_CARD_DEMOTE`: cold card copies let go while the card is over its target.
+    crate::cardmem::demote::run();
     const IDLE_FRAMES: u64 = 4;
     let gone: Vec<Arc<Shadow>> = {
         // Held from the look to the removal: `loose` hands a copy out
@@ -1890,6 +1892,17 @@ impl Shadow {
         if self.window {
             crate::host::note_used(&self.used);
         }
+        self.note_card_use();
+    }
+
+    /// `LARP_CARD_DEMOTE` (`crate::cardmem::demote`): a card copy's use
+    /// noted in `used`, so that only copies nothing asked for in a while
+    /// are let go from the card. Nothing with the switch off.
+    #[inline]
+    fn note_card_use(&self) {
+        if self.card.is_some() && crate::cardmem::demote::on() {
+            crate::host::note_used(&self.used);
+        }
     }
 
     /// A use by `list` of `len` bytes at `address` of a copy it asked for
@@ -1901,6 +1914,7 @@ impl Shadow {
     /// two uses).
     pub(crate) fn used_by(self: &Arc<Self>, list: &HostList, address: u64, len: u64, ask: crate::askwhy::Ask) {
         self.place.asked(ask.who());
+        self.note_card_use();
         crate::busacct::asked(self, ask.who()); // `LARP_BUS_ACCOUNT`
         self.used_again();
         if let Some(object) = &self.uploaded
@@ -1931,6 +1945,7 @@ impl Shadow {
     pub(crate) fn refresh(self: &Arc<Self>, list: &HostList, address: u64, len: u64, ask: crate::askwhy::Ask) {
         let _zone = larp_tracy::zone_fine!("mirror: refresh asked");
         self.place.asked(ask.who());
+        self.note_card_use();
         crate::busacct::asked(self, ask.who()); // `LARP_BUS_ACCOUNT`
         // The layer's card buffer: only held.
         if self.owned {
@@ -2011,6 +2026,7 @@ impl Shadow {
     pub(crate) fn refresh_exact(self: &Arc<Self>, list: &HostList, address: u64, len: u64, ask: crate::askwhy::Ask) {
         let _zone = larp_tracy::zone_fine!("mirror: exact refresh asked");
         self.place.asked(ask.who());
+        self.note_card_use();
         crate::busacct::asked(self, ask.who()); // `LARP_BUS_ACCOUNT`
         if self.owned {
             self.owned_use(list, address, len, ask);
@@ -5508,6 +5524,72 @@ pub(crate) fn place_move(copy: &Arc<Shadow>) -> bool {
     entry.shadow = None;
     crate::descriptor::stage::changed(start, end);
     true
+}
+
+/// `LARP_CARD_DEMOTE` (`crate::cardmem::demote`): lets go of title
+/// buffers' copies in the card's memory that nothing asked for in `ms`
+/// milliseconds and `frames` frames, coldest first, up to `most` bytes.
+/// Only a copy that
+/// - is a plain card copy (not owned, fed, taken, of pieces, uploaded, read
+///   back, mapped, nor a slab's piece);
+/// - shaders never wrote (no `before` buffer: title memory is its truth)
+///   and have no write pending;
+/// - only its table holds, and whose card buffer no view slot keeps
+///   (as [`let_go_idle`] asks of windows).
+///
+/// It goes from its table as a moved copy does ([`place_move`]); the next
+/// ask makes another, in the PC's memory while `crate::cardmem::may_place`
+/// refuses the card. What it returns: copies let go and their card bytes,
+/// copies passed over as written, as held.
+pub(crate) fn demote_cold(most: u64, ms: u64, frames: u64) -> [u64; 4] {
+    let mut out = [0u64; 4];
+    let mut candidates: Vec<(u64, u64, Arc<Shadow>)> = Vec::new();
+    {
+        let map = buffers();
+        for entry in map.values() {
+            let Some(copy) = entry.shadow.as_ref() else { continue };
+            let Some(card) = &copy.card else { continue };
+            if copy.owned || copy.fed || copy.taken || copy.pieces || copy.mapped || copy.window {
+                continue;
+            }
+            if copy.uploaded.is_some() || copy.readback.is_some() || copy.slab.is_some() {
+                continue;
+            }
+            if card.before.lock().unwrap_or_else(|e| e.into_inner()).is_some() || copy.writes_pending() {
+                out[2] += 1;
+                continue;
+            }
+            let used = copy.used.load(Ordering::Relaxed);
+            if !crate::host::long_ago(used, ms, frames) {
+                continue;
+            }
+            if Arc::strong_count(copy) != 1 || crate::host::references(&copy.buffer) != 1 {
+                out[3] += 1;
+                continue;
+            }
+            candidates.push((used, card.size, Arc::clone(copy)));
+        }
+    }
+    // Coldest first: the moment's high half is the frame.
+    candidates.sort_unstable_by_key(|(used, _, _)| *used);
+    let mut room = most;
+    for (_, bytes, copy) in candidates {
+        if bytes > room {
+            continue;
+        }
+        // Held by the table and this list alone still: nothing took it in between.
+        if Arc::strong_count(&copy) != 2 || copy.writes_pending() {
+            out[3] += 1;
+            continue;
+        }
+        if place_move(&copy) {
+            room -= bytes;
+            out[0] += 1;
+            out[1] += bytes;
+            crate::host::retire(copy);
+        }
+    }
+    out
 }
 
 /// The copy that stands now for the memory of `old` (a moved copy), if one

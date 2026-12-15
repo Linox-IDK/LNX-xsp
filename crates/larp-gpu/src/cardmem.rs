@@ -53,6 +53,10 @@ pub(crate) mod frametime;
 /// [`may_place`] leaves in the PC's memory, the line itself, and moves.
 pub(crate) mod placeline;
 
+/// `LARP_CARD_DEMOTE=1`: cold copies of title memory let go from the card
+/// while its use is over the target, to be made again in the PC's memory.
+pub(crate) mod demote;
+
 /// What may be done with a pool's memory when the use nears the target
 /// (module comment), in the order it is done.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -337,6 +341,7 @@ static LOOK: Mutex<Look> =
 /// look that gave them; the system is asked at the first call of a frame
 /// (and after [`HELD`] where none begins). `None`: the system reports none.
 fn look() -> (Option<Figures>, u64) {
+    crate::lnxvram::start();
     let frame = crate::frame::current();
     let mut l = LOOK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if l.at.is_some_and(|at| l.frame == frame && at.elapsed() < HELD) {
@@ -505,9 +510,11 @@ impl DynamicGovernor {
             self.under_recovery_since = None;
             self.over_target_since.get_or_insert(now);
             let since = *self.over_budget_since.get_or_insert(now);
+            let held = now.saturating_duration_since(since);
             if self.stage < most
-                && now.saturating_duration_since(since) >= HARD_OVER_BUDGET_HOLD
+                && held >= HARD_OVER_BUDGET_HOLD
                 && self.cooldown_elapsed(now, HARD_OVER_BUDGET_COOLDOWN)
+                && !crate::lnxvram::governor_waits(f.used - f.budget, held, HARD_OVER_BUDGET_HOLD)
             {
                 return self.up(now, "over the system's budget");
             }
@@ -517,9 +524,11 @@ impl DynamicGovernor {
             self.over_budget_since = None;
             self.under_recovery_since = None;
             let since = *self.over_target_since.get_or_insert(now);
+            let held = now.saturating_duration_since(since);
             if self.stage < most
-                && now.saturating_duration_since(since) >= SOFT_OVER_TARGET_HOLD
+                && held >= SOFT_OVER_TARGET_HOLD
                 && self.cooldown_elapsed(now, SOFT_OVER_TARGET_COOLDOWN)
+                && !crate::lnxvram::governor_waits(f.used - f.target(), held, SOFT_OVER_TARGET_HOLD)
             {
                 return self.up(now, "over the target for a while");
             }

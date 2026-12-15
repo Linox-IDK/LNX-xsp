@@ -60,6 +60,10 @@ unsafe extern "C" {
     ) -> HRESULT;
     fn larp_d3d12ma_bytes(heaps: *mut c_void, all: *mut u64, taken: *mut u64);
     fn larp_d3d12ma_blocks(heaps: *mut c_void, count: *mut u64, bytes: *mut u64);
+    fn lnx_d3d12ma_block_fills(heaps: *mut c_void, taken: *mut u64, blocks: *mut *mut c_void, cap: u32) -> u32;
+    fn lnx_d3d12ma_heap_of(texture: *mut c_void) -> *mut c_void;
+    fn lnx_d3d12ma_set_draining(heaps: *const *mut c_void, n: u32);
+    fn lnx_d3d12ma_draining_skips() -> u64;
     #[allow(clippy::too_many_arguments)]
     fn larp_d3d12ma_texture_timed(
         heaps: *mut c_void,
@@ -279,6 +283,44 @@ pub(crate) fn bytes() -> Option<[u64; 2]> {
     // SAFETY: the allocator is live for the run; the out pointers are ours.
     unsafe { larp_d3d12ma_bytes(allocator.0, &mut heaps, &mut taken) };
     Some([heaps, taken])
+}
+
+/// LNX-xsp `LNX_VRAM`: each heap of the pools (each [`block`] bytes) as
+/// (its id, the bytes taken in it), at most 1024 heaps; `None` before the
+/// first texture. The id is the heap's address: only compared, never used.
+/// A pass over the heaps under the pools' read locks: for a pass, not a frame.
+pub(crate) fn block_fills() -> Option<Vec<(usize, u64)>> {
+    const CAP: usize = 1024;
+    let allocator = ALLOCATOR.get()?.as_ref()?;
+    let mut taken = vec![0u64; CAP];
+    let mut ids = vec![std::ptr::null_mut::<c_void>(); CAP];
+    // SAFETY: the allocator is live for the run; both arrays hold the cap's values.
+    let n = unsafe { lnx_d3d12ma_block_fills(allocator.0, taken.as_mut_ptr(), ids.as_mut_ptr(), CAP as u32) };
+    let n = (n as usize).min(CAP);
+    Some(ids[..n].iter().zip(&taken[..n]).map(|(&id, &t)| (id as usize, t)).collect())
+}
+
+/// LNX-xsp `LNX_VRAM`: the id of the pool heap `texture` is placed in (as
+/// [`block_fills`] names it); none for a texture not placed here or in a heap
+/// of its own.
+pub(crate) fn heap_of(texture: &ID3D12Resource) -> Option<usize> {
+    // SAFETY: a live resource; the shim reads its private data and releases what it took.
+    let heap = unsafe { lnx_d3d12ma_heap_of(texture.as_raw()) };
+    (!heap.is_null()).then_some(heap as usize)
+}
+
+/// LNX-xsp `LNX_VRAM`: the heaps no new texture is placed in (at most 16;
+/// none: every heap takes textures again).
+pub(crate) fn set_draining(ids: &[usize]) {
+    let heaps: Vec<*mut c_void> = ids.iter().take(16).map(|&id| id as *mut c_void).collect();
+    // SAFETY: plain stores of the ids into the patch's table.
+    unsafe { lnx_d3d12ma_set_draining(heaps.as_ptr(), heaps.len() as u32) };
+}
+
+/// LNX-xsp `LNX_VRAM`: how many times a placement passed over a draining heap.
+pub(crate) fn draining_skips() -> u64 {
+    // SAFETY: a plain load.
+    unsafe { lnx_d3d12ma_draining_skips() }
 }
 
 /// The pools' heaps, their count and bytes, and the bytes of all the

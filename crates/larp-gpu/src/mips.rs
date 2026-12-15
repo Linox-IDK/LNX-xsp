@@ -3388,3 +3388,139 @@ pub(crate) fn line(frames: f64) {
         tracing::warn!("mip handles: premises found wrong since the start (each said once): {}", all.join("; "));
     }
 }
+
+// ---------------------------------------------------------------------------
+// LNX-xsp `LNX_VRAM=1` (`crate::lnxvram`, docs/lnx-vram.md): compaction.
+//
+// A handle whose texture lies in a heap being emptied gets a new texture of
+// the same shape and levels, placed by the allocator (which skips the
+// draining heaps, `crate::texheap::set_draining`); every level is copied on
+// the card from the old one (the `Op::Copy` a level change uses for the levels
+// it keeps), then the handle shows the new one (`exchange`, the same order as
+// a completed change: the copies go ahead of the slots made again). The old
+// texture is let go as a replaced one is: retired when no list, slot or
+// queued copy holds it. A kept texture (no user) in such a heap is dropped:
+// it is a cache.
+//
+// Only a handle that is not loaded, not read by the CPU, has no change open,
+// and whose texture is made, whole, and shown by it alone (the store's users
+// 1, or not the store's) is moved. Others are counted and left.
+
+/// What one compaction pass did.
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct Moved {
+    /// Handles moved, and the bytes of their textures (copied on the card).
+    pub moved: u64,
+    pub bytes: u64,
+    /// Kept textures dropped from the heaps, and their bytes.
+    pub dropped: u64,
+    pub dropped_bytes: u64,
+    /// Textures in the heaps left where they are: a handle busy (a change
+    /// open), loaded or read by the CPU, or a texture two handles show.
+    pub left: u64,
+}
+
+/// Whether `r`'s texture may be moved ([`compact`]'s rule): shown by it alone,
+/// whole, not loaded or read by the CPU, no change open.
+fn movable(store: &Store, r: &Record) -> bool {
+    let Some((_, _, old)) = &r.shown else { return false };
+    let shared = r.shown_name.is_some_and(|name| store.by_name.get(&name).is_none_or(|s| s.users != 1 || !Arc::ptr_eq(&s.hosted, old)));
+    r.loaded.is_none() && !r.range.cpu_read && r.changes.is_empty() && r.shown_whole && !shared
+}
+
+/// The bytes compaction could move out of each pool heap now (by
+/// `crate::texheap::heap_of` id): the textures of movable handles and the
+/// kept textures. A heap whose taken bytes are more holds textures it may not
+/// move (other events' textures, busy handles): it would not empty.
+pub(crate) fn movable_by_heap() -> std::collections::HashMap<usize, u64> {
+    let mut by = std::collections::HashMap::new();
+    with_mips(|m| {
+        let mut note = |h: &Hosted| {
+            if let (Some(id), Some(bytes)) = (h.made().and_then(crate::texheap::heap_of), h.bytes()) {
+                *by.entry(id).or_insert(0) += bytes;
+            }
+        };
+        for name in m.store.kept.values() {
+            if let Some(s) = m.store.by_name.get(name) {
+                note(&s.hosted);
+            }
+        }
+        for r in m.slots.iter().filter_map(|s| s.record.as_ref()) {
+            if movable(&m.store, r)
+                && let Some((_, _, h)) = &r.shown
+            {
+                note(h);
+            }
+        }
+    });
+    by
+}
+
+/// Moves what lies in the heaps `victims` (`crate::texheap::heap_of` ids)
+/// out of them, up to `most` bytes copied this pass.
+pub(crate) fn compact(victims: &[usize], most: u64) -> Moved {
+    let in_victim = |h: &Hosted| h.made().and_then(crate::texheap::heap_of).is_some_and(|id| victims.contains(&id));
+    with_mips(|m| {
+        let mut done = Moved::default();
+        let frame = crate::frame::current();
+        // Kept textures first: nothing to copy.
+        let kept: Vec<u64> =
+            m.store.kept.iter().filter_map(|(&since, name)| m.store.by_name.get(name).filter(|s| in_victim(&s.hosted)).map(|_| since)).collect();
+        for since in kept {
+            if let Some(bytes) = m.store.drop_at(since, frame, None) {
+                done.dropped += 1;
+                done.dropped_bytes += bytes;
+            }
+        }
+        let Mips { slots, store, .. } = m;
+        for (index, slot) in slots.iter_mut().enumerate() {
+            if done.bytes >= most {
+                break;
+            }
+            let generation = slot.generation;
+            let Some(r) = slot.record.as_mut() else { continue };
+            let Some((first, shape, old)) = r.shown.clone() else { continue };
+            if !in_victim(&old) {
+                continue;
+            }
+            if !movable(store, r) {
+                done.left += 1;
+                continue;
+            }
+            let Some(new) = Hosted::for_handle(&shape) else {
+                done.left += 1;
+                continue;
+            };
+            let layout = shape.layout();
+            let slices = if layout.desc.dimension == larp_formats::texture::Dimension::Tex3d { 1 } else { layout.slices };
+            let mut subresources = Vec::new();
+            let mut lacking = false;
+            for level in first..layout.desc.mips {
+                for s in 0..slices {
+                    match (subresource(&shape, &old, level, s), subresource(&shape, &new, level, s)) {
+                        (Some(from), Some(to)) => subresources.push((from, to)),
+                        _ => lacking = true,
+                    }
+                }
+            }
+            if lacking || subresources.is_empty() {
+                done.left += 1;
+                continue;
+            }
+            let handle = handle_of(index as u32, generation);
+            let bytes = old.bytes().unwrap_or(0);
+            add(CARD_COPIES, subresources.len() as u64);
+            add(CARD_BYTES, bytes);
+            exchange(handle, r, first, shape.clone(), new.clone(), vec![Op::Copy { from: old.clone(), into: new.clone(), subresources }]);
+            if let Some(name) = r.shown_name
+                && let Some(s) = store.by_name.get_mut(&name)
+            {
+                s.hosted = new.clone();
+            }
+            r.shown = Some((first, shape, new));
+            done.moved += 1;
+            done.bytes += bytes;
+        }
+        done
+    })
+}

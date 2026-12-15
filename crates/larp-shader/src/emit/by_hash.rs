@@ -619,6 +619,58 @@ fn rule_of(h: u64) -> Option<Rule> {
     WHOLE.iter().find(|e| e.0 == h).map(|e| e.1)
 }
 
+// LNX: CS_TemporalResolve2_Water, from Vodka 0.7.1 (TibixDev, iceboerg00/larp-amd #720,
+// d13781ef): "bright fringes near water at night". The two five-tap fallback searches omit
+// the depth-guided taps' ray-ID check, so a missed ray's unwritten radiance (aliased memory:
+// colored dots) is taken. These are byte offsets in this exact program.
+// `LARP_WATER_RAY_CHECK=0` turns it off.
+const WATER_RESOLVE: u64 = 0x9a33_a94e_2820_9a2f;
+const WATER_FALLBACK_LOADS: &[usize] = &[
+    0x12244, 0x12294, 0x122d0, 0x12314, 0x1236c,
+    0x1246c, 0x124bc, 0x124f8, 0x1253c, 0x12594,
+];
+// (root table slot, dword in the table), as Lower::table_place returns.
+const WATER_RADIANCE: (u8, u32) = (1, 13 * 8);
+const WATER_RAY_ID: (u8, u32) = (1, 6 * 8);
+// The center and all 85 guided neighbors mask bit 29 before accepting radiance.
+pub(super) const WATER_REJECT_BIT: u32 = 1 << 29;
+
+fn water_ray_check_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LARP_WATER_RAY_CHECK").map_or(true, |v| v.trim() != "0"))
+}
+
+pub(super) fn water_fallback_load(hash: u64, offset: usize) -> bool {
+    hash == WATER_RESOLVE && water_ray_check_on() && WATER_FALLBACK_LOADS.contains(&offset)
+}
+
+/// The ray ID's place, only if the same table already supplies its texture view.
+pub(super) fn water_ray_view(radiance: Option<(u8, u32)>, user_data: u8, used: &[crate::UsedResource]) -> Option<(u8, u32)> {
+    (radiance == Some(WATER_RADIANCE)
+        && used.iter().any(|u| {
+            u.root == crate::RootType::Table
+                && u.kind == crate::ResourceType::Srv
+                && u.user_data == user_data
+                && (u.slot, u.table_offset_dwords) == WATER_RAY_ID
+                && u.dwords == 8
+        }))
+    .then_some(WATER_RAY_ID)
+}
+
+fn feed_water_fallback(f: &mut Feed, hash: u64) -> bool {
+    if hash != WATER_RESOLVE || !water_ray_check_on() {
+        return false;
+    }
+    f.u64(11);
+    f.u32(WATER_REJECT_BIT);
+    for (slot, dword) in [WATER_RADIANCE, WATER_RAY_ID] {
+        f.u8(slot);
+        f.u32(dword);
+    }
+    f.list(WATER_FALLBACK_LOADS, |f, &offset| f.usize(offset));
+    true
+}
+
 /// [`rules_for`] of a program no table names.
 pub const NO_RULES: [u8; 32] = [0; 32];
 
@@ -725,6 +777,7 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
     }
     // (tag 7)
     any |= super::sites::feed(h, &mut f);
+    any |= feed_water_fallback(&mut f, h);
     // [`OPT_PASSES`] (tag 9)
     if let Some(passes) = opt_passes_of(h) {
         f.u64(9);
@@ -872,5 +925,22 @@ mod tiled_shadow_tests {
         for h in SHADOWS {
             assert!(stripped_gone_of(h), "{h:#018x}");
         }
+    }
+}
+
+#[cfg(test)]
+mod water_fallback_tests {
+    use super::*;
+
+    /// The ten fallback taps of the water resolve, and nothing else, get the ray-ID check.
+    #[test]
+    fn only_the_water_fallback_taps_are_checked() {
+        for &offset in WATER_FALLBACK_LOADS {
+            assert!(water_fallback_load(WATER_RESOLVE, offset));
+            assert!(!water_fallback_load(WATER_RESOLVE ^ 1, offset));
+        }
+        assert!(!water_fallback_load(WATER_RESOLVE, 0x112bc)); // depth-guided tap
+        assert!(water_ray_view(Some(WATER_RADIANCE), 4, &[]).is_none());
+        assert!(water_ray_view(Some(WATER_RAY_ID), 4, &[]).is_none());
     }
 }

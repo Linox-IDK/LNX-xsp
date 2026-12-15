@@ -16,14 +16,16 @@ The previous LNX-xsp code (the VIctory-based one) is kept on the [`deprecated`](
 
 ## What's new
 
-**LNX-xsp 1.0.5** (15 Dec 2026), with a ready-to-run Windows package on the [releases page](https://github.com/Linox-IDK/LNX-xsp/releases).
+**LNX-xsp 1.1.0** (15 Dec 2026): the smoothness update, with a ready-to-run Windows package on the [releases page](https://github.com/Linox-IDK/LNX-xsp/releases). The first start compiles shaders once (run `shaders.cmd` to see if it will).
 
-- **Faster shaders:** Vodka 0.7's shader optimizer passes (exact ones only), and 13 of its hand-written replacement shaders (hair, clouds, fog, foliage).
-- **Faster loading:** libdeflate unpacks game data (helps slower CPUs), and a faster BC7 texture packer (`LARP_BCPACK_BC7=fast`, off by default).
-- **F10 menu in 7 languages:** Spanish, Portuguese (Brazil), German and Italian join French and Romanian.
-- **Clearer NVIDIA setting error:** the launcher says why the driver setting is missing and how to fix it.
-- **F9 panel:** "hitches /min" no longer jumps to hundreds after a fast menu or a loading screen.
-- **Launcher:** warns when started from inside the zip; Series S at 1920x1080 is the default (Enter).
+- **Smarter video memory (8 GB cards):** textures are moved out of near-empty memory blocks only when memory is nearly full, so detail drops and hitches are rarer (`LNX_VRAM`, `LNX_VRAM_CALM`).
+- **Smoother frames:** game threads get a higher CPU priority only while the GPU waits for them (`LNX_LIST_PRIORITY=demand`).
+- **Rain:** drops, wet ground, falling streaks and the rain sky in free roam (`LNX_RAIN_FIX=full`), and GPU particle counts read only once written (`LNX_COPY_SYNC`).
+- **Sharper cars and nearby textures:** the old dynamic VRAM that lowered texture detail is off; LNX's own VRAM manager keeps memory in order without lowering it.
+- **Two graphics cards?** `LNX_GPU=fast` in `bin\extra-env.txt` makes the game use the high-performance one (or give part of its name, e.g. `4070`).
+- **Ray tracing off frees its memory:** about 50 MB more for textures (`LNX_RT_OFF_FREE`). On 8 GB cards, turn ray tracing off in F10.
+- **`shaders.cmd`:** says whether the next launch compiles shaders and, while the game runs, how many are left.
+- **Launcher:** warns when Re-BAR is off on NVIDIA cards.
 
 Older updates and every detail: **[full changelog](docs/CHANGELOG.md)**.
 

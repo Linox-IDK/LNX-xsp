@@ -1,5 +1,31 @@
 # Changelog
 
+## LNX-xsp 1.1.0 (15 Dec 2026)
+Every change has its own switch. The new `LNX_` ones are on in the shipped `bin/extra-env.txt`; delete a line (or put `#` in front) to turn it off. The first start compiles shaders once.
+
+### Added
+- `LNX_GPU`: picks the graphics card on PCs with two (`fast` = the high-performance one, a number, or part of its name). Unset = Windows' default, as before.
+- LNX-vram: texture heap holes measured (`LNX_VRAM=report`) and compacted (`LNX_VRAM=1`): textures move out of near-empty heaps so whole heaps can be released; only heaps whose textures can all move are drained; the governor also counts what compaction could free. `LNX_VRAM_CALM=1` compacts only near or past the budget.
+- `LNX_LIST_PRIORITY=demand`: list translators run above normal priority only while a submission waits for them.
+- `LNX_RAIN_FIX=1`: falling rain in free roam (drops, wet ground); `LNX_RAIN_FIX=full` also points dry wet-weather presets at their rain preset (streaks, rain sky).
+- `LNX_COPY_SYNC=1`: one global barrier before the card copy of constants the title's shaders wrote (particle counters), so the copy reads finished values. Idea seen in Vodka 0.7.4, written our own way.
+- `LNX_EXPOSURE_GUARD=1` (off by default, experimental): the CPU's reads of small float targets (exposure values) see only finite values of a copy that has run; each case is logged.
+- `LNX_RT_OFF_FREE=1`: with ray tracing off, no bottom-level structures are built (about 50 MB).
+- `shaders.cmd`: whether the next start compiles shaders, and progress while it runs.
+- Launcher: a warning when Re-BAR is off on NVIDIA cards.
+- `LNX_` names are accepted for every `LARP_` switch.
+
+### Changed
+- Memory presets (8 GB, 12 GB) no longer turn on `LARP_DYNAMIC_VRAM`: it blurred cars and nearby textures two levels for about 100 MB, with the same FPS without it. The release's `extra-env.txt` sets it off; LNX's own `LNX_VRAM` stays on and never lowers detail.
+- The switches 1.0.4 and 1.0.5 shipped in `extra-env.txt` are built-in defaults now (each takes `0` as off).
+- Three swap-chain back buffers by default.
+- Low RAM: trim turns on with Memory Saver, and spare upload arenas are let go at once.
+- Cold title-memory copies leave the card while it is over budget.
+- F10: the frame generation queue lock says it also cuts idle time.
+
+### Fixed
+- Water: colored dots at waterlines (missed rays in the water resolve's fallback taps are rejected).
+
 ## LNX-xsp 1.0.5 (15 Dec 2026)
 Every change has its own switch; the value shown turns it off (or on, where it says so).
 

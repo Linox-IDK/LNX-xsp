@@ -93,7 +93,7 @@ Get-ChildItem env:LARP_* | ForEach-Object { Remove-Item "env:$($_.Name)" }
 $extraEnv = Join-Path $PSScriptRoot 'extra-env.txt'
 if ($Safe) { Remove-Item -LiteralPath (Join-Path $PSScriptRoot 'dxgi.dll') -Force -ErrorAction SilentlyContinue }
 if ($Safe) { $env:LARP_DEFAULTS = 'off'; Write-Host 'SAFE START: every default switch and extra-env.txt are off' }
-elseif (Test-Path $extraEnv) { foreach ($ln in Get-Content $extraEnv) { if ($ln -match '^\s*(LARP_\w+)\s*=\s*(.*?)\s*$') { Set-Item -Path "env:$($Matches[1])" -Value $Matches[2] } } }
+elseif (Test-Path $extraEnv) { foreach ($ln in Get-Content $extraEnv) { if ($ln -match '^\s*((?:LARP|LNX)_\w+)\s*=\s*(.*?)\s*$') { Set-Item -Path "env:$($Matches[1])" -Value $Matches[2] } } }
 $env:LARP_CACHE_DIR = $cache
 # GIMZZY: saves, settings and logs live in %APPDATA%\GimzzyLarp. A data folder from an earlier
 # version beside this script's folder is copied there the first time, and left where it is.
@@ -213,6 +213,30 @@ if ($env:LARP_NO_UPDATE_CHECK -ne '1') {
             Set-Content -LiteralPath $seen -Encoding ascii -Value ([string]$r.tag_name).TrimStart('v')
         }
         $env:LARP_LATEST_RELEASE = "$(Get-Content -LiteralPath $seen -TotalCount 1)".Trim()
+    }
+    catch { }
+}
+
+# LNX-xsp: Re-BAR (Resizable BAR) check on NVIDIA cards. With it on, nvidia-smi's BAR1 window is
+# about the card's whole VRAM; with it off, 256 MiB, and the game streams far slower. Only a warning.
+# LARP_NO_REBAR_CHECK=1 turns it off.
+if ($env:LARP_NO_REBAR_CHECK -ne '1') {
+    try {
+        $smi = Get-Command nvidia-smi -ErrorAction SilentlyContinue
+        if ($smi) {
+            $q = & $smi.Source --query-gpu=memory.total --format=csv,noheader,nounits 2>$null | Select-Object -First 1
+            $bar = (& $smi.Source -q -d MEMORY 2>$null | Out-String)
+            if ($q -and $bar -match 'BAR1 Memory Usage\s+Total\s*:\s*(\d+)\s*MiB') {
+                $bar1 = [int]$Matches[1]; $vram = [int]"$q".Trim()
+                if ($bar1 -lt 1024 -and $vram -gt 2048) {
+                    Write-Host ''
+                    Write-Host 'WARNING: Re-BAR (Resizable BAR) is OFF on this PC.' -ForegroundColor Yellow
+                    Write-Host '  It is STRONGLY recommended: without it the game loads textures much slower and stutters.' -ForegroundColor Yellow
+                    Write-Host '  Turn on "Re-Size BAR Support" and "Above 4G Decoding" in your BIOS (CSM must be off).' -ForegroundColor Yellow
+                    Write-Host ''
+                }
+            }
+        }
     }
     catch { }
 }

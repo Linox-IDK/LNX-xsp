@@ -1053,6 +1053,10 @@ public:
     /// `larp_spares`).
     void LarpTrimSpares();
 
+    /// LNX-xsp patch (LNX_VRAM): the bytes taken in each of the pool's heaps, up to `cap` of
+    /// them, into `taken`; the pool's heap count is returned (it may be more than `cap`).
+    UINT32 LnxBlockFills(UINT64* taken, ID3D12Heap** heaps, UINT32 cap);
+
 protected:
     void ReleaseThis() override;
 

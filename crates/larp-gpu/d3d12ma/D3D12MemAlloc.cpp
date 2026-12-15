@@ -34,6 +34,18 @@
 #endif
 #include <atomic> // larp: LARP_TEX_SPARES
 
+// LNX-xsp (LNX_VRAM, `larp_gpu::lnxvram`): heaps being emptied by compaction. No new piece is
+// placed in them, so the textures moved out do not land back in. At most 16; 0 = an empty slot.
+namespace D3D12MA { namespace lnx_draining {
+static std::atomic<ID3D12Heap*> heaps[16];
+static std::atomic<UINT64> skipped{0};
+static bool has(ID3D12Heap* heap) {
+    for (auto& h : heaps)
+        if (h.load(std::memory_order_relaxed) == heap) return true;
+    return false;
+}
+} } // namespace D3D12MA::lnx_draining
+
 // larp patch (LARP_TEX_SPARES, 7 Dec 2026; the layer's, not AMD's): a pool keeps empty heaps as
 // spares up to a bound across all pools, where stock keeps at most one empty heap a pool and gives
 // the next one back at once. Idea credit: the public fork "larp-dilih" 1.2 (DropItLikeItsHot,
@@ -9085,6 +9097,12 @@ HRESULT BlockVector::AllocatePage(
         {
             NormalBlock* const pCurrBlock = m_Blocks[blockIndex];
             D3D12MA_ASSERT(pCurrBlock);
+            // LNX-xsp: a heap compaction is emptying takes no new piece.
+            if (lnx_draining::has(pCurrBlock->GetHeap()))
+            {
+                lnx_draining::skipped.fetch_add(1, std::memory_order_relaxed);
+                continue;
+            }
             HRESULT hr = AllocateFromBlock(
                 pCurrBlock,
                 size,
@@ -10358,6 +10376,20 @@ void Pool::LarpTrimSpares()
     m_Pimpl->GetBlockVector()->LarpTrim();
 }
 
+UINT32 Pool::LnxBlockFills(UINT64* taken, ID3D12Heap** heaps, UINT32 cap)
+{
+    BlockVector* const blocks = m_Pimpl->GetBlockVector();
+    MutexLockRead lock(blocks->GetMutex(), true);
+    const size_t count = blocks->GetBlockCount();
+    for (size_t i = 0; i < count && i < cap; ++i)
+    {
+        const BlockMetadata* meta = blocks->GetBlock(i)->m_pMetadata;
+        taken[i] = meta->GetSize() - meta->GetSumFreeSize();
+        heaps[i] = blocks->GetBlock(i)->GetHeap();
+    }
+    return (UINT32)count;
+}
+
 HRESULT Pool::BeginDefragmentation(const DEFRAGMENTATION_DESC* pDesc, DefragmentationContext** ppContext)
 {
     D3D12MA_ASSERT(pDesc && ppContext);
@@ -10885,6 +10917,17 @@ VirtualBlock::~VirtualBlock()
 extern "C" void larp_d3d12ma_spares_mode(UINT32 mode, UINT64 cap) {
     D3D12MA::larp_spares::cap.store(cap, std::memory_order_relaxed);
     D3D12MA::larp_spares::mode.store(mode, std::memory_order_relaxed);
+}
+
+// LNX-xsp LNX_VRAM: the heaps no new piece goes into (up to 16; null ends the list), and how many
+// times a search skipped one.
+extern "C" void lnx_d3d12ma_set_draining(ID3D12Heap* const* heaps, UINT32 n) {
+    for (UINT32 i = 0; i < 16; ++i)
+        D3D12MA::lnx_draining::heaps[i].store(i < n ? heaps[i] : nullptr, std::memory_order_relaxed);
+}
+
+extern "C" UINT64 lnx_d3d12ma_draining_skips() {
+    return D3D12MA::lnx_draining::skipped.load(std::memory_order_relaxed);
 }
 
 extern "C" void larp_d3d12ma_spares_pressure_flag(UINT32 on) {

@@ -15,6 +15,7 @@ mod hooks;
 mod inspect;
 mod mips;
 mod pieces;
+mod rain;
 mod run;
 mod shader;
 mod subrender;
@@ -150,9 +151,28 @@ enum Console {
     SeriesS,
 }
 
+/// Every switch may also be named `LNX_` in place of `LARP_`
+/// (`LNX_SWAP_BUFFERS=3` is `LARP_SWAP_BUFFERS=3`); the `LNX_` name wins
+/// where both are set. `LNX_NAMES=0` turns it off. Before any thread of
+/// ours exists, so setting the environment here is sound.
+fn lnx_names() {
+    if std::env::var("LNX_NAMES").is_ok_and(|v| v == "0") {
+        return;
+    }
+    let lnx: Vec<(String, std::ffi::OsString)> = std::env::vars_os()
+        .filter_map(|(k, v)| Some((k.into_string().ok()?.strip_prefix("LNX_")?.to_owned(), v)))
+        .filter(|(rest, _)| !rest.is_empty() && rest != "NAMES")
+        .collect();
+    for (rest, value) in lnx {
+        // SAFETY: no other thread exists yet (see `main`).
+        unsafe { std::env::set_var(format!("LARP_{rest}"), value) };
+    }
+}
+
 fn main() -> Result<()> {
     // First, while no thread of ours exists and before anything reads a
     // `LARP_` switch: the proven set's defaults for `run` (`defaults.rs`).
+    lnx_names();
     let defaulted = defaults::apply();
     larp_core::logging::init();
     defaults::say(&defaulted);

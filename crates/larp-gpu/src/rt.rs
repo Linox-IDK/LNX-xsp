@@ -2731,6 +2731,32 @@ fn host_inputs(
     }
 }
 
+/// LNX-xsp `LNX_RT_OFF_FREE=1`: with ray tracing off (F10 / options.ini `ray_tracing = off`,
+/// `LARP_RAY_TRACING=off`), bottom-level prebuilds are answered 0, the title's word for no
+/// structure: it allocates and builds none, so neither the structures nor their copied
+/// positions take card memory. Top levels are still built; every instance in them names no host
+/// structure and gets mask 0 (as for any refused bottom level), so a ray the title still traces
+/// meets nothing instead of a missing structure. Read at the start (the setting takes effect at
+/// the next start). Unset or `0`: as before.
+fn skips_bottoms() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let set = |k: &str| std::env::var(k).unwrap_or_default().trim().to_ascii_lowercase();
+        let on = skip_wanted(&set("LNX_RT_OFF_FREE"), &set("LARP_RAY_TRACING"));
+        if on {
+            tracing::info!("host ray tracing (LNX_RT_OFF_FREE=1): ray tracing is off, so no bottom-level structure is built");
+        }
+        on
+    })
+}
+
+fn skip_wanted(switch: &str, ray_tracing: &str) -> bool {
+    matches!(switch, "1" | "on") && ray_tracing == "off"
+}
+
+/// Bottom-level prebuilds answered 0 by [`skips_bottoms`].
+pub(crate) static SKIPPED_BOTTOMS: AtomicU64 = AtomicU64::new(0);
+
 /// In place of the DLL's `GetRaytracingAccelerationStructurePrebuildInfo(inputs, stream,
 /// info)`: the sizes (result, scratch, update scratch) the title is told for a structure of the
 /// 24-byte D3D12 inputs at `inputs` (descriptions as the build's, [`header`] and [`describe`]),
@@ -2771,6 +2797,13 @@ pub(crate) fn prebuild(inputs: u64, stream: u64) -> Option<[u64; 3]> {
         unsafe { ready.device.GetRaytracingAccelerationStructurePrebuildInfo(&inputs, &mut info) };
         Ok((h.top, h.top.then_some(h.count), info))
     });
+    if let Ok((false, _, _)) = sized
+        && skips_bottoms()
+    {
+        // LNX_RT_OFF_FREE: no bottom level with ray tracing off; the title builds none.
+        SKIPPED_BOTTOMS.fetch_add(1, Ordering::Relaxed);
+        return Some([0; 3]);
+    }
     match sized {
         Ok((top, top_count, info)) => {
             C[if top { C_PREBUILD_TOP } else { C_PREBUILD_BOTTOM }].fetch_add(1, Ordering::Relaxed);
@@ -5043,12 +5076,14 @@ pub(crate) fn report(frames: f64) {
         tracing::debug!(
             "  host ray tracing, the title's prebuilds per frame: answered with the host's sizes, bottom levels \
              {:.2}, top levels {:.2}; answered 0 (the title allocates and builds nothing): {}; by the console \
-             library {:.2}; with a stream description {:.2}",
+             library {:.2}; with a stream description {:.2}; bottom levels answered 0 with ray tracing off \
+             (LNX_RT_OFF_FREE) {}",
             per(C_PREBUILD_BOTTOM),
             per(C_PREBUILD_TOP),
             if zero.is_empty() { "none".to_owned() } else { zero.join(", ") },
             per(C_PREBUILD_CONSOLE),
             per(C_PREBUILD_STREAM),
+            SKIPPED_BOTTOMS.load(Ordering::Relaxed),
         );
     }
     {
@@ -5628,5 +5663,18 @@ mod live_parts_tests {
         let blob = code.expect("compiled DXBC blob");
         // SAFETY: valid COM blob returned by D3DCompile.
         assert!(unsafe { blob.GetBufferSize() } > 0);
+    }
+}
+
+#[cfg(test)]
+mod off_free_tests {
+    #[test]
+    fn skips_only_when_switched_on_and_ray_tracing_off() {
+        assert!(super::skip_wanted("1", "off"));
+        assert!(super::skip_wanted("on", "off"));
+        assert!(!super::skip_wanted("1", "reduced"));
+        assert!(!super::skip_wanted("1", ""));
+        assert!(!super::skip_wanted("", "off"));
+        assert!(!super::skip_wanted("0", "off"));
     }
 }

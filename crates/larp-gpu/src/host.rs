@@ -1687,7 +1687,11 @@ fn create() -> windows::core::Result<Host> {
             }
         }
         let mut device: Option<ID3D12Device> = None;
-        D3D12CreateDevice(None, D3D_FEATURE_LEVEL_12_0, &mut device)?;
+        // LNX-xsp: `LNX_GPU` picks the card on a PC with more than one (else Windows' default).
+        match lnx_gpu_adapter() {
+            Some(adapter) => D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_12_0, &mut device)?,
+            None => D3D12CreateDevice(None, D3D_FEATURE_LEVEL_12_0, &mut device)?,
+        }
         let device = device.ok_or_else(windows::core::Error::empty)?;
         // Before any swap chain is made.
         // The card's maker and wave size, before Streamline and any translation.
@@ -1819,6 +1823,56 @@ const HELD_LATELY: usize = 8;
 
 /// A host command list, recorded from allocators of the threads that open
 /// it (`crate::allocators`).
+/// LNX-xsp: `LNX_GPU`, the card the device is made on, for PCs with more than one:
+/// `fast` (or `high`) the high-performance one as Windows ranks them, a number the
+/// card at that place in Windows' list (0 first), any other text the first card
+/// whose name holds it (`4070`, `radeon`). Unset, empty or not found: Windows' default.
+fn lnx_gpu_adapter() -> Option<IDXGIAdapter1> {
+    let wanted = std::env::var("LNX_GPU").ok()?.trim().to_ascii_lowercase();
+    if wanted.is_empty() || wanted == "default" || wanted == "off" {
+        return None;
+    }
+    // SAFETY: plain DXGI factory and adapter queries.
+    unsafe {
+        let factory: IDXGIFactory6 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0)).ok()?;
+        let name = |a: &IDXGIAdapter1| {
+            a.GetDesc1().map(|d| {
+                let end = d.Description.iter().position(|&c| c == 0).unwrap_or(d.Description.len());
+                let soft = d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0;
+                (String::from_utf16_lossy(&d.Description[..end]), soft)
+            })
+        };
+        let mut cards = Vec::new();
+        for i in 0.. {
+            let Ok(a) = factory.EnumAdapters1(i) else { break };
+            if let Ok((n, soft)) = name(&a) {
+                tracing::info!(index = i, name = %n, software = soft, "LNX_GPU: card in Windows' list");
+                if !soft {
+                    cards.push((i, n, a));
+                }
+            }
+        }
+        let picked = if wanted == "fast" || wanted == "high" {
+            factory.EnumAdapterByGpuPreference::<IDXGIAdapter1>(0, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE).ok()
+                .and_then(|a| name(&a).ok().filter(|(_, soft)| !soft).map(|(n, _)| (n, a)))
+        } else if let Ok(index) = wanted.parse::<u32>() {
+            cards.into_iter().find(|(i, _, _)| *i == index).map(|(_, n, a)| (n, a))
+        } else {
+            cards.into_iter().find(|(_, n, _)| n.to_ascii_lowercase().contains(&wanted)).map(|(_, n, a)| (n, a))
+        };
+        match picked {
+            Some((n, a)) => {
+                tracing::info!(card = %n, "LNX_GPU: the device is made on this card");
+                Some(a)
+            }
+            None => {
+                tracing::warn!(asked = %wanted, "LNX_GPU: no card matches; Windows' default card is used");
+                None
+            }
+        }
+    }
+}
+
 pub(crate) struct HostList {
     pub(crate) list: ID3D12GraphicsCommandList,
     /// The same list as `ID3D12GraphicsCommandList7`, for its `Barrier`
@@ -11121,6 +11175,21 @@ impl HostList {
                 Type: D3D12_RESOURCE_BARRIER_TYPE_UAV,
                 ..Default::default()
             }]);
+            // LNX-xsp `LNX_COPY_SYNC=1`: a UAV barrier orders shader writes
+            // against later shader work, not against a copy. Counters the
+            // title's shaders write (particles: rain streaks, sparks) could
+            // reach this copy stale. One global barrier makes every shader
+            // write visible to the copy's read.
+            if lnx_copy_sync() {
+                crate::barriers::record_layer(
+                    &self.list,
+                    &[crate::barriers::Global {
+                        sync: [crate::barriers::SYNC_ALL_SHADING, crate::barriers::SYNC_COPY],
+                        access: [crate::barriers::ACCESS_UNORDERED_ACCESS, crate::barriers::ACCESS_COPY_SOURCE],
+                    }],
+                    &[],
+                );
+            }
             self.list.CopyBufferRegion(buffer, at, &shadow.buffer, offset, len);
             crate::busacct::card_copy_from(shadow, len); // `LARP_BUS_ACCOUNT`
             self.list.ResourceBarrier(&[transition(buffer, D3D12_RESOURCE_STATE_COPY_DEST, constants)]);
@@ -12911,7 +12980,7 @@ fn swap_format(format: DXGI_FORMAT) -> Option<DXGI_FORMAT> {
     })
 }
 
-const BUFFERS: u32 = 2;
+const BUFFERS: u32 = 3;
 
 /// `LARP_SWAP_BUFFERS` (2 to 4; unset: [`BUFFERS`]): the swap chain's back
 /// buffers before the one Skodar adds. After a present on a flip-model swap
@@ -12921,7 +12990,10 @@ const BUFFERS: u32 = 2;
 /// stood idle about 0.34 ms a frame after the present's copy, the most of
 /// any one place (`LARP_CARD_TIMES=all`, 8 Dec 2026, "a list the queue had
 /// and not begun, after layer: the present's copy"). With three it is the
-/// buffer shown before that, already freed. Back buffers are named by
+/// buffer shown before that, already freed: three is the default since
+/// it measured 4.3 ms a frame idle there with two and 2.1 ms with three
+/// (1440p, frame generation 3x, 14 Dec 2026); `LARP_SWAP_BUFFERS=2` is the
+/// old behavior. Back buffers are named by
 /// `GetCurrentBackBufferIndex` at each present, so nothing else counts them.
 fn swap_buffers() -> u32 {
     static N: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
@@ -15039,4 +15111,17 @@ fn with_graphics_lock_for<R>(lock: &Mutex<()>, queue: usize, f: impl FnOnce() ->
     } else {
         f()
     }
+}
+
+/// LNX-xsp `LNX_COPY_SYNC=1` (`HostList::card_constants_at`): shader writes made
+/// visible to the card copy of constants a title's shaders wrote. Unset or `0`: as before.
+fn lnx_copy_sync() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var("LNX_COPY_SYNC").is_ok_and(|v| matches!(v.trim(), "1" | "on"));
+        if on {
+            tracing::info!("copy sync (LNX_COPY_SYNC=1): shader writes are made visible to card copies of constants");
+        }
+        on
+    })
 }
