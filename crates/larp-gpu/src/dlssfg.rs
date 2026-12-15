@@ -677,7 +677,8 @@ fn input_copies(depth: &ID3D12Resource, vectors: &ID3D12Resource) -> Option<Arc<
 /// `title_list`: the frame's depth and motion vectors are copied where the
 /// dispatch stands, and its camera is read.
 pub(crate) fn dispatched(list: &HostList, title_list: This, d: &Dispatched) {
-    if generated_each() == 0 {
+    // LNX-xsp: DLSS neural rendering reads the same copies (`crate::dlssnr`).
+    if generated_each() == 0 && !crate::dlssnr::wanted() {
         return;
     }
     let _zone = larp_tracy::zone!("frame generation: copy the frame's inputs");
@@ -1303,6 +1304,34 @@ fn give_up(generator: Generator, why: std::fmt::Arguments) {
         };
         tracing::error!("{} frame generation is off for the rest of the run: {why}; {after}", generator.name());
     }
+}
+
+/// LNX-xsp: what DLSS neural rendering (`crate::dlssnr`) reads of the frame
+/// last submitted: our copies of its depth and motion vectors, and how they
+/// are laid out. Its reset is taken.
+pub(crate) struct NrGuides {
+    pub depth: ID3D12Resource,
+    pub vectors: ID3D12Resource,
+    pub render: [u32; 2],
+    pub vectors_size: [u32; 2],
+    pub vectors_scale: [f32; 2],
+    pub depth_inverted: bool,
+    pub reset: bool,
+}
+
+pub(crate) fn guides_for_nr() -> Option<NrGuides> {
+    let mut submitted = held(&SUBMITTED);
+    let inputs = submitted.as_mut()?;
+    let reset = std::mem::take(&mut inputs.reset);
+    Some(NrGuides {
+        depth: inputs.copies.depth.clone(),
+        vectors: inputs.copies.vectors.clone(),
+        render: inputs.render,
+        vectors_size: inputs.vectors_size,
+        vectors_scale: inputs.vectors_scale,
+        depth_inverted: inputs.depth_inverted,
+        reset,
+    })
 }
 
 /// Inputs gathered so far are let go: no present takes them.

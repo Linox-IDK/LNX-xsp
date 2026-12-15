@@ -70,6 +70,7 @@ pub mod tableslots;
 pub mod bvh;
 pub mod dlss;
 pub mod dlssfg;
+mod dlssnr;
 mod gbuffer;
 mod rrdecode;
 pub mod ffx;

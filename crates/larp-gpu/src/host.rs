@@ -13798,8 +13798,10 @@ impl Host {
                 *state = next;
             };
             if whole {
+                // LNX-xsp: `LNX_DLSS_NR=1`, the model's picture in place of the title's.
+                let enhanced = crate::dlssnr::run(self, list, texture);
                 to(&mut state, D3D12_RESOURCE_STATE_COPY_DEST);
-                list.CopyResource(&back, texture);
+                list.CopyResource(&back, enhanced.as_ref().unwrap_or(texture));
             }
             if drawn {
                 to(&mut state, D3D12_RESOURCE_STATE_RENDER_TARGET);

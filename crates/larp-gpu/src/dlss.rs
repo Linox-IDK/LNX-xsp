@@ -530,6 +530,11 @@ unsafe impl Sync for Ngx {}
 
 static NGX: OnceLock<Ngx> = OnceLock::new();
 
+/// LNX-xsp: the core, once [`prepare`] has loaded it (`crate::dlssnr`).
+pub(crate) fn ngx() -> Option<&'static Ngx> {
+    NGX.get()
+}
+
 /// NGX's calls are not thread-safe: every one goes under this.
 static LOCK: Mutex<()> = Mutex::new(());
 
