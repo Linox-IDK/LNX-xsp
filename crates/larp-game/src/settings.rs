@@ -464,6 +464,16 @@ pub const SETTINGS: &[Setting] = &[
         env: None,
     },
     Setting {
+        key: "dlss_neural_quality",
+        page: Page::Upscaling,
+        label: "DLSS 5 quality",
+        about: "Full runs neural lighting at display resolution. Balanced and fast use a smaller picture for lighting while keeping the original fine detail. Takes effect at the next start.",
+        target: Target::Switch("LNX_DLSS_NR_SCALE", &["1", "0.75", "0.5"], "extra-env.txt"),
+        choices: &[c("full", 0.0), c("balanced", 1.0), c("fast", 2.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
         key: "dlss_neural_strength",
         page: Page::Upscaling,
         label: "DLSS 5 strength",

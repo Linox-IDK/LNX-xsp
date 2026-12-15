@@ -4,8 +4,8 @@
 //! Our own take (learned from VODKA's `dlss/nr`, written anew): it runs in
 //! the present's own copy, on the picture the title hands to the display,
 //! only when that picture is plain 8-bit RGBA at the window's size (the model
-//! takes that format, so the picture is copied in as it is, with no colour
-//! pass of ours). Its guides are frame generation's copies of the frame's
+//! takes that format). At full size the model reads a copy. At smaller sizes a
+//! filtered proxy drives a lighting correction on the original. Its guides are the frame's
 //! depth and motion vectors (`crate::dlssfg::guides_for_nr`), which the
 //! upscaler dispatch (our DLSS or FSR) gathers. Without them (a menu, a film,
 //! the title's own upscaler) the picture is shown as it is.
@@ -14,7 +14,7 @@
 //! an RTX card and a driver that has the feature. NGX feature 18 is reserved in
 //! the public headers; the parameter names are the community's and may change.
 //! Not done: frame generation on (the picture FG shows does not pass here),
-//! HDR pictures, a smaller working size.
+//! HDR pictures.
 //!
 //! Tuning: `LNX_DLSS_NR_INTENSITY` (0..1, default 1).
 
@@ -59,11 +59,82 @@ fn intensity() -> f32 {
     })
 }
 
-/// The feature and our two textures, for one picture size.
+fn working_size(full: [u32; 2]) -> [u32; 2] {
+    static QUARTERS: OnceLock<u32> = OnceLock::new();
+    let quarters = *QUARTERS.get_or_init(|| match std::env::var("LNX_DLSS_NR_SCALE").as_deref().map(str::trim) {
+        Ok("0.5") => 2,
+        Ok("0.75") => 3,
+        _ => 4,
+    });
+    if quarters == 4 { full } else { full.map(|n| ((n * quarters + 16) / 32).max(1) * 8) }
+}
+
+// Each size owns immutable descriptor tables so later presents cannot overwrite
+// descriptors still in flight. Keeping a private source also supports copy-only title textures.
+struct Scaled {
+    source: ID3D12Resource,
+    result: ID3D12Resource,
+    root: ID3D12RootSignature,
+    pipelines: [ID3D12PipelineState; 2],
+    heap: ID3D12DescriptorHeap,
+    stride: u32,
+}
+
+impl Scaled {
+    fn new(host: &Host, full: [u32; 2], proxy: &ID3D12Resource, output: &ID3D12Resource) -> Option<Self> {
+        use windows::core::s;
+        let source = texture(host, full, false, D3D12_RESOURCE_STATE_COPY_DEST)?;
+        let result = texture(host, full, true, OUTPUT_REST)?;
+        let shader = include_str!("dlssnr_scale.hlsl");
+        let down = crate::host::compile(shader, s!("downsample"), s!("cs_5_1")).ok()?;
+        let resolve = crate::host::compile(shader, s!("resolve"), s!("cs_5_1")).ok()?;
+        // SAFETY: both shaders embed the same root signature. The device consumes
+        // live bytecode and each descriptor references a texture kept by this state.
+        unsafe {
+            let device = &host.device;
+            let root: ID3D12RootSignature = device.CreateRootSignature(0, &down).ok()?;
+            let pipeline = |code: &[u8]| device.CreateComputePipelineState::<ID3D12PipelineState>(&D3D12_COMPUTE_PIPELINE_STATE_DESC {
+                pRootSignature: std::mem::transmute_copy(&root),
+                CS: D3D12_SHADER_BYTECODE { pShaderBytecode: code.as_ptr().cast(), BytecodeLength: code.len() },
+                ..Default::default()
+            }).ok();
+            let pipelines = [pipeline(&down)?, pipeline(&resolve)?];
+            let ty = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+            let heap: ID3D12DescriptorHeap = device.CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
+                Type: ty, NumDescriptors: 8, Flags: D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, NodeMask: 0,
+            }).ok()?;
+            let stride = device.GetDescriptorHandleIncrementSize(ty);
+            let start = heap.GetCPUDescriptorHandleForHeapStart().ptr;
+            let at = |i: usize| D3D12_CPU_DESCRIPTOR_HANDLE { ptr: start + i * stride as usize };
+            for (i, input) in [(0, &source), (1, &source), (2, &source), (4, &source), (5, proxy), (6, output)] {
+                device.CreateShaderResourceView(input, None, at(i));
+            }
+            device.CreateUnorderedAccessView(proxy, None::<&ID3D12Resource>, None, at(3));
+            device.CreateUnorderedAccessView(&result, None::<&ID3D12Resource>, None, at(7));
+            Some(Self { source, result, root, pipelines, heap, stride })
+        }
+    }
+
+    fn dispatch(&self, list: &ID3D12GraphicsCommandList, resolve: bool, size: [u32; 2]) {
+        // SAFETY: the tables and pipelines live with the textures through retirement.
+        unsafe {
+            list.SetDescriptorHeaps(&[Some(self.heap.clone())]);
+            list.SetComputeRootSignature(&self.root);
+            list.SetPipelineState(&self.pipelines[usize::from(resolve)]);
+            let mut table = self.heap.GetGPUDescriptorHandleForHeapStart();
+            if resolve { table.ptr += 4 * u64::from(self.stride); }
+            list.SetComputeRootDescriptorTable(0, table);
+            list.Dispatch(size[0].div_ceil(8), size[1].div_ceil(8), 1);
+        }
+    }
+}
+
+/// The feature and its textures for one presentation size.
 struct State {
     handle: usize,
     params: usize,
     size: [u32; 2],
+    scaled: Option<Scaled>,
     proxy: ID3D12Resource,
     output: ID3D12Resource,
     reset: bool,
@@ -114,8 +185,14 @@ fn texture(host: &Host, size: [u32; 2], uav: bool, state: D3D12_RESOURCE_STATES)
 }
 
 /// The feature for `size`, made on `list`.
-fn make(host: &Host, list: &ID3D12GraphicsCommandList, size: [u32; 2]) -> Option<State> {
+fn make(host: &Host, list: &ID3D12GraphicsCommandList, full: [u32; 2], size: [u32; 2]) -> Option<State> {
     let ngx = crate::dlss::ngx()?;
+    let smaller = full != size;
+    let proxy = texture(host, size, smaller, PROXY_REST)?;
+    let output = texture(host, size, true, OUTPUT_REST)?;
+    let scaled = if smaller {
+        Some(Scaled::new(host, full, &proxy, &output).or_else(|| { give_up("could not create the scaling passes"); None })?)
+    } else { None };
     let mut params = std::ptr::null_mut();
     // SAFETY: the core's allocator and its out pointer.
     if !succeeded(unsafe { (ngx.allocate)(&mut params) }) || params.is_null() {
@@ -148,10 +225,8 @@ fn make(host: &Host, list: &ID3D12GraphicsCommandList, size: [u32; 2]) -> Option
         ));
         return None;
     }
-    let proxy = texture(host, size, false, PROXY_REST)?;
-    let output = texture(host, size, true, OUTPUT_REST)?;
     tracing::info!(size = format_args!("{}x{}", size[0], size[1]), intensity = intensity(), "DLSS neural rendering: feature made");
-    Some(State { handle: handle as usize, params: params as usize, size, proxy, output, reset: true })
+    Some(State { handle: handle as usize, params: params as usize, size: full, scaled, proxy, output, reset: true })
 }
 
 fn tune(map: &Map) {
@@ -214,7 +289,8 @@ pub(crate) fn run(host: &Host, list: &ID3D12GraphicsCommandList, picture: &ID3D1
         SKIPS.fetch_add(1, Relaxed);
         return None;
     };
-    let size = [desc.Width as u32, desc.Height];
+    let full = [desc.Width as u32, desc.Height];
+    let size = working_size(full);
     let _ngx = crate::dlss::lock();
     let ngx = crate::dlss::ngx()?;
     let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
@@ -233,12 +309,12 @@ pub(crate) fn run(host: &Host, list: &ID3D12GraphicsCommandList, picture: &ID3D1
             }
             false
         });
-        if state.as_ref().is_some_and(|s| s.size != size) {
+        if state.as_ref().is_some_and(|s| s.size != full) {
             retired.extend(state.take().map(|old| (now, old)));
         }
     }
     if state.is_none() {
-        *state = make(host, list, size);
+        *state = make(host, list, full, size);
     }
     let s = state.as_mut()?;
     let map = Map { params: s.params as *mut _, layout: ngx.layout };
@@ -265,15 +341,42 @@ pub(crate) fn run(host: &Host, list: &ID3D12GraphicsCommandList, picture: &ID3D1
     // picture readable as a copy source, the guides at frame generation's
     // rest (read by shaders).
     let result = unsafe {
-        list.ResourceBarrier(&[
-            transition(&s.proxy, PROXY_REST, D3D12_RESOURCE_STATE_COPY_DEST),
-            transition(&s.output, OUTPUT_REST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS),
-        ]);
-        list.CopyResource(&s.proxy, picture);
-        list.ResourceBarrier(&[transition(&s.proxy, D3D12_RESOURCE_STATE_COPY_DEST, PROXY_REST)]);
+        if let Some(pass) = &s.scaled {
+            list.CopyResource(&pass.source, picture);
+            list.ResourceBarrier(&[
+                transition(&pass.source, D3D12_RESOURCE_STATE_COPY_DEST, PROXY_REST),
+                transition(&s.proxy, PROXY_REST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS),
+                transition(&s.output, OUTPUT_REST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS),
+            ]);
+            pass.dispatch(list, false, size);
+            list.ResourceBarrier(&[transition(&s.proxy, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, PROXY_REST)]);
+        } else {
+            list.ResourceBarrier(&[
+                transition(&s.proxy, PROXY_REST, D3D12_RESOURCE_STATE_COPY_DEST),
+                transition(&s.output, OUTPUT_REST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS),
+            ]);
+            list.CopyResource(&s.proxy, picture);
+            list.ResourceBarrier(&[transition(&s.proxy, D3D12_RESOURCE_STATE_COPY_DEST, PROXY_REST)]);
+        }
         let result = (ngx.evaluate)(list.as_raw(), s.handle as *const _, map.params, std::ptr::null());
-        // (The transition waits for the model's writes.)
-        list.ResourceBarrier(&[transition(&s.output, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, OUTPUT_REST)]);
+        if let Some(pass) = &s.scaled {
+            if succeeded(result) {
+                list.ResourceBarrier(&[
+                    transition(&s.output, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, PROXY_REST),
+                    transition(&pass.result, OUTPUT_REST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS),
+                ]);
+                pass.dispatch(list, true, full);
+                list.ResourceBarrier(&[
+                    transition(&pass.result, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, OUTPUT_REST),
+                    transition(&s.output, PROXY_REST, OUTPUT_REST),
+                ]);
+            } else {
+                list.ResourceBarrier(&[transition(&s.output, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, OUTPUT_REST)]);
+            }
+            list.ResourceBarrier(&[transition(&pass.source, PROXY_REST, D3D12_RESOURCE_STATE_COPY_DEST)]);
+        } else {
+            list.ResourceBarrier(&[transition(&s.output, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, OUTPUT_REST)]);
+        }
         result
     };
     s.reset = false;
@@ -283,7 +386,7 @@ pub(crate) fn run(host: &Host, list: &ID3D12GraphicsCommandList, picture: &ID3D1
     }
     let runs = RUNS.fetch_add(1, Relaxed) + 1;
     if runs == 1 || runs % 18_000 == 0 {
-        tracing::info!(runs, skipped = SKIPS.load(Relaxed), "DLSS neural rendering: pictures enhanced so far (skipped: no depth and motion vectors)");
+        tracing::info!(runs, working_size = format_args!("{}x{}", size[0], size[1]), skipped = SKIPS.load(Relaxed), "DLSS neural rendering: pictures enhanced so far (skipped: no depth and motion vectors)");
     }
-    Some(s.output.clone())
+    Some(s.scaled.as_ref().map_or(&s.output, |pass| &pass.result).clone())
 }
