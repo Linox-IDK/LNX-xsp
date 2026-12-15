@@ -452,6 +452,16 @@ pub const SETTINGS: &[Setting] = &[
         env: Some("LARP_SHARPENING"),
     },
     Setting {
+        key: "dlss_neural_rendering",
+        page: Page::Picture,
+        label: "DLSS 5 Neural Rendering",
+        about: "Experimental: NVIDIA's AI lighting and material detail over the finished picture. Needs an RTX 50 card, the upscaler on DLSS and frame generation off; elsewhere it turns itself off (the log says why). Costs a lot of FPS and some VRAM. Takes effect at the next start.",
+        target: Target::Switch("LNX_DLSS_NR", &["0", "1"], "extra-env.txt"),
+        choices: &[c("off", 0.0), c("on", 1.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
         key: "exposure",
         page: Page::Picture,
         label: "Exposure (EV)",

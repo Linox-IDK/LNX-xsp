@@ -198,6 +198,13 @@ pub(crate) fn run(host: &Host, list: &ID3D12GraphicsCommandList, picture: &ID3D1
         }
         return None;
     }
+    if crate::dlss::upscaler() != crate::dlss::DLSS {
+        static SAID: AtomicBool = AtomicBool::new(false);
+        if !SAID.swap(true, Relaxed) {
+            tracing::warn!("DLSS neural rendering: needs the upscaler on DLSS; shown as it is until then (said once)");
+        }
+        return None;
+    }
     let Some(guides) = crate::dlssfg::guides_for_nr() else {
         SKIPS.fetch_add(1, Relaxed);
         return None;
