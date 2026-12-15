@@ -967,7 +967,7 @@ fn account_line(exit: bool) {
         },
     );
     let heaps = crate::texheap::blocks().map_or(String::new(), |[blocks, pooled, all]| {
-        format!("; texture heaps: {blocks} of {} MB, {} MB in heaps of one texture", mb(crate::texheap::BLOCK), mb(all.saturating_sub(pooled)))
+        format!("; texture heaps: {blocks} of {} MB, {} MB in heaps of one texture", mb(crate::texheap::block()), mb(all.saturating_sub(pooled)))
     });
     tracing::info!(
         "card account (LARP_TEX_MAKE), MB on the card: title texture objects' host copies {}, title memory copies {}, \

@@ -136,9 +136,25 @@ fn auto_blocks() -> bool {
         .is_some_and(|f| f.budget < 10 << 30 || f.target().saturating_sub(f.used) < 4 << 30)
 }
 
-/// The heap size in use: [`BLOCK`], or 32 MB with `LARP_TEX_PACK=blocks`.
+/// The heap size in use: `LNX_TEX_BLOCK_MB` when set, else [`BLOCK`], or 32 MB with
+/// `LARP_TEX_PACK=blocks`.
 pub(crate) fn block() -> u64 {
+    if let Some(mb) = lnx_block_mb() {
+        return mb << 20;
+    }
     if pack() == Pack::Blocks { 32 << 20 } else { BLOCK }
+}
+
+/// LNX-xsp `LNX_TEX_BLOCK_MB=<8..256>`: the streamed textures' heap size, apart from
+/// `LARP_TEX_PACK`, so small heaps go with `tighter` packing too (`LARP_TEX_PACK` is one
+/// mode at a time, and the 8 GB preset's `tighter` left 64 MB heaps). Unset: as before.
+fn lnx_block_mb() -> Option<u64> {
+    static MB: OnceLock<Option<u64>> = OnceLock::new();
+    *MB.get_or_init(|| {
+        let mb = std::env::var("LNX_TEX_BLOCK_MB").ok()?.trim().parse::<u64>().ok().filter(|mb| (8..=256).contains(mb))?;
+        tracing::info!(mb, tighter = pack() == Pack::Tighter, "LNX_TEX_BLOCK_MB: streamed textures' heaps of {mb} MB");
+        Some(mb)
+    })
 }
 
 /// The allocator and its pools (the shim's `Heaps`), kept for the run.
