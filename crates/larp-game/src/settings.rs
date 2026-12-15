@@ -258,6 +258,8 @@ pub enum Page {
     /// Fields whose effect was read in the title's code, and the layer's
     /// own option.
     Picture,
+    /// LNX-xsp: the upscaler, frame generation and DLSS 5, apart from Picture.
+    Upscaling,
     /// The layer's own looks.
     Settings,
     /// LNX-xsp: this fork's fixes, the switches of `bin\extra-env.txt`.
@@ -403,7 +405,7 @@ pub const SETTINGS: &[Setting] = &[
     },
     Setting {
         key: "upscaler",
-        page: Page::Picture,
+        page: Page::Upscaling,
         label: "Upscaler",
         about: "What upscales the picture: NVIDIA DLSS, or AMD FSR (FSR 4 on the AMD cards that have it, else FSR 3.1), in place of the title's own, which renders at two thirds of the output size (off). dlss-rr: DLSS Ray Reconstruction (denoises and upscales from the G-buffer's guides; Super Resolution stands in where they or the camera are missing).",
         target: Target::Upscaler,
@@ -413,7 +415,7 @@ pub const SETTINGS: &[Setting] = &[
     },
     Setting {
         key: "upscaler_mode",
-        page: Page::Picture,
+        page: Page::Upscaling,
         label: "Upscaler mode",
         about: "Render size while DLSS or FSR upscales, each side as a part of the output's: native (DLAA with DLSS, native AA with FSR) 1, quality 0.667, balanced 0.58, performance 0.5, ultra performance 0.333, to the nearest multiple of 16 pixels. Native looks best and costs the most.",
         target: Target::UpscalerScale,
@@ -431,7 +433,7 @@ pub const SETTINGS: &[Setting] = &[
     },
     Setting {
         key: "upscaler_sharpening",
-        page: Page::Picture,
+        page: Page::Upscaling,
         label: "Upscaler sharpening",
         about: "Sharpening of the upscaled picture: FSR's own under FSR, NVIDIA Image Scaling's under DLSS, none with the title's own upscaler. The title's own sharpening never runs with an upscaler.",
         target: Target::Sharpening,
@@ -453,7 +455,7 @@ pub const SETTINGS: &[Setting] = &[
     },
     Setting {
         key: "dlss_neural_rendering",
-        page: Page::Picture,
+        page: Page::Upscaling,
         label: "DLSS 5 Neural Rendering",
         about: "Experimental: NVIDIA's AI lighting and material detail over the finished picture. Needs an RTX 50 card, the upscaler on DLSS and frame generation off; elsewhere it turns itself off (the log says why). Costs a lot of FPS and some VRAM. Takes effect at the next start.",
         target: Target::Switch("LNX_DLSS_NR", &["0", "1"], "extra-env.txt"),
@@ -463,7 +465,7 @@ pub const SETTINGS: &[Setting] = &[
     },
     Setting {
         key: "dlss_neural_strength",
-        page: Page::Picture,
+        page: Page::Upscaling,
         label: "DLSS 5 strength",
         about: "How strongly DLSS 5 Neural Rendering changes the picture. Lower keeps the game's own colors and brightness and still adds skin and material detail; full can tint and darken the scene. Takes effect at the next start.",
         target: Target::Switch("LNX_DLSS_NR_INTENSITY", &["0.25", "0.5", "0.75", "1"], "extra-env.txt"),
@@ -497,7 +499,7 @@ pub const SETTINGS: &[Setting] = &[
     },
     Setting {
         key: "frame_generation",
-        page: Page::Picture,
+        page: Page::Upscaling,
         label: "Frame generation",
         about: "Pictures generated between the title's frames: one to five to each (2x to 6x; FSR makes one, DLSS past 2x needs an RTX 50 card and is held to what the driver gives). Needs DLSS or FSR upscaling.",
         target: Target::FrameGeneration,
@@ -507,7 +509,7 @@ pub const SETTINGS: &[Setting] = &[
     },
     Setting {
         key: "frame_generator",
-        page: Page::Picture,
+        page: Page::Upscaling,
         label: "Frame generator",
         about: "What generates the pictures between the title's frames: NVIDIA DLSS frame generation (through NVIDIA Streamline, which shows and paces them; RTX 40 and 50 cards) or AMD FSR's (any card; shown by the layer); or Skodar: DLSS frame generation as the larp-framegen build drives Streamline (RTX 40 and 50; try it if DLSS misbehaves; taken at the next start). Or MVFG: the layer's own, from the title's motion vectors, any card (GTX, RTX 20/30, AMD, Intel), up to 4x (from LarpCity). Each works with either upscaler.",
         target: Target::FrameGenerator,
@@ -547,7 +549,7 @@ pub const SETTINGS: &[Setting] = &[
     },
     Setting {
         key: "mfg_unlocker",
-        page: Page::Picture,
+        page: Page::Upscaling,
         label: "MFG Unlocker",
         about: "Someone else's mod (github.com/dashdogy/MFG-Unlocker, MIT), not included: put its release's MFGUnlocker.dll in bin/mfg. It brings DLSS multi frame generation to RTX 40, DLSS frame generation to RTX 30 and 20, and XeSS multi frame generation to other cards, through Streamline (Frame generator: dlss). Loaded at the start, before the game's device, so a change here takes effect at the next start; its own menu opens with F7. Loaded, the layer's own RTX 40 unlock stands aside. NVIDIA does not support what it does.",
         target: Target::MfgUnlocker,
@@ -557,7 +559,7 @@ pub const SETTINGS: &[Setting] = &[
     },
     Setting {
         key: "dlss_mfg_unlock",
-        page: Page::Picture,
+        page: Page::Upscaling,
         label: "DLSS multi frame generation",
         about: "On an RTX 40 card: lets DLSS frame generation make 3x to 6x, as the MFG Unlocker does (Streamline's maximum and one check of NVIDIA's model changed in memory; nothing changes if their versions do not match). Turning it on takes effect at the next start, as Streamline reads its maximum when it starts; turned off, frame generation stays at 2x for the rest of the run. RTX 40 has no hardware pacing for more than 2x: pacing and latency may be worse. RTX 50 cards have it already.",
         target: Target::MfgUnlock,
@@ -966,7 +968,7 @@ pub const SETTINGS: &[Setting] = &[
     },
     Setting {
         key: "dlss_model",
-        page: Page::Extras,
+        page: Page::Upscaling,
         label: "DLSS model",
         about: "Which DLSS model upscales. Try another if thin wires glow or smear. Takes effect at the next start.",
         target: Target::Switch("LARP_DLSS_PRESET", &["M", "K", "J", "L"], "M"),
@@ -976,7 +978,7 @@ pub const SETTINGS: &[Setting] = &[
     },
     Setting {
         key: "skip_game_taa",
-        page: Page::Extras,
+        page: Page::Upscaling,
         label: "Skip the game's TAA",
         about: "Turns the game's own anti-aliasing off while DLSS or FSR upscales. May sharpen thin wires. Takes effect at the next start.",
         target: Target::Switch("LARP_BYPASS_GAME_TAA", &["0", "1"], "off"),
@@ -1243,7 +1245,7 @@ pub const SETTINGS: &[Setting] = &[
     },
     Setting {
         key: "fix_mip_bias",
-        page: Page::Fixes,
+        page: Page::Upscaling,
         label: "Sharper textures with upscaler",
         about: "Texture level bias from the upscaler's render scale (from Vodka); soft is the milder one. Not tested in game yet. Takes effect at the next start.",
         target: Target::Switch("LARP_MIP_BIAS", &["off", "auto-soft", "auto"], "extra-env.txt"),

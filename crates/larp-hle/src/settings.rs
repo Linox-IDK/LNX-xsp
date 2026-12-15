@@ -97,6 +97,10 @@ impl Opt {
     /// When a change takes effect in this run. One of the layer's own
     /// options does not go through the title's settings manager.
     fn when(&self, live: bool) -> When {
+        // LNX-xsp: a switch of the layer's own variables is read at the start, whatever the page.
+        if matches!(self.def.target, Target::Switch(..)) {
+            return When::Start("the switch is read at the next start");
+        }
         if matches!(self.def.key, "hdr_peak" | "hdr_full_frame" | "hdr_black_floor") {
             return When::Start("the HDR display parameters are read once at startup");
         }

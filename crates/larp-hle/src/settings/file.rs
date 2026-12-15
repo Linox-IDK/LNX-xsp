@@ -44,6 +44,7 @@ pub(super) fn section(page: Page) -> &'static str {
         Page::Settings => "settings",
         Page::Keybinds => "keybinds",
         Page::Picture => "picture",
+        Page::Upscaling => "upscaling",
         Page::Fixes => "lnx_fixes",
         Page::Shadows => "shadows",
         Page::Lighting => "lighting",
@@ -183,6 +184,7 @@ pub(super) fn default_text() -> String {
     );
     for page in [
         Page::Picture,
+        Page::Upscaling,
         Page::Controls,
         Page::Extras,
         Page::Misc,
@@ -205,6 +207,7 @@ pub(super) fn default_text() -> String {
             Page::Keybinds => {}
             Page::Settings => out.push_str("; Looks of the menu and panels.\n"),
             Page::Picture => out.push_str("; Settings whose effect was read in the title's code.\n"),
+            Page::Upscaling => out.push_str("; Upscaler, frame generation and DLSS 5.\n"),
             Page::Fixes => out.push_str(
                 "; LNX-xsp fixes: default keeps what bin\\extra-env.txt says; on or off here wins over it. Read at\n\
                  ; the next start.\n",

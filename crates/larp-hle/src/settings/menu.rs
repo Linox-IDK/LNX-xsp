@@ -238,7 +238,7 @@ fn keep_in_view(s: &mut State) {
     }
 }
 
-const PAGES: [Page; 14] = [
+const PAGES: [Page; 15] = [
     Page::Picture,
     Page::Controls,
     Page::Keybinds,
@@ -246,7 +246,8 @@ const PAGES: [Page; 14] = [
     Page::Misc,
     Page::Settings,
     Page::Fixes,
-    // The second row of tabs: the game's own quality settings.
+    // The second row of tabs: upscaling, then the game's own quality settings.
+    Page::Upscaling,
     Page::Shadows,
     Page::Lighting,
     Page::Textures,
@@ -321,6 +322,7 @@ fn show_keybinds(s: &State, mut rows: Vec<Row>) {
 fn tab_name(page: Page) -> &'static str {
     match page {
         Page::Picture => "Picture",
+        Page::Upscaling => "Upscaling",
         Page::Controls => "Controls",
         Page::Extras => "Extras",
         Page::Misc => "Misc",
@@ -332,7 +334,7 @@ fn tab_name(page: Page) -> &'static str {
         Page::Textures => "Textures",
         Page::Detail => "Detail",
         Page::Water => "Water",
-        Page::RayTracing => "Ray tracing",
+        Page::RayTracing => "RT",
         Page::Engine => "Engine",
     }
 }
@@ -750,6 +752,7 @@ fn show(s: &State) {
         Page::Misc => "Other things.",
         Page::Settings => "How the menu and panels look.",
         Page::Picture => "Read in the title's code.",
+        Page::Upscaling => "Upscaler, frame generation and DLSS 5.",
         Page::Fixes => "LNX-xsp fixes. Default: as extra-env.txt. Next start.",
         Page::Shadows => "The game's shadows. Effect not confirmed for all.",
         Page::Lighting => "Lighting, fog and reflections. Effect not confirmed for all.",
