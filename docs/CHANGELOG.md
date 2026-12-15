@@ -1,5 +1,18 @@
 # Changelog
 
+## LNX-xsp 1.2.0 (16 Dec 2026)
+Every change has its own switch.
+
+### Added
+- `LNX_DLSS_NR=1` (experimental, off by default): DLSS 5 Neural Rendering (NVIDIA NGX feature, RTX 50) over the finished picture, from the frame's depth and motion vectors; also when the picture is drawn (speckle filter, exposure). Needs the DLSS upscaler, frame generation off, SDR, and NVIDIA's `nvngx_dlssnr.dll` in the DLSS model folder (not shipped). Learned from Vodka's NR module, written our own way.
+- `LNX_DLSS_NR_INTENSITY` (0..1): DLSS 5 strength; F10 "DLSS 5 strength" low/medium/high/full.
+- `LNX_DLSS_NR_SCALE` (1, 0.75, 0.5): DLSS 5 working size; below 1 the model runs on a smaller copy and its change of light is laid on the full-size picture. F10 "DLSS 5 quality" full/balanced/fast.
+- `LNX_TEX_BLOCK_MB=<8..256>`: the streamed textures' heap size apart from `LARP_TEX_PACK`, so small heaps go with `tighter` packing too (the 8 GB preset left 64 MB heaps). Shipped at 32. Idea seen in SHADDER, written our own way.
+- F10: an Upscaling tab (upscaler, mode, sharpening, DLSS model, TAA, frame generation, DLSS 5).
+
+### Changed
+- F10: a switch left at default shows its value (`default (on)`), not "extra-env.txt"; switches read at the start say "next start". The ray tracing tab is "RT".
+
 ## LNX-xsp 1.1.0 (15 Dec 2026)
 Every change has its own switch. The new `LNX_` ones are on in the shipped `bin/extra-env.txt`; delete a line (or put `#` in front) to turn it off. The first start compiles shaders once.
 

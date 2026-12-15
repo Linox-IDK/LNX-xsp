@@ -26,3 +26,8 @@ LNX_RT_OFF_FREE=1
 
 # Gimzzy's dynamic VRAM stays off: it blurred cars and nearby textures for ~100 MB. LNX_VRAM above keeps memory in order without lowering detail.
 LARP_DYNAMIC_VRAM=0
+
+# LNX-xsp 1.2.0: texture memory in 32 MB blocks, also with tight packing (less half-empty memory on 8 GB cards)
+LNX_TEX_BLOCK_MB=32
+# DLSS 5 Neural Rendering (RTX 50, experimental): turn on in F10 > Upscaling, or remove the # below
+#LNX_DLSS_NR=1
