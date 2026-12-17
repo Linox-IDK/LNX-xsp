@@ -6,11 +6,14 @@
 
 [Player and developer guide](docs/TUTORIAL.md) &nbsp; | &nbsp; [What's new](docs/CHANGELOG.md) &nbsp; | &nbsp; [Report a bug](https://github.com/Linox-IDK/LNX-xsp/issues) &nbsp; | &nbsp; [Discord for help](https://discord.gg/sogatech) &nbsp; | &nbsp; [Credits](#credits)
 
-[![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4)](docs/TUTORIAL.md) [![Rust 1.98.1](https://img.shields.io/badge/Rust-1.98.1-ce422b)](rust-toolchain.toml) [![License GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-6c47b3)](LICENSE) [![Discord](https://img.shields.io/badge/Discord-help-5865F2?logo=discord&logoColor=white)](https://discord.gg/sogatech) [![Old Discord](https://img.shields.io/badge/Discord-help-5865F2?logo=discord&logoColor=white)]([https://discord.gg/sogatech](https://discord.gg/aq5DzdxgRJ))
+[![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4)](docs/TUTORIAL.md) [![Rust 1.98.1](https://img.shields.io/badge/Rust-1.98.1-ce422b)](rust-toolchain.toml) [![License GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-6c47b3)](LICENSE) [![Discord](https://img.shields.io/badge/Discord-help-5865F2?logo=discord&logoColor=white)](https://discord.gg/sogatech) [![Old Discord](https://img.shields.io/badge/Discord-old%20server-5865F2?logo=discord&logoColor=white)](https://discord.gg/aq5DzdxgRJ)
 
 </div>
 
 LNX-xsp runs your own copy of a supported Xbox Series title (build 1.0.2.1) on Windows. It is Gimzzy Larp V4.5.2 with fixes ported from other larp-based projects (Vodka, LarpCity, MiniXS), each behind its own switch so it can be turned off. It was tested on an NVIDIA RTX 5060 Ti 8 GB with a 6-core Ryzen.
+
+> [!WARNING]
+> LNX-xsp is made by **Linox** (GitHub: Linox-IDK, Discord: reubeuparterre). Anyone else who says they made or own this port is lying. The only official downloads are on this GitHub page.
 
 The previous LNX-xsp code (the VIctory-based one) is kept on the [`deprecated`](https://github.com/Linox-IDK/LNX-xsp/tree/deprecated) branch.
 
