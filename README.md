@@ -6,7 +6,7 @@
 
 [Player and developer guide](docs/TUTORIAL.md) &nbsp; | &nbsp; [What's new](docs/CHANGELOG.md) &nbsp; | &nbsp; [Report a bug](https://github.com/Linox-IDK/LNX-xsp/issues) &nbsp; | &nbsp; [Discord for help](https://discord.gg/sogatech) &nbsp; | &nbsp; [Credits](#credits)
 
-[![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4)](docs/TUTORIAL.md) [![Rust 1.98.1](https://img.shields.io/badge/Rust-1.98.1-ce422b)](rust-toolchain.toml) [![License GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-6c47b3)](LICENSE) [![Discord](https://img.shields.io/badge/Discord-help-5865F2?logo=discord&logoColor=white)](https://discord.gg/sogatech)
+[![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4)](docs/TUTORIAL.md) [![Rust 1.98.1](https://img.shields.io/badge/Rust-1.98.1-ce422b)](rust-toolchain.toml) [![License GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-6c47b3)](LICENSE) [![Discord](https://img.shields.io/badge/Discord-help-5865F2?logo=discord&logoColor=white)](https://discord.gg/sogatech) [![Old Discord](https://img.shields.io/badge/Discord-help-5865F2?logo=discord&logoColor=white)]([https://discord.gg/sogatech](https://discord.gg/aq5DzdxgRJ))
 
 </div>
 
