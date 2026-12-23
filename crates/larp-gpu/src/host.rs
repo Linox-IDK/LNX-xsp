@@ -13784,7 +13784,7 @@ impl Host {
             // LNX-xsp: `LNX_FRAME_WARP=1`, the picture turned by the input newer than it, before the
             // panel and the planes are drawn over it. Not on a saved frame or a scaled picture; a
             // warped frame is copied whole (no speckle filter or exposure on it).
-            let warped = if crate::framewarp::active() && !read_now && !crate::dlssnr::wanted() && own == (width, height) {
+            let warped = if crate::framewarp::active() && crate::dlssfg::generated_each() == 0 && !read_now && !crate::dlssnr::wanted() && own == (width, height) {
                 crate::dlssfg::take_for_framewarp().and_then(|inputs| {
                     let mut work = crate::framewarp::WarpWork::default();
                     let path = crate::framewarp::WarpPath::Direct;
