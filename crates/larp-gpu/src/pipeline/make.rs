@@ -145,7 +145,7 @@ impl Pending {
     /// ([`start`]): an ask before the choice is seen by it, and one after
     /// finds the pipeline not queued.
     fn make(&self) {
-        self.catch_make(|| self.make_inner());
+        crate::vramwho::measure(crate::vramwho::Who::Pipelines, || self.catch_make(|| self.make_inner()));
     }
 
     /// LarpCity #1586: a panic while making must not kill a worker or leave

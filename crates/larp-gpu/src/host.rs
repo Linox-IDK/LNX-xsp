@@ -13715,10 +13715,10 @@ impl Host {
             // (`LARP_PRESENT_QUEUE=1`: the present queue's presents too.)
             presentq::idle(self);
             // SAFETY: no back buffer is held; every submission was waited for.
-            let resized = unsafe {
+            let resized = crate::vramwho::measure(crate::vramwho::Who::SwapChain, || unsafe {
                 p.swap_chain
                     .ResizeBuffers(swap_chain_buffer_count(), width, height, format, swap_chain_flags())
-            };
+            });
             match resized {
                 Ok(()) => {
                     (p.width, p.height, p.format) = (width, height, format);
@@ -13973,7 +13973,7 @@ impl Host {
             let proxied = crate::skodar::swap_chain_factory(&factory).map(|(proxy, queue)| {
                 proxy.CreateSwapChainForHwnd(&queue, hwnd, &desc, None, None).and_then(|s| s.cast::<IDXGISwapChain3>())
             });
-            let swap_chain = match proxied {
+            let swap_chain = crate::vramwho::measure(crate::vramwho::Who::SwapChain, || -> windows::core::Result<_> { Ok(match proxied {
                 Some(Ok(swap_chain)) => {
                     crate::skodar::swap_chain_made(true, None);
                     swap_chain
@@ -13986,7 +13986,7 @@ impl Host {
                         .CreateSwapChainForHwnd(&self.swap_chain_queue(), hwnd, &desc, None, None)?
                         .cast::<IDXGISwapChain3>()?
                 }
-            };
+            }) })?;
             crate::hdr::apply_swap_chain(&swap_chain, format);
             // DXGI's own Alt+Enter puts the swap chain into its full-screen
             // state, where a flip-model swap chain presents nothing until
