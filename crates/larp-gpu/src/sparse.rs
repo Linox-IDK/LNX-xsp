@@ -588,6 +588,11 @@ pub(crate) struct Counts {
     pub(crate) unmaps: u64,
 }
 
+/// The bytes of `class` with memory.
+pub(crate) fn held(class: Class) -> u64 {
+    HELD[class as usize].load(Ordering::Relaxed)
+}
+
 /// [`Counts`] of `class` (the report takes those since the last).
 #[cfg(feature = "diagnostics")]
 pub(crate) fn counts(class: Class) -> Counts {
