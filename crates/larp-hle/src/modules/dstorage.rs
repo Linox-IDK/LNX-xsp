@@ -28,7 +28,7 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::ffi::{CStr, c_char, c_void};
 use std::os::windows::fs::FileExt;
 use std::os::windows::io::FromRawHandle;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
 
 use larp_formats::bcpack::{self, Tables};
@@ -181,10 +181,13 @@ extern "system" fn create_status_array(
         iid = iid_text(iid),
         "dstorage: status array"
     );
-    let entries = (0..capacity).map(|_| AtomicI32::new(S_OK)).collect();
+    let entries: Box<[AtomicI32]> = (0..capacity).map(|_| AtomicI32::new(S_OK)).collect();
     let array = Instance::create(
         Object::new("dstorage status array", &STATUS_VTABLE),
-        StatusArray { entries },
+        StatusArray {
+            polled: entries.iter().map(|_| AtomicU64::new(0)).collect(),
+            entries,
+        },
     );
     put(out, array)
 }
@@ -344,7 +347,27 @@ static FILE_VTABLE: Methods<8> = Methods([
 
 struct StatusArray {
     entries: Box<[AtomicI32]>,
+    /// By entry, when the title first found it still pending, as an order
+    /// number; 0: not asked. Kept for [`fifo`] alone.
+    polled: Box<[AtomicU64]>,
 }
+
+/// The order number of the next first poll.
+static POLLS: AtomicU64 = AtomicU64::new(1);
+
+/// LNX-xsp: the title streams textures through a ring of real-time queues and
+/// takes them back strictly in order, so a read submitted later helps nothing
+/// while an earlier one waits. Ours reads them in the order submitted, not by
+/// turns; a queue the title is waiting on (it asked for its status) goes first.
+/// Found and fixed first in VODKA (GPL-3.0-or-later, e06be485); this is our
+/// own. `LNX_STREAM_FIFO=0`: by turns, as before.
+fn fifo() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LNX_STREAM_FIFO").map_or(true, |v| v.trim() != "0"))
+}
+
+/// Waited-on reads served ahead of the order's next, in a row.
+const MOST_AHEAD: u8 = 3;
 
 type Array = *mut Instance<StatusArray>;
 
@@ -361,7 +384,16 @@ extern "system" fn status_result(this: Array, index: u32) -> HRESULT {
 /// The title polls this (entry 0, a `Sleep(1)` loop) and never
 /// reads the result itself.
 extern "system" fn is_complete(this: Array, index: u32) -> bool {
-    status_result(this, index) != E_PENDING
+    let complete = status_result(this, index) != E_PENDING;
+    if !complete && fifo() {
+        // SAFETY: as in `status_result`.
+        if let Some(first) = unsafe { &*this }.state.polled.get(index as usize) {
+            if first.load(Ordering::Relaxed) == 0 {
+                let _ = first.compare_exchange(0, POLLS.fetch_add(1, Ordering::Relaxed), Ordering::Relaxed, Ordering::Relaxed);
+            }
+        }
+    }
+    complete
 }
 
 static STATUS_VTABLE: Methods<5> = Methods([
@@ -419,11 +451,15 @@ struct Lanes {
     clock: [u64; 3],
     now: u64,
     lane_now: [u64; 3],
+    /// Waited-on reads served ahead in a row ([`fifo`]).
+    ahead: u8,
 }
 
 /// A queue's requests in the scheduler.
 struct Lane {
     class: usize,
+    /// Of the title's real-time priority ([`fifo`]).
+    realtime: bool,
     capacity: usize,
     /// Bytes started, for round robin among the lanes of a class.
     clock: u64,
@@ -479,6 +515,7 @@ fn scheduler() -> Option<&'static Scheduler> {
                     clock: [0; 3],
                     now: 0,
                     lane_now: [0; 3],
+                    ahead: 0,
                 }),
                 work: Condvar::new(),
                 finished: Condvar::new(),
@@ -633,6 +670,8 @@ impl Lanes {
             .filter(|(_, l)| l.class == class)
             .filter_map(|(&id, l)| Some((l.clock, l.reads.front()?.0, id)))
             .min()?;
+        // Read once: `true` only for a real-time winner with the order on.
+        let id = if fifo() && self.lanes[&id].realtime { self.in_order(id) } else { id };
         let lane = self.lanes.get_mut(&id)?;
         let staging = staging_bytes(&lane.reads.front()?.1);
         if self.staged > 0 && self.staged + staging > self.staging {
@@ -656,6 +695,33 @@ impl Lanes {
             staging,
             queued,
         })
+    }
+
+    /// The real-time lane to read from in `winner`'s turn: the one with the
+    /// earliest submitted read, but a lane the title waits on ahead of it, at
+    /// most [`MOST_AHEAD`] times in a row.
+    fn in_order(&mut self, winner: u64) -> u64 {
+        let realtime = || self.lanes.iter().filter(|(_, l)| l.realtime);
+        let next = realtime().filter_map(|(&id, l)| Some((l.reads.front()?.0, id))).min().map_or(winner, |(_, id)| id);
+        let waited = realtime()
+            .filter(|(id, _)| **id != next)
+            .filter_map(|(&id, l)| {
+                let seq = l.reads.front()?.0;
+                let (status_seq, status) = l.statuses.front()?;
+                let polled = status.polled();
+                (seq < *status_seq && polled != 0).then_some((polled, id))
+            })
+            .min();
+        match waited {
+            Some((_, id)) if self.ahead < MOST_AHEAD => {
+                self.ahead += 1;
+                id
+            }
+            _ => {
+                self.ahead = 0;
+                next
+            }
+        }
     }
 
     fn finish(&mut self, job: &Job, result: Result<(), HRESULT>) {
@@ -714,6 +780,7 @@ impl Lane {
     fn new(priority: i8, capacity: u16) -> Lane {
         Lane {
             class: priority.clamp(-1, 1).wrapping_add(1) as usize,
+            realtime: priority >= 2,
             capacity: usize::from(capacity),
             clock: 0,
             unsubmitted: Vec::new(),
@@ -894,6 +961,11 @@ impl Drop for Status {
 }
 
 impl Status {
+    fn polled(&self) -> u64 {
+        // SAFETY: as in `entry`.
+        unsafe { &*self.array }.state.polled.get(self.index as usize).map_or(0, |p| p.load(Ordering::Relaxed))
+    }
+
     fn entry(&self) -> &AtomicI32 {
         // SAFETY: we hold a reference; the index was checked when enqueued.
         &unsafe { &*self.array }.state.entries[self.index as usize]
@@ -920,6 +992,10 @@ extern "system" fn enqueue_status(this: QueueRef, array: Array, index: u32) {
         tracing::warn!(index, "dstorage: status entry out of range");
         return;
     };
+    // SAFETY: as above.
+    if let Some(first) = unsafe { &*array }.state.polled.get(index as usize) {
+        first.store(0, Ordering::Relaxed);
+    }
     entry.store(E_PENDING, Ordering::Release);
     add_ref_instance(array);
     queue(
@@ -1552,5 +1628,37 @@ mod inflate_tests {
                 assert_eq!(a[..x], b[..y]);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod fifo_tests {
+    use super::*;
+
+    #[test]
+    fn real_time_lanes_are_read_in_the_order_submitted() {
+        let mut lanes = Lanes {
+            lanes: HashMap::new(),
+            next_id: 0,
+            next_seq: 0,
+            staged: 0,
+            staging: STAGING,
+            destinations: Default::default(),
+            starved: false,
+            clock: [0; 3],
+            now: 0,
+            lane_now: [0; 3],
+            ahead: 0,
+        };
+        // Lane 0 has read the least, but lane 1 asked first.
+        for (id, seq, clock) in [(0u64, 7u64, 0u64), (1, 3, 100)] {
+            let mut lane = Lane::new(2, 16);
+            lane.clock = clock;
+            // SAFETY: a plain C struct; only queued and read back here.
+            let request: Request = unsafe { std::mem::zeroed() };
+            lane.reads.push_back((seq, request, Stamp::now(), None));
+            lanes.lanes.insert(id, lane);
+        }
+        assert_eq!(lanes.in_order(0), 1);
     }
 }
