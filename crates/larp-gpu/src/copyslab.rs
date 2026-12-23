@@ -91,20 +91,87 @@ use windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC;
 
 const STEP: u64 = 64 << 10;
 /// Classes 1..=15 (64 KiB to 960 KiB), index class - 1.
-const CLASSES: usize = 15;
+const BIG: usize = 15;
+/// LNX-xsp: after them the small classes of tightly aligned card pieces
+/// (4, 8, 16 and 32 KiB; [`card_step`]).
+const CLASSES: usize = BIG + 4;
+const SMALL_STEP: u64 = 4 << 10;
 /// About this many bytes a heap.
 const HEAP_TARGET: u64 = 4 << 20;
 
 fn class_of(size: u64) -> Option<usize> {
-    if size == 0 || !size.is_multiple_of(STEP) {
+    if size < STEP {
+        let small = size >= SMALL_STEP && size.is_power_of_two() && size <= SMALL_STEP << (CLASSES - BIG - 1);
+        return small.then(|| BIG + (size / SMALL_STEP).trailing_zeros() as usize);
+    }
+    if !size.is_multiple_of(STEP) {
         return None;
     }
     let c = (size / STEP) as usize;
-    (1..=CLASSES).contains(&c).then_some(c - 1)
+    (1..=BIG).contains(&c).then_some(c - 1)
 }
 
 fn class_bytes(i: usize) -> u64 {
-    (i as u64 + 1) * STEP
+    if i < BIG { (i as u64 + 1) * STEP } else { SMALL_STEP << (i - BIG) }
+}
+
+// ------------------------------------------------------- tight alignment
+
+/// `D3D12_RESOURCE_FLAG_USE_TIGHT_ALIGNMENT` (Agility SDK 1.618).
+const TIGHT_FLAG: D3D12_RESOURCE_FLAGS = D3D12_RESOURCE_FLAGS(0x400);
+
+/// LNX-xsp: whether buffers may be placed tighter than 64 KiB: the host
+/// reports it (`D3D12_FEATURE_D3D12_TIGHT_ALIGNMENT`) and
+/// `LNX_TIGHT_BUFFERS` is not `0`. Fixed for the run once a device answers.
+fn tight() -> bool {
+    static T: OnceLock<bool> = OnceLock::new();
+    if let Some(&t) = T.get() {
+        return t;
+    }
+    let Some(host) = crate::host::host() else { return false };
+    *T.get_or_init(|| {
+        let mut tier = 0i32;
+        // SAFETY: the feature's data is one 32-bit tier.
+        let asked = unsafe { host.device.CheckFeatureSupport(D3D12_FEATURE(54), (&raw mut tier).cast(), 4) };
+        let asked_off = std::env::var("LNX_TIGHT_BUFFERS").is_ok_and(|v| v.trim() == "0");
+        let on = !asked_off && asked.is_ok() && tier >= 1;
+        tracing::info!(tier, on, "small buffers: tight alignment (LNX_TIGHT_BUFFERS)");
+        on
+    })
+}
+
+/// The width of the card buffer of a buffer object of `len` bytes: on
+/// 64 KiB; with card slabs and tight alignment, a small one its small class.
+pub(crate) fn card_step(len: u64) -> u64 {
+    step_of(len, live() && tight())
+}
+
+fn step_of(len: u64, tight: bool) -> u64 {
+    if tight && len > 0 && len <= SMALL_STEP << (CLASSES - BIG - 1) {
+        len.next_multiple_of(SMALL_STEP).next_power_of_two()
+    } else {
+        len.next_multiple_of(STEP)
+    }
+}
+
+#[cfg(test)]
+mod tight_tests {
+    use super::{BIG, CLASSES, class_bytes, class_of, step_of};
+
+    #[test]
+    fn small_buffers_get_small_classes() {
+        assert_eq!(step_of(1, true), 4 << 10);
+        assert_eq!(step_of(5000, true), 8 << 10);
+        assert_eq!(step_of(20 << 10, true), 32 << 10);
+        assert_eq!(step_of((32 << 10) + 1, true), 64 << 10);
+        assert_eq!(step_of(1, false), 64 << 10);
+        for i in 0..CLASSES {
+            assert_eq!(class_of(class_bytes(i)), Some(i));
+        }
+        assert_eq!(class_of(12 << 10), None);
+        assert_eq!(class_of(64 << 10), Some(0));
+        assert_eq!(class_of((BIG as u64 + 1) << 16), None);
+    }
 }
 
 fn pieces_per_heap(i: usize) -> u64 {
@@ -396,6 +463,10 @@ fn nudge(s: &Slabs) {
 /// A heap of class `i` and its pieces, made on the worker. `false` if none
 /// could be made (said once).
 fn make_heap(s: &Slabs, i: usize) -> bool {
+    // The small classes are the card's alone.
+    if i >= BIG {
+        return false;
+    }
     let Some(host) = crate::host::host() else { return false };
     let piece = class_bytes(i);
     let n = pieces_per_heap(i);
@@ -600,7 +671,12 @@ const CARD_HEAPS_A_TURN: usize = 4;
 const CARD_LATE_NS: u64 = 250_000_000;
 
 fn card_pieces_per_heap(i: usize) -> u64 {
-    if i == 0 { CARD_HEAP_TARGET / class_bytes(0) } else { (CARD_HEAP_OTHER / class_bytes(i)).max(4) }
+    match i {
+        0 => CARD_HEAP_TARGET / class_bytes(0),
+        // 1 MiB a heap of a small class.
+        BIG.. => (1 << 20) / class_bytes(i),
+        _ => (CARD_HEAP_OTHER / class_bytes(i)).max(4),
+    }
 }
 
 fn now_ns() -> u64 {
@@ -739,7 +815,7 @@ fn make_card_heap(s: &Slabs, i: usize) -> bool {
             MipLevels: 1,
             SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
             Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
-            Flags: D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
+            Flags: if piece < STEP { D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS | TIGHT_FLAG } else { D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS },
             ..Default::default()
         };
         let mut r: Option<ID3D12Resource> = None;
