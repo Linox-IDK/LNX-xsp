@@ -1576,7 +1576,7 @@ fn warm_mesh(p: &HostPipeline) {
         // SAFETY: an open list of ours that is closed below and never executed; live objects.
         unsafe {
             list.SetGraphicsRootSignature(&p.root);
-            list.SetPipelineState(&p.pso);
+            p.bind(&list);
             if let Ok(l6) = list.cast::<windows::Win32::Graphics::Direct3D12::ID3D12GraphicsCommandList6>() {
                 l6.DispatchMesh(1, 1, 1);
             }
