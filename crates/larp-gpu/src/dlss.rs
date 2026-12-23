@@ -1296,7 +1296,7 @@ fn make_feature(
     memory("right before the DLSS feature is made");
     // SAFETY: an open host list, a map of the core's and its out pointer.
     let feature = if rr { NGX_FEATURE_RAY_RECONSTRUCTION } else { NGX_FEATURE_SUPER_SAMPLING };
-    let result = unsafe { (ngx.create)(list, feature, params, &mut handle) };
+    let result = crate::vramwho::measure(crate::vramwho::Who::Upscaler, || unsafe { (ngx.create)(list, feature, params, &mut handle) });
     memory("right after the DLSS feature is made");
     if !succeeded(result) || handle.is_null() {
         // SAFETY: a map from `allocate`.

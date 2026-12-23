@@ -440,7 +440,7 @@ fn line(groups: Option<[[u64; 4]; 2]>, passed: bool, as_info: bool) {
     );
     let msg = format!(
         "the layer's memory on the host device, MB{}: on the card {}: {}; free in the layer's heaps there {} (of it in the \
-         streamed textures' heaps {}); in the PC's memory {}: {}; free in the layer's heaps there {}; {}{}{}{}",
+         streamed textures' heaps {}); in the PC's memory {}: {}; free in the layer's heaps there {}; {}{}{}{}{}",
         if passed { ", as the card's use passes its budget" } else { "" },
         mb(card),
         list(Place::Card),
@@ -473,7 +473,8 @@ fn line(groups: Option<[[u64; 4]; 2]>, passed: bool, as_info: bool) {
             0 => String::new(),
             n => format!("; {n} objects not counted (they took no private data)"),
         },
-        crate::cardmem::line(&a, kept)
+        crate::cardmem::line(&a, kept),
+        crate::vramwho::line()
     );
     if as_info {
         tracing::info!("{msg}");
