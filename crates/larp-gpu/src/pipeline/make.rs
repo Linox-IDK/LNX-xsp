@@ -1612,11 +1612,33 @@ fn warm_mesh(p: &HostPipeline) {
 /// 83,579 listed pipelines anew in 253 s.
 fn worker_count() -> usize {
     let logical = std::thread::available_parallelism().map_or(4, |n| n.get());
-    // GIMZZY: `LARP_PIPELINE_THREADS=<n>` asks for another count (2 to the logical processors).
-    let asked = std::env::var("LARP_PIPELINE_THREADS").ok().and_then(|v| v.trim().parse::<usize>().ok());
-    let workers = asked.map_or((logical * 3 / 4).clamp(2, 24), |n| n.clamp(2, logical.max(2)));
+    let workers = workers_for(logical, std::env::var("LARP_PIPELINE_THREADS").ok().as_deref());
     tracing::info!(workers, "host pipeline workers: started");
     workers
+}
+
+/// GIMZZY: `LARP_PIPELINE_THREADS=<n|all>` asks for another count (2 to the logical processors).
+fn workers_for(logical: usize, asked: Option<&str>) -> usize {
+    let most = logical.max(2);
+    match asked.map(str::trim) {
+        Some(v) if v.eq_ignore_ascii_case("all") => most,
+        v => v
+            .and_then(|v| v.parse::<usize>().ok())
+            .map_or((logical * 3 / 4).clamp(2, 24), |n| n.clamp(2, most)),
+    }
+}
+
+#[cfg(test)]
+mod worker_tests {
+    #[test]
+    fn compile_threads_follow_the_switch() {
+        use super::workers_for;
+        assert_eq!(workers_for(12, None), 9);
+        assert_eq!(workers_for(12, Some("all")), 12);
+        assert_eq!(workers_for(12, Some("6")), 6);
+        assert_eq!(workers_for(12, Some("32")), 12);
+        assert_eq!(workers_for(12, Some("junk")), 9);
+    }
 }
 
 /// Warmed graphics pipelines that draws ask for, kept (`LARP_KEEP_DRAWN`).
