@@ -2230,6 +2230,9 @@ pub(crate) fn rehydrated(list: usize, count: u32, descs: *const u8, cpu: *const 
     // its name with no build (`1`); the others are kept once recorded.
     let caching = cache::mode() != cache::OFF;
     let mut keyed: Vec<(u64, cache::Keyed, u64)> = Vec::new();
+    // Earlier rehydrates' structures first, before this call's are marked: those are not
+    // built yet, and the look would take them off the list.
+    compact::run(list);
     for (i, d, dest) in dests {
         #[cfg(not(feature = "diagnostics"))]
         let _ = i;
@@ -2252,8 +2255,6 @@ pub(crate) fn rehydrated(list: usize, count: u32, descs: *const u8, cpu: *const 
             jobs.push(job);
         }
     }
-    // Earlier rehydrates' structures first: this call's are not built yet.
-    compact::run(list);
     record_then(list, jobs, true, move |t| {
         for (dest, k, bytes) in keyed {
             cache::built(t, dest, k, bytes);
