@@ -113,6 +113,7 @@ use crate::sparse::{Class, Span, Sparse};
 pub(crate) mod buildq;
 /// `LARP_RT_STRUCT_CACHE` (rehydrated structures kept by their inputs).
 mod cache;
+mod compact;
 
 /// The per-frame lines of [`buildq`] and [`cache`] (every build; each only with its switch).
 pub(crate) fn log_switches(frames: f64) {
@@ -2241,6 +2242,7 @@ pub(crate) fn rehydrated(list: usize, count: u32, descs: *const u8, cpu: *const 
         }
         if let Some(mut job) = job(dest, d + 8) {
             job.flags &= !0x20;
+            compact::mark(&mut job, dest);
             size_job(ready, &mut job);
             #[cfg(feature = "diagnostics")]
             leaf_flags(&job, d, cpu as u64, i);
@@ -2250,6 +2252,8 @@ pub(crate) fn rehydrated(list: usize, count: u32, descs: *const u8, cpu: *const 
             jobs.push(job);
         }
     }
+    // Earlier rehydrates' structures first: this call's are not built yet.
+    compact::run(list);
     record_then(list, jobs, true, move |t| {
         for (dest, k, bytes) in keyed {
             cache::built(t, dest, k, bytes);
