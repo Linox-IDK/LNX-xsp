@@ -304,6 +304,47 @@ fn state() -> std::sync::MutexGuard<'static, Option<State>> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// LNX-xsp: the live pieces' bytes against the card memory under them, for
+/// the memory account (`LNX_VRAM_WHO=report`).
+pub(crate) fn held_line() -> String {
+    const STEPS: [u64; 3] = [4 << 20, 1 << 20, 64 << 10];
+    let mut on = [0u64; 3];
+    let (count, bytes, own) = {
+        let state = state();
+        let Some(s) = state.as_ref() else { return String::new() };
+        let mut next = [0u64; 3];
+        let (mut bytes, mut own) = (0u64, 0u64);
+        // By address, so each step is counted once.
+        for (&address, p) in &s.pieces {
+            bytes += p.len;
+            if s.buffers.get(&p.slot).is_some_and(|b| b.free.is_none()) {
+                own += p.len;
+                continue;
+            }
+            for (i, step) in STEPS.iter().enumerate() {
+                let first = (address / step).max(next[i]);
+                let end = (address + p.len).div_ceil(*step);
+                if end > first {
+                    on[i] += (end - first) * step;
+                    next[i] = end;
+                }
+            }
+        }
+        (s.pieces.len(), bytes, own)
+    };
+    let n = crate::sparse::counts(crate::sparse::Class::Geometry);
+    format!(
+        "; geometry pieces, MB: {count} live of {} (in buffers of their own {}), memory mapped in large buffers {}, \
+         the live ones there lie on {} in steps of 4 MiB, {} of 1 MiB, {} of 64 KiB",
+        bytes >> 20,
+        own >> 20,
+        n.held >> 20,
+        on[0] >> 20,
+        on[1] >> 20,
+        on[2] >> 20,
+    )
+}
+
 /// The host copy object of each slot (an own buffer's in each of its
 /// slots), read at every bind without the state's lock.
 static SHADOWS: RwLock<Vec<Option<Arc<Shadow>>>> = RwLock::new(Vec::new());

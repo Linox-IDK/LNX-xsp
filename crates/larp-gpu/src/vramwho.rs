@@ -88,7 +88,7 @@ pub(crate) fn line() -> String {
     let all = *tallies();
     let parts: Vec<String> =
         NAMES.iter().zip(all).map(|(n, t)| format!("{n} {} ({} made)", t.bytes / (1 << 20), t.made)).collect();
-    format!("; grew while making, MB (LNX_VRAM_WHO): {}", parts.join(", "))
+    format!("; grew while making, MB (LNX_VRAM_WHO): {}{}", parts.join(", "), crate::pieces::held_line())
 }
 
 #[cfg(test)]
