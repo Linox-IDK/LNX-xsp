@@ -13781,6 +13781,22 @@ impl Host {
             // Its card time under its own name; it goes with the
             // submission made of it below (`crate::cardzones::layer`).
             crate::cardzones::layer(list, false, "layer: the present's copy");
+            // LNX-xsp: `LNX_FRAME_WARP=1`, the picture turned by the input newer than it, before the
+            // panel and the planes are drawn over it. Not on a saved frame or a scaled picture; a
+            // warped frame is copied whole (no speckle filter or exposure on it).
+            let warped = if crate::framewarp::active() && !read_now && !crate::dlssnr::wanted() && own == (width, height) {
+                crate::dlssfg::take_for_framewarp().and_then(|inputs| {
+                    let mut work = crate::framewarp::WarpWork::default();
+                    let path = crate::framewarp::WarpPath::Direct;
+                    let target = crate::framewarp::record_warp(self, list, shown, [width, height], format, &inputs, path, &mut work);
+                    let out = target.and_then(|_| work.output.clone());
+                    copy.hold(Box::new((inputs.depth, work)));
+                    out
+                })
+            } else {
+                None
+            };
+            let whole = whole || warped.is_some();
             // LNX-xsp: `LNX_DLSS_NR=1` with the picture drawn (speckle filter, exposure) at its own
             // size: the model reads it by a copy, and its picture is drawn in its place.
             let nr = !whole && own == (width, height) && crate::dlssnr::wanted() && !crate::dlssnr::given_up();
@@ -13804,7 +13820,7 @@ impl Host {
                 // LNX-xsp: `LNX_DLSS_NR=1`, the model's picture in place of the title's.
                 let enhanced = crate::dlssnr::run(self, list, texture);
                 to(&mut state, D3D12_RESOURCE_STATE_COPY_DEST);
-                list.CopyResource(&back, enhanced.as_ref().unwrap_or(texture));
+                list.CopyResource(&back, warped.as_ref().or(enhanced.as_ref()).unwrap_or(texture));
             }
             let enhanced_drawn = if nr { crate::dlssnr::run(self, list, texture) } else { None };
             if nr && enhanced_drawn.is_none() {
@@ -13892,6 +13908,12 @@ impl Host {
             #[cfg(not(feature = "diagnostics"))]
             Some(false)
         }
+    }
+
+    /// The graphics queue's timestamps a second (`framewarp`'s GPU time).
+    pub(crate) fn graphics_timestamp_frequency(&self) -> Option<u64> {
+        // SAFETY: a live queue.
+        unsafe { self.queues[crate::queues::GRAPHICS].GetTimestampFrequency() }.ok().filter(|&f| f > 0)
     }
 
     fn presenter(

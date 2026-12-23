@@ -365,6 +365,15 @@ fn menu_input(pad: PadState, keys: Vec<KeyState>) -> (PadState, Vec<KeyState>) {
     menu::typed(&keys.iter().map(|k| k.virtual_key).collect::<Vec<_>>());
     let taken = menu::input(held, anything);
     mnk::MENU_OPEN.store(taken, Ordering::Relaxed);
+    if larp_gpu::framewarp::active() {
+        // `LNX_FRAME_WARP`: no warp under the menu; the stick's turn otherwise.
+        let holding = larp_gpu::pipeline::holding_input();
+        larp_gpu::framewarp::set_menu_locked(taken || holding);
+        if !taken && !holding {
+            larp_gpu::framewarp::set_vehicle(!matches!(crate::vehicle::seat(), crate::vehicle::Seat::None));
+            larp_gpu::framewarp::record_stick(pad.right_x, pad.right_y);
+        }
+    }
     if taken { (PadState::default(), Vec::new()) } else { (pad, keys) }
 }
 

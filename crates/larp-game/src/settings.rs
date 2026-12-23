@@ -628,6 +628,16 @@ pub const SETTINGS: &[Setting] = &[
         env: None,
     },
     Setting {
+        key: "frame_warp",
+        page: Page::Extras,
+        label: "Frame warp (Reflex 2)",
+        about: "Experimental (LNX_FRAME_WARP): turns each shown frame by the newest mouse or stick input, for less delay. Needs NVIDIA's nvngx_latewarp.dll in the dlss folder and a GeForce RTX card; not with frame generation. Takes effect at the next start.",
+        target: Target::Switch("LNX_FRAME_WARP", &["0", "1"], "off"),
+        choices: &[c("off", 0.0), c("on", 1.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
         key: "compile_threads",
         page: Page::Extras,
         label: "Shader compile threads",
