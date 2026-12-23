@@ -240,6 +240,8 @@ const VODKA: &[&str] = &[
     "43e24028d4a1faef", "43fc2af1f70920f1", "6539386abadf88c7", "64ea0f3428db6a24",
     "6697dff15287e544", "940c2635dc1312f4", "a25ed0e3d4d521ba", "b1317a69b11072be",
     "f0c91b4d2578f5bf",
+    // LNX-xsp: the concrete road, no rings under headlights.
+    "d4f7cbbbf181e452",
 ];
 
 /// Whether program `hash`'s replacement is switched off: one of [`VODKA`]
