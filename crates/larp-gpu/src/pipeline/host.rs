@@ -558,6 +558,8 @@ pub(crate) struct HostPipeline {
     /// A mesh pipeline (graphics without vertex input).
     pub(crate) mesh: bool,
     pub(crate) pso: ID3D12PipelineState,
+    /// Set once the first bind of `pso` has returned ([`HostPipeline::bind`]).
+    pub(crate) bound: std::sync::OnceLock<()>,
     pub(crate) root: ID3D12RootSignature,
     /// Vertex, then pixel stage, or the compute stage.
     pub(crate) stages: Vec<Stage>,
@@ -641,6 +643,30 @@ fn refuse(reason: &'static str, shaders: &[Arc<Shader>]) -> Option<HostPipeline>
 }
 
 impl HostPipeline {
+    /// `SetPipelineState` of `pso` on `list`. LNX-xsp: the first bind of a
+    /// pipeline runs on one thread alone, the others waiting for it: NVIDIA's
+    /// driver (621.24, 621.47) can fault when two threads first bind one
+    /// pipeline at the same moment. Found and fixed first in VODKA
+    /// (GPL-3.0-or-later, 42d8d128); this is our own. `LNX_FIRST_BIND_LOCK=0` off.
+    ///
+    /// # Safety
+    /// `list` is open and of the pipeline's device.
+    pub(crate) unsafe fn bind(&self, list: &windows::Win32::Graphics::Direct3D12::ID3D12GraphicsCommandList) {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let mut done = false;
+        if self.bound.get().is_none() && *ON.get_or_init(|| std::env::var("LNX_FIRST_BIND_LOCK").map_or(true, |v| v.trim() != "0")) {
+            self.bound.get_or_init(|| {
+                // SAFETY: the caller's.
+                unsafe { list.SetPipelineState(&self.pso) };
+                done = true;
+            });
+        }
+        if !done {
+            // SAFETY: the caller's.
+            unsafe { list.SetPipelineState(&self.pso) };
+        }
+    }
+
     /// A host pipeline for vertex and pixel shaders with the graphics
     /// state `g`, or for one compute shader. With `quad`, the quad mask
     /// variant of the graphics one (`super::quad_pipeline`).
@@ -899,6 +925,7 @@ impl HostPipeline {
                 slots: 0,
                 inputs: Vec::new().into(),
                 input_ranges: [(0, 0); 32],
+                bound: Default::default(),
                 rects: false,
                 state: String::new(),
                 samples: 1,
@@ -962,6 +989,7 @@ impl HostPipeline {
                 slots: 0,
                 inputs: Vec::new().into(),
                 input_ranges: [(0, 0); 32],
+                bound: Default::default(),
                 rects: false,
                 state: String::new(),
                 samples: g.samples.Count.max(1),
@@ -1101,6 +1129,7 @@ impl HostPipeline {
             slots: g.slots(),
             inputs,
             input_ranges,
+            bound: Default::default(),
             rects: rect_gs.is_some(),
             samples: g.samples.Count.max(1),
             sample_mask: g.sample_mask,
