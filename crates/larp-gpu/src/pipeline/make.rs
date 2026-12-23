@@ -1617,14 +1617,15 @@ fn worker_count() -> usize {
     workers
 }
 
-/// GIMZZY: `LARP_PIPELINE_THREADS=<n|all>` asks for another count (2 to the logical processors).
+/// GIMZZY: `LARP_PIPELINE_THREADS=<n|all>` asks for another count (2 to the logical processors;
+/// default: all of them, like `make -j$(nproc)`).
 fn workers_for(logical: usize, asked: Option<&str>) -> usize {
     let most = logical.max(2);
     match asked.map(str::trim) {
         Some(v) if v.eq_ignore_ascii_case("all") => most,
         v => v
             .and_then(|v| v.parse::<usize>().ok())
-            .map_or((logical * 3 / 4).clamp(2, 24), |n| n.clamp(2, most)),
+            .map_or(most, |n| n.clamp(2, most)),
     }
 }
 
@@ -1633,11 +1634,11 @@ mod worker_tests {
     #[test]
     fn compile_threads_follow_the_switch() {
         use super::workers_for;
-        assert_eq!(workers_for(12, None), 9);
+        assert_eq!(workers_for(12, None), 12);
         assert_eq!(workers_for(12, Some("all")), 12);
         assert_eq!(workers_for(12, Some("6")), 6);
         assert_eq!(workers_for(12, Some("32")), 12);
-        assert_eq!(workers_for(12, Some("junk")), 9);
+        assert_eq!(workers_for(12, Some("junk")), 12);
     }
 }
 
