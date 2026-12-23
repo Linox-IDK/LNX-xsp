@@ -801,8 +801,49 @@ pub fn set_levels(handle: u64, first: u32) {
         let Ok(r) = record_in(&mut m.slots, handle) else { return };
         let before = r.target;
         add(if first < before { GROWN } else { SHRUNK }, 1);
-        open_change(&mut m.store, r, first, (first, before.max(first)));
+        let new = levels_to_bring(r, first);
+        open_change(&mut m.store, r, first, new);
     });
+}
+
+/// `LNX_MIP_REPAIR=0`: no repair of textures left with missing levels, and
+/// an incomplete texture replaces a whole one, as before. Method from LBM
+/// (from Vodka).
+fn mip_repair() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("LNX_MIP_REPAIR").is_ok_and(|v| v.trim() == "0"))
+}
+
+/// The levels a change to `first` brings. A volume that may have a gap (a
+/// change failed or still queued) reads every level from `first` down.
+fn levels_to_bring(r: &Record, first: u32) -> (u32, u32) {
+    let before = r.target;
+    let gap = !r.shown_whole
+        || r.shown.as_ref().is_none_or(|(base, ..)| *base > before)
+        || r.changes.iter().any(|c| c.first > before);
+    let volume = r.key[0] == D3D12_RESOURCE_DIMENSION_TEXTURE3D.0 as u32;
+    if mip_repair() && first < before && volume && gap {
+        return (first, levels_of(r).max(first));
+    }
+    (first, before.max(first))
+}
+
+/// The levels a landed read may fill. A read of a whole, unshifted 2D
+/// texture holds every level, so it can fill what the shown one lacks.
+fn levels_in_read(r: &Record, c: &Change, shape: &Shape, offset: u64, len: u64) -> (u32, u32) {
+    let layout = shape.layout();
+    let whole_read = offset == 0
+        && len >= layout.size as u64
+        && matches!(r.range.kind, Kind::InPlace)
+        && !r.range.shifted
+        && layout.desc.dimension == larp_formats::texture::Dimension::Tex2d;
+    let lacking = !r.shown_whole
+        || r.shown.as_ref().is_none_or(|(base, ..)| *base > c.new.1)
+        || r.changes.front().is_some_and(|front| front.id != c.id);
+    if mip_repair() && whole_read && lacking && !c.found && c.new.0 < c.new.1 && c.new.1 < layout.desc.mips {
+        return (c.first, layout.desc.mips);
+    }
+    c.new
 }
 
 /// Whether the front end makes the storage reads of the handle's open
@@ -1169,13 +1210,15 @@ pub fn landed(into: Destination, ok: bool) {
         let id = b.change?;
         let cpu = r.range.cpu_read;
         let origin = (r.range.kind, r.range.shifted);
-        let c = r.changes.iter_mut().find(|c| c.id == id)?;
+        let i = r.changes.iter().position(|c| c.id == id)?;
+        let c = &r.changes[i];
         if let (Some(shape), Some(hosted), false) = (c.shape.clone(), c.hosted.clone(), b.failed) {
             let image = (r.range.shifted && c.first > 0).then(|| (shifted_layout(&r.key, c.first), c.first));
-            return Some((b, Work::Change { id, shape, hosted, new: c.new, cpu, image, origin }));
+            let new = levels_in_read(r, c, &shape, b.offset, b.memory.len as u64);
+            return Some((b, Work::Change { id, shape, hosted, new, cpu, image, origin }));
         }
         // (Nothing to detile: the change goes on without it.)
-        c.open -= 1;
+        r.changes[i].open -= 1;
         advance(&mut m.store, handle, r);
         None
     });
@@ -1253,6 +1296,14 @@ pub fn landed(into: Destination, ok: bool) {
         }
         let Some(c) = r.changes.iter_mut().find(|c| c.id == id) else { return };
         c.done.extend(d.done);
+        // A widened read counts only once every piece of it is in.
+        if new.1 > c.new.1 {
+            let layout = shape.layout();
+            let all = (new.0..new.1).all(|level| (0..layout.slices).all(|slice| c.done.contains(&(level, slice))));
+            if all {
+                c.new = new;
+            }
+        }
         c.hashes.extend(d.hashes.into_iter().map(|(piece, hash)| (piece, (hash, origin.0, origin.1))));
         c.open -= 1;
         advance(&mut m.store, handle, r);
@@ -1642,6 +1693,12 @@ fn complete(store: &mut Store, handle: u64, r: &mut Record, c: Change) {
                 });
             }
         }
+    }
+    // A whole texture (or a volume) is not replaced by one missing levels
+    // or slices: it stays shown, and later changes copy from it.
+    let three_d = layout.desc.dimension == larp_formats::texture::Dimension::Tex3d;
+    if mip_repair() && (three_d || r.shown_whole) && (!whole || c.first >= layout.desc.mips) {
+        return;
     }
     exchange(handle, r, c.first, shape.clone(), hosted.clone(), ops);
     let hashes = kept_check().then(|| Arc::new(hashes));
