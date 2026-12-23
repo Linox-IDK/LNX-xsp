@@ -1532,14 +1532,14 @@ impl Drop for Shadow {
             crate::copyslab::give_back(slab);
         }
         if self.card_small {
-            crate::copyslab::card_gone(self.len.next_multiple_of(1 << 16));
+            crate::copyslab::card_gone(self.width());
         }
         if self.mapped && !slab_card {
             MAPPED[0].fetch_sub(self.len, Ordering::Relaxed);
         }
         if self.uploaded.is_some() {
             UPLOADED_LIVE[0].fetch_sub(1, Ordering::Relaxed);
-            UPLOADED_LIVE[1].fetch_sub(self.len.next_multiple_of(1 << 16), Ordering::Relaxed);
+            UPLOADED_LIVE[1].fetch_sub(self.width(), Ordering::Relaxed);
         } else if self.fed {
             // Not among the copies of memory the GPU owns.
         } else if self.owned {
@@ -1856,6 +1856,16 @@ impl Shadow {
         self.gpu + (address - self.start)
     }
 
+    /// The width of the host buffer of a copy that owns one: on 64 KiB, or
+    /// a small buffer object's class (`crate::copyslab::card_step`).
+    fn width(&self) -> u64 {
+        if self.uploaded.is_some() {
+            crate::copyslab::card_step(self.len)
+        } else {
+            self.len.next_multiple_of(1 << 16)
+        }
+    }
+
     /// The title memory the copy is of: its start and length.
     pub(crate) fn span(&self) -> (u64, u64) {
         (self.start, self.len)
@@ -1876,7 +1886,7 @@ impl Shadow {
     /// [`Shadow::uploaded_copy`]), so a view the host wants on 256 bytes
     /// has room past the title's last byte.
     pub(crate) fn room(&self, address: u64) -> u64 {
-        let width = if self.owned { self.len.next_multiple_of(1 << 16) } else { self.len };
+        let width = if self.owned { self.width() } else { self.len };
         (self.start + width).saturating_sub(address)
     }
 
@@ -2356,7 +2366,7 @@ impl Shadow {
     /// apart from the copies of memory the GPU owns.
     fn uploaded_copy(object: Arc<crate::bufobj::Object>) -> Option<Shadow> {
         let (start, len) = (object.start as u64, object.len as u64);
-        let size = len.next_multiple_of(1 << 16);
+        let size = crate::copyslab::card_step(len);
         // `LARP_COPY_SLABS=verify|1`: a standing card piece, else committed.
         let slab = crate::copyslab::take_card(size);
         let (buffer, card_made) = match &slab {
