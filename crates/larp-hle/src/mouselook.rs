@@ -211,6 +211,7 @@ fn take_delta(block: usize) -> (i32, i32) {
     if !CAPTURED.load(Ordering::Relaxed) || radial_wheel_active() || now.saturating_sub(last) > STALE_US {
         RAW_DX.store(0, Ordering::Relaxed);
         RAW_DY.store(0, Ordering::Relaxed);
+        larp_gpu::framewarp::discard_mouse();
         return (0, 0);
     }
     let mut latch = LATCH.lock().unwrap_or_else(|e| e.into_inner());
@@ -220,6 +221,17 @@ fn take_delta(block: usize) -> (i32, i32) {
     }
     let dx = RAW_DX.swap(0, Ordering::AcqRel);
     let dy = RAW_DY.swap(0, Ordering::AcqRel);
+    if larp_gpu::framewarp::active() {
+        // Radians a count, as `look_returned` turns them into the look.
+        let sens = f32::from_bits(SENS_BITS.load(Ordering::Relaxed));
+        let zoom = |at: usize| {
+            // SAFETY: `block` is the live look block the look just filled.
+            let z = unsafe { (block as *const u8).add(at).cast::<f32>().read_unaligned() };
+            if z.is_finite() && (0.02..=2.0).contains(&z) { z } else { 1.0 }
+        };
+        let up = if INVERT_Y.load(Ordering::Relaxed) { 1.0 } else { -1.0 };
+        larp_gpu::framewarp::mark_input_consumed([sens * zoom(0x30), up * sens * zoom(0x34)]);
+    }
     *latch = (block, now, dx, dy);
     (dx, dy)
 }
@@ -246,6 +258,7 @@ pub fn set_captured(hwnd: *mut std::ffi::c_void, on: bool) {
     if !on {
         RAW_DX.store(0, Ordering::Relaxed);
         RAW_DY.store(0, Ordering::Relaxed);
+        larp_gpu::framewarp::discard_mouse();
         if was {
             // SAFETY: releases the clip.
             unsafe { ClipCursor(std::ptr::null()) };
@@ -580,6 +593,7 @@ fn raw_input(lparam: isize) {
     if mouse.usFlags & MOUSE_MOVE_ABSOLUTE as u16 == 0 {
         RAW_DX.fetch_add(mouse.lLastX, Ordering::Relaxed);
         RAW_DY.fetch_add(mouse.lLastY, Ordering::Relaxed);
+        larp_gpu::framewarp::record_mouse_counts(mouse.lLastX, mouse.lLastY);
     }
 }
 

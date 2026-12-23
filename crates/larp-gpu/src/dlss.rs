@@ -729,9 +729,11 @@ pub fn prepare() -> Result<String, String> {
     };
     // The model's folder, searched after the program's own.
     let model = std::env::var("LARP_DLSS_PATH").ok().filter(|p| !p.trim().is_empty());
+    // LNX-xsp: the frame warp model's folder too (`crate::framewarp`).
+    let warp = crate::framewarp::latewarp_search_dir();
     // Kept for the run: NGX may look in the folder after init returns.
     let paths: &'static [*const u16] = Box::leak(
-        model.as_deref().map(|p| Box::leak(wide(p).into_boxed_slice()).as_ptr()).into_iter().collect(),
+        model.as_deref().into_iter().chain(warp.as_deref()).map(|p| Box::leak(wide(p).into_boxed_slice()).as_ptr().cast()).collect(),
     );
     let log = std::env::var_os("LARP_DLSS_LOG").is_some_and(|v| v == "1");
     let info: &'static CommonInfo = Box::leak(Box::new(CommonInfo {
