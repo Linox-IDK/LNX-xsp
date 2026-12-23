@@ -638,6 +638,16 @@ pub const SETTINGS: &[Setting] = &[
         env: None,
     },
     Setting {
+        key: "fps_mode",
+        page: Page::Extras,
+        label: "FPS mode",
+        about: "For more frames a second (LNX_FPS_MODE): fewer people and cars, local shadows, reflections and mirrors at their lowest, small objects not drawn. On: 60 % of people and cars. Max: 35 % of people, 40 % of cars. An option you set yourself stays. Takes effect at the next start.",
+        target: Target::Switch("LNX_FPS_MODE", &["0", "1", "2"], "off"),
+        choices: &[c("off", 0.0), c("on", 1.0), c("max", 2.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
         key: "ds_triggers",
         page: Page::Controls,
         label: "DualSense triggers",
@@ -1406,3 +1416,36 @@ pub const SETTINGS: &[Setting] = &[
     untested(Page::Engine, "sharpen_intensity", "Sharpening strength (adv.)", "A second sharpening strength, of the advanced part; no reader of it was found.", 0x5b4, Kind::F32, &[c("0", 0.0), c("0.25", 0.25), c("0.5", 0.5), c("0.75", 0.75), c("1", 1.0), c("1.25", 1.25), c("1.5", 1.5), c("2", 2.0)], When::Now),
 ];
 
+/// `LNX_FPS_MODE`: the part of the people and of the cars kept (`None`: the
+/// mode is off).
+pub fn fps_factors(asked: Option<&str>) -> Option<(f32, f32)> {
+    match asked.map(str::trim) {
+        Some("1") => Some((0.6, 0.6)),
+        Some("2") => Some((0.35, 0.4)),
+        _ => None,
+    }
+}
+
+/// The value FPS mode gives the title's option `key`, while the settings file
+/// leaves it at default.
+pub fn fps_option(key: &str) -> Option<f64> {
+    match key {
+        "local_shadow_quality" | "reflection_quality" | "mirror_quality" => Some(0.0),
+        "small_cull_threshold" => Some(1.0),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod fps_tests {
+    #[test]
+    fn fps_mode_follows_the_switch() {
+        use super::{fps_factors, fps_option};
+        assert_eq!(fps_factors(None), None);
+        assert_eq!(fps_factors(Some("0")), None);
+        assert_eq!(fps_factors(Some("1")), Some((0.6, 0.6)));
+        assert_eq!(fps_factors(Some(" 2 ")), Some((0.35, 0.4)));
+        assert_eq!(fps_option("mirror_quality"), Some(0.0));
+        assert_eq!(fps_option("tree_quality"), None);
+    }
+}

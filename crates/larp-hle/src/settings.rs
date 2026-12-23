@@ -812,7 +812,13 @@ pub unsafe fn applying(block: *mut u8) {
         // `graphics = performance` or `low` counts from the title's own value, so the
         // value kept at the first look is the base (a later look reads what was written here).
         let own_value = if first { was } else { o.title.unwrap_or(was) };
-        let mut written = ultra(o.def).or_else(|| o.written()).or_else(|| {
+        // `LNX_FPS_MODE`'s options, under the player's own.
+        let fps = || {
+            let asked = std::env::var("LNX_FPS_MODE").ok();
+            larp_game::settings::fps_factors(asked.as_deref())?;
+            larp_game::settings::fps_option(o.def.key)
+        };
+        let mut written = ultra(o.def).or_else(|| o.written()).or_else(fps).or_else(|| {
             o.def.page.is_title_quality()
                 .then(|| lower(o.def.key, GFX_LOWER.load(std::sync::atomic::Ordering::Relaxed), own_value))
                 .flatten()

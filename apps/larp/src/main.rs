@@ -15,6 +15,7 @@ mod hooks;
 mod inspect;
 mod mips;
 mod pieces;
+mod population;
 mod rain;
 mod run;
 mod shader;
