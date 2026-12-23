@@ -121,8 +121,8 @@ fn class_bytes(i: usize) -> u64 {
 const TIGHT_FLAG: D3D12_RESOURCE_FLAGS = D3D12_RESOURCE_FLAGS(0x400);
 
 /// LNX-xsp: whether buffers may be placed tighter than 64 KiB: the host
-/// reports it (`D3D12_FEATURE_D3D12_TIGHT_ALIGNMENT`) and
-/// `LNX_TIGHT_BUFFERS` is not `0`. Fixed for the run once a device answers.
+/// reports it (`D3D12_FEATURE_D3D12_TIGHT_ALIGNMENT`) and it is asked for
+/// ([`saver`], or `LNX_TIGHT_BUFFERS=1`; `0` keeps it off). Fixed for the run once a device answers.
 fn tight() -> bool {
     static T: OnceLock<bool> = OnceLock::new();
     if let Some(&t) = T.get() {
@@ -133,11 +133,19 @@ fn tight() -> bool {
         let mut tier = 0i32;
         // SAFETY: the feature's data is one 32-bit tier.
         let asked = unsafe { host.device.CheckFeatureSupport(D3D12_FEATURE(54), (&raw mut tier).cast(), 4) };
-        let asked_off = std::env::var("LNX_TIGHT_BUFFERS").is_ok_and(|v| v.trim() == "0");
-        let on = !asked_off && asked.is_ok() && tier >= 1;
+        let wanted = std::env::var("LNX_TIGHT_BUFFERS").map_or_else(|_| saver(), |v| v.trim() == "1");
+        let on = wanted && asked.is_ok() && tier >= 1;
         tracing::info!(tier, on, "small buffers: tight alignment (LNX_TIGHT_BUFFERS)");
         on
     })
+}
+
+/// `LNX_SAVE_VRAM=1` (the `save_vram` setting): give up some streaming speed
+/// for video memory. Off by default: a fast drive waited on loading with the
+/// savers on.
+pub(crate) fn saver() -> bool {
+    static S: OnceLock<bool> = OnceLock::new();
+    *S.get_or_init(|| std::env::var("LNX_SAVE_VRAM").is_ok_and(|v| v.trim() == "1"))
 }
 
 /// The width of the card buffer of a buffer object of `len` bytes: on

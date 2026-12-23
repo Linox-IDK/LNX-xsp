@@ -618,6 +618,16 @@ pub const SETTINGS: &[Setting] = &[
         env: Some("LARP_KEY_ICONS"),
     },
     Setting {
+        key: "save_vram",
+        page: Page::Extras,
+        label: "Save video memory",
+        about: "For cards short of video memory: small buffers and geometry are packed tighter (LNX_SAVE_VRAM). Loading is slower for it, so a fast drive may stop to wait. Takes effect at the next start.",
+        target: Target::Switch("LNX_SAVE_VRAM", &["0", "1"], "off"),
+        choices: &[c("off", 0.0), c("on", 1.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
         key: "compile_threads",
         page: Page::Extras,
         label: "Shader compile threads",

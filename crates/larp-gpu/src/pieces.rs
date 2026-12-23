@@ -133,22 +133,28 @@ const OWN: u64 = LARGE / 2;
 /// (a mapping is an operation on the graphics queue, which the copy queue
 /// then waits for: `Host::copies_behind_tiles`), small against what a
 /// buffer holds.
-const CHUNK: u64 = 1 << 20;
+const CHUNK: u64 = 4 << 20;
+/// LNX-xsp: the chunk with `LNX_SAVE_VRAM=1`.
+const CHUNK_SAVER: u64 = 1 << 20;
 
-/// LNX-xsp: [`CHUNK`], or `LNX_GEOM_CHUNK_KB` (`4096`: as before, 4 MiB). A
+/// LNX-xsp: [`CHUNK`] ([`CHUNK_SAVER`] with `LNX_SAVE_VRAM=1`), or
+/// `LNX_GEOM_CHUNK_KB`. A
 /// run with 763 MB of pieces had 1,024 MB mapped in 4 MiB chunks; in 1 MiB
 /// ones they lay on 915 MB.
 fn chunk() -> u64 {
     static CHUNK_ASKED: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
-    *CHUNK_ASKED.get_or_init(|| chunk_of(std::env::var("LNX_GEOM_CHUNK_KB").ok().as_deref()))
+    *CHUNK_ASKED.get_or_init(|| {
+        let otherwise = if crate::copyslab::saver() { CHUNK_SAVER } else { CHUNK };
+        chunk_of(std::env::var("LNX_GEOM_CHUNK_KB").ok().as_deref(), otherwise)
+    })
 }
 
-/// A power of two from 64 KiB (a tile) to 4 MiB, else [`CHUNK`].
-fn chunk_of(asked: Option<&str>) -> u64 {
+/// A power of two from 64 KiB (a tile) to 4 MiB, else `otherwise`.
+fn chunk_of(asked: Option<&str>, otherwise: u64) -> u64 {
     asked
         .and_then(|v| v.trim().parse::<u64>().ok())
         .filter(|kb| kb.is_power_of_two() && (64..=4096).contains(kb))
-        .map_or(CHUNK, |kb| kb << 10)
+        .map_or(otherwise, |kb| kb << 10)
 }
 
 #[cfg(test)]
@@ -156,11 +162,11 @@ mod chunk_tests {
     #[test]
     fn geometry_chunk_follows_the_switch() {
         use super::{CHUNK, chunk_of};
-        assert_eq!(chunk_of(None), CHUNK);
-        assert_eq!(chunk_of(Some("4096")), 4 << 20);
-        assert_eq!(chunk_of(Some(" 64 ")), 64 << 10);
-        assert_eq!(chunk_of(Some("100")), CHUNK);
-        assert_eq!(chunk_of(Some("8192")), CHUNK);
+        assert_eq!(chunk_of(None, CHUNK), CHUNK);
+        assert_eq!(chunk_of(Some("4096"), 1 << 20), 4 << 20);
+        assert_eq!(chunk_of(Some(" 64 "), CHUNK), 64 << 10);
+        assert_eq!(chunk_of(Some("100"), CHUNK), CHUNK);
+        assert_eq!(chunk_of(Some("8192"), CHUNK), CHUNK);
     }
 }
 /// Upload memory is cut from buffers of this size; a request over
