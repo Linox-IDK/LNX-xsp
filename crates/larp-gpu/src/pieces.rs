@@ -332,13 +332,12 @@ pub(crate) fn held_line() -> String {
         }
         (s.pieces.len(), bytes, own)
     };
-    let n = crate::sparse::counts(crate::sparse::Class::Geometry);
     format!(
         "; geometry pieces, MB: {count} live of {} (in buffers of their own {}), memory mapped in large buffers {}, \
          the live ones there lie on {} in steps of 4 MiB, {} of 1 MiB, {} of 64 KiB",
         bytes >> 20,
         own >> 20,
-        n.held >> 20,
+        crate::sparse::held(crate::sparse::Class::Geometry) >> 20,
         on[0] >> 20,
         on[1] >> 20,
         on[2] >> 20,
