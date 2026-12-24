@@ -623,6 +623,7 @@ fn look() -> (Option<Figures>, u64) {
     // `LARP_STREAM_FOLLOW`: the title's streaming budgets follow these figures.
     if let Some(f) = &l.figures {
         crate::pager::follow(f.budget, f.target(), f.used);
+        crate::lnxvram::fit::looked(f);
     }
     // `LARP_PLACE_LINE`: the same must-be-zero, counted apart.
     if let Some(f) = &l.figures {
@@ -666,6 +667,13 @@ const MOST_TEXTURE_DROP: u32 = 2;
 /// ([`DynamicGovernor`]), the larger, at most [`MOST_TEXTURE_DROP`].
 pub fn texture_drop() -> u32 {
     TEXTURE_DROP.load(Relaxed).max(AUTO_TEXTURE_DROP.load(Relaxed)).min(u64::from(MOST_TEXTURE_DROP)) as u32
+}
+
+/// What the title's squared distance is multiplied with where it chooses a
+/// streamed texture's level: 1, or a little more while the card stays past
+/// its budget (`LNX_VRAM_FIT`, `crate::lnxvram::fit`).
+pub fn texture_reach() -> f32 {
+    crate::lnxvram::fit::reach()
 }
 
 /// GIMZZY: `LARP_DYNAMIC_VRAM=1` (off unless set). After MiniXS's dynamic VRAM pressure governor

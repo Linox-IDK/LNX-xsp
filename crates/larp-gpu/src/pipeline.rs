@@ -85,6 +85,11 @@ static SHADERS: Mutex<Option<HashMap<[u8; 32], Arc<Shader>>>> = Mutex::new(None)
 /// kept and the bytes of their host code. None of them is ever let go.
 static KEPT: [std::sync::atomic::AtomicU64; 4] = [const { std::sync::atomic::AtomicU64::new(0) }; 4];
 
+/// Host pipelines kept, for `crate::ramreport` ([`make::kept_pipelines`]).
+pub(crate) fn kept_pipelines() -> [u64; 4] {
+    make::kept_pipelines()
+}
+
 /// What the shader table keeps in memory: containers and their bytes,
 /// translations and their bytes.
 #[cfg_attr(not(feature = "diagnostics"), allow(dead_code))]
@@ -113,7 +118,7 @@ fn shader(stage: &'static str, bytes: &[u8]) -> Arc<Shader> {
                 hash: full.to_hex()[..16].to_owned(),
                 cull: crate::cullfirst::of_container(stage, bytes),
                 composite: crate::postfx::is_composite(stage, &full.to_hex()[..16]),
-                container: crate::memman::Spillable::keyed(bytes.to_vec(), *full.as_bytes()),
+                container: crate::memman::Spillable::keyed(crate::memman::Kind::Container, bytes.to_vec(), *full.as_bytes()),
                 translated: OnceLock::new(),
                 quad: OnceLock::new(),
             })
@@ -168,7 +173,7 @@ pub(crate) struct Translated {
     pub(crate) threads: Option<[u32; 3]>,
     /// Its code is a replacement's (`crate::shader_replace`), not the translation's.
     pub(crate) replaced: bool,
-    /// With `LARP_MEM` on, `host.dxil` moved here once the translation is
+    /// With `LARP_MEM` or `LNX_SHADER_PACK` on, `host.dxil` moved here once the translation is
     /// final ([`Translated::seal`]), so the manager may let it go; read
     /// through [`Translated::dxil`].
     pub(crate) code: crate::memman::Spillable,
@@ -188,8 +193,8 @@ impl Translated {
     /// The translation is final (replacement applied, saved, counted): with
     /// `LARP_MEM` on, its host code moved where the manager may let it go.
     fn seal(&mut self) {
-        if crate::memman::tracks() && !self.host.dxil.is_empty() {
-            self.code = crate::memman::Spillable::new(std::mem::take(&mut self.host.dxil));
+        if crate::memman::slots() && !self.host.dxil.is_empty() {
+            self.code = crate::memman::Spillable::new(crate::memman::Kind::Dxil, std::mem::take(&mut self.host.dxil));
         }
     }
 }

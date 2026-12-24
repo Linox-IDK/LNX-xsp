@@ -98,9 +98,10 @@ pub(crate) fn mode() -> Mode {
     })
 }
 
-/// Whether shader bytes are kept in slots (any mode on).
-pub(crate) fn tracks() -> bool {
-    mode() != Mode::Off
+/// Whether shader bytes are kept in slots: `LARP_MEM` in any mode, or
+/// `LNX_SHADER_PACK`.
+pub(crate) fn slots() -> bool {
+    mode() != Mode::Off || crate::shaderpack::on()
 }
 
 /// Seconds since the start, from 1.

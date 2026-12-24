@@ -1,8 +1,8 @@
 //! Bytes the RAM manager may let go and read again (`crate::memman`): shader
 //! containers and the host code of their translations.
 //!
-//! With `LARP_MEM` unset a [`Spillable`] is a plain vector, read by borrow:
-//! nothing differs from before. With it set (any mode) the bytes are an
+//! With `LARP_MEM` unset and `LNX_SHADER_PACK=0` a [`Spillable`] is a plain
+//! vector, read by borrow. With either on the bytes are an
 //! `Arc` behind a short lock, stamped at each read ([`Slot::last_s`]); in
 //! `verify` and `1` the manager's worker may write them to a spill file
 //! keyed by their BLAKE3 and drop them ([`Slot::release`]); the next read,
@@ -12,11 +12,17 @@
 //! A release never takes bytes a reader holds: the worker only `try_lock`s
 //! the slot, and lets the bytes go only while the slot's `Arc` is the only
 //! one (a reader clones it under the lock, so none can appear meanwhile).
+//!
+//! `LNX_SHADER_PACK` (`crate::shaderpack`) keeps a compressed copy in the
+//! slot and lets the plain bytes go by the same rule ([`Slot::pack`]); a
+//! packed slot needs no spill file and is left alone by the manager.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock, TryLockError};
 use std::time::Instant;
+
+use crate::shaderpack;
 
 /// What the bytes are.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -62,34 +68,48 @@ pub(crate) enum Spillable {
 pub(crate) struct Slot {
     len: usize,
     key: [u8; 32],
-    bytes: Mutex<Option<Arc<[u8]>>>,
+    kind: Kind,
+    bytes: Mutex<Held>,
+    /// Compressing gained too little: not tried again.
+    stays: AtomicBool,
     /// Seconds since the start ([`super::now_s`]) at the last read, and at
     /// the last release (0: never let go).
     last: AtomicU32,
     out_at: AtomicU32,
 }
 
+/// The bytes a slot holds: plain, compressed, both after a read of a packed
+/// one, or neither (in the spill file).
+#[derive(Default)]
+struct Held {
+    plain: Option<Arc<[u8]>>,
+    packed: Option<Box<[u8]>>,
+}
+
 impl Spillable {
     /// `bytes` whose BLAKE3 is `key`.
-    pub(crate) fn keyed(bytes: Vec<u8>, key: [u8; 32]) -> Self {
-        if !super::tracks() || bytes.is_empty() {
+    pub(crate) fn keyed(kind: Kind, bytes: Vec<u8>, key: [u8; 32]) -> Self {
+        if !super::slots() || bytes.is_empty() {
             return Spillable::Fixed(bytes);
         }
+        shaderpack::plain(kind, bytes.len() as i64);
         Spillable::Slot(Box::new(Slot {
             len: bytes.len(),
             key,
-            bytes: Mutex::new(Some(Arc::from(bytes))),
+            kind,
+            bytes: Mutex::new(Held { plain: Some(Arc::from(bytes)), packed: None }),
+            stays: AtomicBool::new(false),
             last: AtomicU32::new(super::now_s()),
             out_at: AtomicU32::new(0),
         }))
     }
 
-    pub(crate) fn new(bytes: Vec<u8>) -> Self {
-        if !super::tracks() || bytes.is_empty() {
+    pub(crate) fn new(kind: Kind, bytes: Vec<u8>) -> Self {
+        if !super::slots() || bytes.is_empty() {
             return Spillable::Fixed(bytes);
         }
         let key = *blake3::hash(&bytes).as_bytes();
-        Self::keyed(bytes, key)
+        Self::keyed(kind, bytes, key)
     }
 
     pub(crate) const fn empty() -> Self {
@@ -115,7 +135,7 @@ impl Spillable {
         }
     }
 
-    /// The bytes; read back from the spill file first if they were let go
+    /// The bytes; unpacked, or read back from the spill file, first if they were let go
     /// (counted; on a frame thread counted apart, must be 0 in practice for
     /// containers). If the file cannot be read or its bytes are not the
     /// ones let go, the reader gets an empty slice (counted, must be 0) and
@@ -127,12 +147,17 @@ impl Spillable {
         };
         s.last.store(super::now_s(), Relaxed);
         let mut g = s.bytes.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(a) = g.as_ref() {
+        if let Some(a) = g.plain.as_ref() {
             return Code::Shared(a.clone());
         }
-        match restore(kind, &s.key, s.len, s.out_at.load(Relaxed)) {
+        let back = match g.packed.as_deref() {
+            Some(packed) => shaderpack::unpack(kind, packed, s.len, &s.key),
+            None => restore(kind, &s.key, s.len, s.out_at.load(Relaxed)),
+        };
+        match back {
             Some(a) => {
-                *g = Some(a.clone());
+                shaderpack::plain(kind, s.len as i64);
+                g.plain = Some(a.clone());
                 Code::Shared(a)
             }
             None => Code::Shared(Arc::from(Vec::new())),
@@ -166,8 +191,8 @@ impl Slot {
     /// Whether the bytes are in memory now (a slot being read counts in).
     pub(crate) fn resident(&self) -> bool {
         match self.bytes.try_lock() {
-            Ok(g) => g.is_some(),
-            Err(TryLockError::Poisoned(e)) => e.into_inner().is_some(),
+            Ok(g) => g.plain.is_some(),
+            Err(TryLockError::Poisoned(e)) => e.into_inner().plain.is_some(),
             Err(TryLockError::WouldBlock) => true,
         }
     }
@@ -181,7 +206,10 @@ impl Slot {
                 Err(TryLockError::Poisoned(e)) => e.into_inner(),
                 Err(TryLockError::WouldBlock) => return Err(Skip::Busy),
             };
-            match g.as_ref() {
+            if g.packed.is_some() {
+                return Err(Skip::Out);
+            }
+            match g.plain.as_ref() {
                 Some(a) => a.clone(),
                 None => return Err(Skip::Out),
             }
@@ -200,7 +228,10 @@ impl Slot {
             Err(TryLockError::Poisoned(e)) => e.into_inner(),
             Err(TryLockError::WouldBlock) => return Err(Skip::Busy),
         };
-        match g.as_ref() {
+        if g.packed.is_some() {
+            return Err(Skip::Out);
+        }
+        match g.plain.as_ref() {
             None => return Err(Skip::Out),
             Some(a) if Arc::strong_count(a) > 1 => {
                 count(kind, S_SKIP_HELD, 1);
@@ -208,7 +239,7 @@ impl Slot {
             }
             Some(_) => {}
         }
-        let Some(a) = g.take() else { return Err(Skip::Out) };
+        let Some(a) = g.plain.take() else { return Err(Skip::Out) };
         // Under the slot's lock with no other `Arc`: nothing can hold it now.
         // MUST BE ZERO: let go while another holder had the bytes.
         if Arc::strong_count(&a) != 1 {
@@ -217,9 +248,71 @@ impl Slot {
         self.out_at.store(super::now_s(), Relaxed);
         drop(g);
         drop(a);
+        shaderpack::plain(kind, -(self.len as i64));
         count(kind, S_RELEASED, 1);
         count(kind, S_RELEASED_BYTES, self.len as u64);
         Ok(self.len as u64)
+    }
+
+    /// `crate::shaderpack`'s worker only: the plain bytes let go, a
+    /// compressed copy kept in their place (made with `packer` unless one is
+    /// there from before; the copy is unpacked and compared first). The
+    /// bytes gone through, for the worker's pauses: 0 with the copy there
+    /// already, all of them also when compressing gained too little and they
+    /// stay plain; `None` when there was nothing to do.
+    pub(crate) fn pack(&self, packer: &mut shaderpack::Packer) -> Option<usize> {
+        fn now<'a>(s: &'a Slot) -> Option<std::sync::MutexGuard<'a, Held>> {
+            match s.bytes.try_lock() {
+                Ok(g) => Some(g),
+                Err(TryLockError::Poisoned(e)) => Some(e.into_inner()),
+                Err(TryLockError::WouldBlock) => None,
+            }
+        }
+        if self.stays.load(Relaxed) {
+            return None;
+        }
+        let (bytes, have) = {
+            let g = now(self)?;
+            (g.plain.clone()?, g.packed.is_some())
+        };
+        let made = if have {
+            None
+        } else {
+            match packer.pack(&bytes) {
+                Some(p) => Some(p),
+                None => {
+                    self.stays.store(true, Relaxed);
+                    return Some(bytes.len());
+                }
+            }
+        };
+        let work = if have { 0 } else { bytes.len() };
+        drop(bytes);
+        let mut g = now(self)?;
+        // A reader has them: the copy just made is kept, the plain bytes stay for the next pass.
+        if let Some(p) = made {
+            shaderpack::packed(self.kind, p.len() as i64);
+            g.packed = Some(p);
+        }
+        if g.plain.as_ref().is_some_and(|a| Arc::strong_count(a) == 1) {
+            let plain = g.plain.take();
+            drop(g);
+            drop(plain);
+            shaderpack::plain(self.kind, -(self.len as i64));
+        }
+        Some(work)
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        let g = self.bytes.get_mut().unwrap_or_else(|e| e.into_inner());
+        if g.plain.is_some() {
+            shaderpack::plain(self.kind, -(self.len as i64));
+        }
+        if let Some(p) = &g.packed {
+            shaderpack::packed(self.kind, -(p.len() as i64));
+        }
     }
 }
 

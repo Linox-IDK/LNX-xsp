@@ -149,7 +149,7 @@ struct Noted {
     keys: HashSet<String>,
     fresh: Vec<(String, Vec<u8>)>,
     shaders: HashSet<String>,
-    fresh_shaders: Vec<(String, Vec<u8>)>,
+    fresh_shaders: Vec<Arc<Shader>>,
     quads: HashSet<String>,
     fresh_quads: Vec<String>,
 }
@@ -170,7 +170,8 @@ pub(crate) fn note(key: &str, record: &Record, shaders: &[Arc<Shader>]) {
         noted.fresh.push((key.to_owned(), record.body()));
         for s in shaders {
             if noted.shaders.insert(s.hash.clone()) {
-                noted.fresh_shaders.push((s.hash.clone(), s.container.get(crate::memman::Kind::Container).to_vec()));
+                // Its bytes are read by the save, off this (the title's) thread, and only if the store lacks them.
+                noted.fresh_shaders.push(s.clone());
             }
         }
     }
@@ -261,7 +262,7 @@ pub(crate) fn save() -> Option<std::io::Result<(usize, usize)>> {
             quads: quads(),
         }
     });
-    let new_shaders: Vec<_> = fresh_shaders.into_iter().filter(|(hash, _)| !disk.shaders.contains(hash)).collect();
+    let new_shaders: Vec<_> = fresh_shaders.into_iter().filter(|s| !disk.shaders.contains(&s.hash)).collect();
     let new: Vec<_> = fresh.into_iter().filter(|(key, _)| !disk.keys.contains(key)).collect();
     let new_quads: Vec<_> = fresh_quads.into_iter().filter(|key| !disk.quads.contains(key)).collect();
     let put_back = |new_shaders, new, new_quads: Vec<String>| {
@@ -272,10 +273,15 @@ pub(crate) fn save() -> Option<std::io::Result<(usize, usize)>> {
         }
     };
     if !new_shaders.is_empty() {
-        match append(&dir.join(SHADERS_FILE), disk.shaders_whole, SHADERS_TAG, &new_shaders) {
+        let bodies: Vec<_> = new_shaders
+            .iter()
+            .map(|s| (s.hash.clone(), s.container.get(crate::memman::Kind::Container).to_vec()))
+            .filter(|(_, bytes)| !bytes.is_empty())
+            .collect();
+        match append(&dir.join(SHADERS_FILE), disk.shaders_whole, SHADERS_TAG, &bodies) {
             Ok(whole) => {
                 disk.shaders_whole = whole;
-                disk.shaders.extend(new_shaders.into_iter().map(|(hash, _)| hash));
+                disk.shaders.extend(bodies.into_iter().map(|(hash, _)| hash));
             }
             Err(e) => {
                 put_back(new_shaders, new, new_quads);
@@ -336,8 +342,12 @@ pub(crate) fn containers() -> HashMap<String, Vec<u8>> {
 /// of.
 pub(crate) fn quads() -> HashSet<String> {
     let Some(dir) = super::blobs::dir() else { return HashSet::new() };
-    let listed = std::fs::read_to_string(dir.join(QUADS_FILE)).unwrap_or_default();
-    listed.lines().filter(|l| !l.is_empty()).map(str::to_owned).collect()
+    quads_of(&std::fs::read_to_string(dir.join(QUADS_FILE)).unwrap_or_default())
+}
+
+/// The keys of a file's text, a line each; none for a missing file.
+fn quads_of(text: &str) -> HashSet<String> {
+    text.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_owned).collect()
 }
 
 /// One creation read back from the file.
@@ -483,4 +493,15 @@ fn parse(bytes: &[u8]) -> (Vec<Listed>, u64) {
 pub(crate) fn list() -> Vec<Listed> {
     let Some(dir) = super::blobs::dir() else { return Vec::new() };
     parse(&std::fs::read(dir.join(FILE)).unwrap_or_default()).0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cache_without_the_drawn_variants_reads_as_none() {
+        assert!(quads_of("").is_empty());
+        assert_eq!(quads_of("aa\nbb\r\n\naa\n"), HashSet::from(["aa".to_owned(), "bb".to_owned()]));
+    }
 }
