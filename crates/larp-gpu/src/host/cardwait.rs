@@ -113,6 +113,7 @@ fn sliced(event: HANDLE, what: &str, started: Instant) -> Ended {
         if let Some(host) = super::host()
             && unsafe { host.device.GetDeviceRemovedReason() }.is_err()
         {
+            crate::pipeline::device_removed();
             tracing::error!(what, ms = started.elapsed().as_millis() as u64, "card wait: the host device was removed while waiting");
             return Ended::Removed;
         }
