@@ -358,6 +358,12 @@ fn write(i: &Install, changes: &[Change], switches: &[SwitchChange], bound: &[Ch
     Ok(made.map(|d| d.display().to_string()))
 }
 
+/// The PlayStation controller that is connected now, by name.
+#[tauri::command(async)]
+fn playstation_pad() -> Option<&'static str> {
+    lnx_launcher::pads::connected()
+}
+
 #[tauri::command(async)]
 fn set_launch(launch: Launch) -> Result<(), String> {
     if !SIZES.contains(&launch.size.as_str()) {
@@ -882,7 +888,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             state, art, save, set_launch, play_game, status, shader_outlook, logs, read_log, clean_log, last_run, open, open_page,
             choose_package, choose_game, cache_pick, cache_go, cache_stop, cache_seen, settings_export, import_pick, import_go,
-            photo_list, photo, photo_export,
+            photo_list, photo, photo_export, playstation_pad,
             check_pc, fix, nvidia_status, nvidia_write, nvidia_refuse, wide_get, report_make, report_save, report_send
         ])
         .run(tauri::generate_context!())

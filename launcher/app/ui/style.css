@@ -318,3 +318,8 @@ td.miss { color: var(--bright); }
 @media (prefers-reduced-motion: reduce) { *, *::after { animation: none !important; transition: none !important; } }
 @media (max-width: 1120px) { #tabs button b, .places button b, #finder kbd { display: none; } .split { grid-template-columns: 180px minmax(0, 1fr); gap: 18px; } .sheet { width: 88%; } .name { font-size: 64px; } .play { width: min(460px, 48vw); } .facts { grid-template-columns: 84px 1fr; } .card.open { flex-grow: 4.2; } #credit { max-width: 150px; text-align: right; line-height: 1.3; } .inner { inset: 22px 66px 20px; } }
 @media (max-height: 700px) { .name { height: 56px; font-size: 48px; line-height: 56px; } .rail button { padding-top: 6px; padding-bottom: 6px; margin-bottom: 2px; } .play { padding-top: 10px; padding-bottom: 14px; } .facts { padding-top: 12px; gap: 3px 10px; } .draw { margin: 10px 0 18px -14px; } }
+
+.picker { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.picker .wheel { border-radius: 50%; cursor: crosshair; touch-action: none; }
+.picker label, .picker .chosen { display: flex; align-items: center; gap: 8px; }
+.picker .swatch { width: 26px; height: 26px; border: 1px solid var(--line); border-radius: 50%; }
