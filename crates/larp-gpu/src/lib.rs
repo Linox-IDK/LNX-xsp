@@ -175,6 +175,7 @@ mod cullfirst;
 mod stall;
 mod submitphases;
 pub mod stallstacks;
+pub mod stutters;
 pub mod streamed;
 pub mod tablefill;
 mod vmcalls;

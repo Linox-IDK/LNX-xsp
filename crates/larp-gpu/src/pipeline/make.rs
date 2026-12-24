@@ -611,6 +611,7 @@ fn wait_for(p: &Arc<Pending>, frame: u64, urgent: bool) {
     }
     let started = Instant::now();
     let here = !urgent && claim(p);
+    let stutter = crate::stutters::wait(crate::stutters::Wait::Shader);
     if here {
         let _noted = crate::stall::doing(crate::stall::Doing::PipelineMake, frame);
         make_here(p);
@@ -632,6 +633,7 @@ fn wait_for(p: &Arc<Pending>, frame: u64, urgent: bool) {
             }
         }
     }
+    drop(stutter);
     let waited = started.elapsed();
     if urgent {
         first::urgent_waited(p, waited);

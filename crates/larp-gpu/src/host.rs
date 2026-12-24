@@ -5799,9 +5799,11 @@ fn relay_wait(why: usize, done: impl Fn(&Line) -> bool) {
     let zone = crate::submitzones::within(crate::submitzones::Kind::Landings);
     let waiting = std::time::Instant::now();
     let noted = crate::stall::doing(crate::stall::Doing::LineWait, why as u64);
+    let stutter = crate::stutters::wait(crate::stutters::Wait::Card);
     while !done(&line) {
         line = LINE_LANDED.wait(line).unwrap_or_else(|e| e.into_inner());
     }
+    drop(stutter);
     drop(noted);
     drop(line);
     drop(zone);
@@ -7475,7 +7477,9 @@ impl Host {
         let _ = unsafe { self.with_queue(queue, |q| q.Signal(&clock.fences[queue], state.sent[queue])) };
         if state.idle[queue].take().is_some() {
             if let Some((since, worked_then)) = state.none.take() {
-                CARD_CLOCK_US[0].fetch_add(since.elapsed().as_micros() as u64, Ordering::Relaxed);
+                let idle = since.elapsed().as_micros() as u64;
+                CARD_CLOCK_US[0].fetch_add(idle, Ordering::Relaxed);
+                crate::stutters::card_idle(idle);
                 CARD_CLOCK_US[1].fetch_add(worked().saturating_sub(worked_then), Ordering::Relaxed);
             }
             clock_both(&mut state);
@@ -10082,6 +10086,7 @@ impl Host {
                         {
                             let _waiting = crate::submitzones::within(crate::submitzones::Kind::Landings);
                             let _timed = crate::stallstacks::card_wait(); // `LARP_STALL_STACKS`: card_wait_*_ms
+                            let _stutter = crate::stutters::wait(crate::stutters::Wait::Card);
                             if cardwait::mode() == 0 {
                                 WaitForSingleObject(self.event, INFINITE);
                             } else {
@@ -12793,6 +12798,7 @@ fn wait_long(event: HANDLE, what: &str) {
 fn wait_card(event: HANDLE, what: &'static str) {
     let _noted = crate::stall::doing(crate::stall::Doing::CardWait, 0);
     let _timed = crate::stallstacks::card_wait(); // `LARP_STALL_STACKS`: card_wait_*_ms
+    let _stutter = crate::stutters::wait(crate::stutters::Wait::Card);
     #[cfg(feature = "diagnostics")]
     {
         let started = std::time::Instant::now();
@@ -14036,6 +14042,7 @@ impl Host {
                 presentq::before_present(self);
                 let called = std::time::Instant::now();
                 let _call = crate::stallstacks::present_call(); // `LARP_STALL_STACKS`: present_call_ms
+                let _stutter = crate::stutters::wait(crate::stutters::Wait::Display);
                 presented(self.present_swap_chain(&p.swap_chain));
                 let took = called.elapsed();
                 presentq::after_present(self);
@@ -14483,6 +14490,7 @@ impl Host {
             );
             self.log_video_memory("right after that change");
         }
+        crate::stutters::memory(own.Budget, own.CurrentUsage, shared.CurrentUsage);
         Some([own.Budget, own.CurrentUsage, shared.Budget, shared.CurrentUsage])
     }
 
