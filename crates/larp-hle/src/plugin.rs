@@ -677,6 +677,7 @@ mod tests {
     /// there are no steps. `LNX_PLUGIN_PRESSES=<what to press>`, words of
     /// `up down left right confirm next previous wait` with a comma between,
     /// and `shot:<name>` for a bitmap of the picture in `LNX_PANEL_SHOTS`.
+    /// What it replaces of the title's textures is said.
     #[test]
     fn a_real_plugin_starts_and_opens() {
         let given = |name: &str| std::env::var_os(name).map(PathBuf::from);
@@ -698,6 +699,7 @@ mod tests {
         // SAFETY: the tester's own plugin, and an image that stays.
         let plugin = unsafe { start(&file, &hash, image.as_ptr() as usize, image.len(), true) }
             .expect("it starts");
+        eprintln!("MEASURED {} pictures replaced", crate::modules::dstorage::stand_in::count());
         assert_eq!(plugin.key, 0x73);
         let input = plugin.input.expect("a menu");
         let poll = |held: u32, flags: u32| {
