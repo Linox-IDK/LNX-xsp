@@ -100,6 +100,8 @@ use windows::core::Interface;
 
 use crate::host::HostList;
 
+mod fresh;
+
 // D3D12_BARRIER_SYNC bits.
 pub(crate) const SYNC_NONE: u32 = 0;
 pub(crate) const SYNC_ALL: u32 = 0x1;
@@ -1215,6 +1217,8 @@ pub(crate) fn title_groups(list: &HostList, count: u32, groups: *const u8) -> bo
         });
         #[cfg(feature = "diagnostics")]
         stated(list, read);
+        // Discarded textures of the alias pool that shaders use next (`fresh`).
+        let zeroed = fresh::pick(read);
         for (texture, &(at, says)) in read.textures.iter().zip(&read.says) {
             list.stated(&read.copies[at], texture.sub, texture.layout[1], says);
         }
@@ -1225,6 +1229,9 @@ pub(crate) fn title_groups(list: &HostList, count: u32, groups: *const u8) -> bo
             #[cfg(feature = "diagnostics")]
             crate::passes::by(stats::SITE_TITLE);
             record(&list.list7, &read.kept, &read.textures);
+            if !zeroed.is_empty() {
+                fresh::zero(list, read, &zeroed);
+            }
             #[cfg(feature = "diagnostics")]
             recorded(list, stats::SITE_TITLE);
         }
