@@ -11,6 +11,7 @@
 - `launcher/package.ps1` puts a Windows package together.
 
 ### Changed
+- "Sharper textures with upscaler" (`LARP_MIP_BIAS=auto-soft` or `auto`) now does something: the game makes nearly all its samplers before the upscaler starts, so the bias was 0. It goes by the settings' render scale until then (`LNX_MIP_BIAS_EARLY=0` for the old way). Still off unless chosen; no shader is built again.
 - Less RAM: memory the program freed after a load, and upload heaps that stand empty, go back to Windows instead of being held (`LNX_HEAP_TIDY=0` for the old way).
 - Less RAM: shaders are kept compressed in memory once the start has made its pipelines, and unpacked when one is needed again (`LNX_SHADER_PACK=0` keeps them plain). Nothing goes to disk.
 - Less RAM: the start makes only the fade variants of pipelines that were really drawn in earlier runs, not one for every pipeline that could need it. A new one is made when it is first drawn, then kept and remembered (`LNX_DRAWN_VARIANTS=0` for the old way).
