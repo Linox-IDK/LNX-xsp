@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+### Added
+- The launcher does what the `.cmd` files did, and is what a package starts from (`LNX-xsp.exe`): folders, a safe start, a start with a detailed log, the intro video, the ultrawide mod, checks and fixes for this PC, the NVIDIA driver setting, when shaders are built and how long is left, settings as a file, a summary of each run, and problem reports.
+- Launcher: a key bindings page, and help.
+- Launcher: moving the shader cache copies every file and compares it with the original before the old one is removed. A stop or a fault leaves the old cache in use. A folder that already holds a cache can be used as it is.
+- `launcher/package.ps1` puts a Windows package together.
+
+### Changed
+- F10 and the launcher have the same six sections: Basics, Picture, World & light, Speed & memory, Controls, Fixes. Basics opens with the most used settings, each category says what is in it, and the settings most people change come first. Every setting is still there.
+- F10: F finds a setting by typing. Left/Right goes to the next category, Tab, Page Up/Down or LB/RB to the next section.
+- Launcher: three places (Play, Settings, Help & tools), a Back button, and a search over settings, keys and tools.
+- Going to another page or category is a blade passing over it (0.24 s; the next page can be picked at any moment). With Windows' animation effects off, F10 changes at once and the launcher fades. In F10 the blade only copies pictures already drawn.
+- The launcher needs the Microsoft Edge WebView2 Runtime (part of Windows 11), and says so if it is missing.
+- `launch.ps1` asks nothing any more, and reads the game's program and title ID from its `MicrosoftGame.config`. The NVIDIA driver setting is looked at by the launcher, which says what it changes before Windows asks for administrator rights.
+- A safe start renames another mod's `bin\dxgi.dll` to `dxgi.dll.off` instead of deleting it.
+
+### Removed
+- Every `.cmd` file, and the scripts only they used (`menu`, `configure`, `fix-gpu`, `report-issue`, `send-logs`, `shaders`, `share`).
+
 ## LNX-xsp 1.2.0 (16 Dec 2026)
 Every change has its own switch.
 

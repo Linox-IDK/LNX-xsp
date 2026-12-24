@@ -42,10 +42,6 @@
 > acum, resetare
 = next start
 > la repornire
-= Up/Down move     Left/Right tab     Enter change     Esc close
-> Sus/Jos mută    Stânga/Dreapta tab    Enter schimbă    Esc închide
-= Left/Right choose     Enter set     Esc cancel
-> Stânga/Dreapta alege     Enter setează     Esc anulează
 = Closes the game. Unsaved progress is lost: save in the game first.
 > Închide jocul. Progresul nesalvat se pierde: salvează întâi în joc.
 = Closes the game and starts it again, for settings that wait for the next start. Unsaved progress is lost: save in the game first.
@@ -938,10 +934,6 @@
 > germană
 = italian
 > italiană
-= Display
-> Afișaj
-= Upscaling & frames
-> Upscaling și cadre
 = Performance
 > Performanță
 = Video memory
@@ -982,3 +974,69 @@
 > Reflexii brute
 = Untested. For strong cards, and only with the upscaler on dlss-rr: reflections are traced at the full render size and cleaned by DLSS Ray Reconstruction alone, not by the game's own filter, for sharper ones. Costs frame rate and video memory (LNX_RAW_REFLECTIONS). Takes effect at the next start.
 > Netestat. Pentru plăci puternice și doar cu upscalerul pe dlss-rr: reflexiile sunt trasate la dimensiunea completă de randare și curățate doar de DLSS Ray Reconstruction, nu de filtrul jocului, ca să fie mai clare. Costă cadre și memorie video (LNX_RAW_REFLECTIONS). Se aplică la următoarea pornire.
+= Basics
+> Esențiale
+= World & light
+> Lume și lumină
+= Speed & memory
+> Viteză și memorie
+= Screen & HDR
+> Ecran și HDR
+= Upscaling
+> Upscaling
+= Frames & delay
+> Cadre și întârziere
+= Frame cap, field of view, brightness, HDR
+> Limită FPS, câmp vizual, luminozitate, HDR
+= DLSS, FSR, XeSS, sharpening
+> DLSS, FSR, XeSS, claritate
+= Frame generation, Reflex, pacing
+> Generare de cadre, Reflex, ritm
+= Blur, bloom, vignette, sharpness, colour
+> Blur, bloom, vignetă, claritate, culoare
+= Global light, fog, reflections, mirrors
+> Lumină globală, ceață, reflexii, oglinzi
+= Sun, lamps, grass, softness
+> Soare, lămpi, iarbă, finețe
+= Reflections and shadows by ray
+> Reflexii și umbre cu raze
+= Sharpness near and far
+> Claritate de aproape și de departe
+= Distance, trees, hair, particles
+> Distanță, copaci, păr, particule
+= Waves and reflections
+> Valuri și reflexii
+= Presets, processor, shader building
+> Presetări, procesor, shadere
+= Texture detail, for 8 to 12 GB cards
+> Detaliul texturilor, plăci de 8 - 12 GB
+= Driving camera, controller, first person
+> Camera la condus, controler, persoana întâi
+= Languages, button icons, background
+> Limbi, pictograme de butoane, fundal
+= For bugs: leave them unless told
+> Pentru erori: nu le schimba fără motiv
+= Most used
+> Cele mai folosite
+= What most players change. Each one is in its own category too.
+> Ce schimbă cei mai mulți. Fiecare este și în categoria ei.
+= Keyboard and mouse
+> Tastatură și mouse
+= Search
+> Căutare
+= Type what you look for: shadow, DLSS, memory.
+> Scrie ce cauți: umbră, DLSS, memorie.
+= Find a setting
+> Caută o setare
+= Type a word: it is looked for in every setting's name and explanation.
+> Scrie un cuvânt: este căutat în numele și explicația fiecărei setări.
+= Nothing found
+> Nimic găsit
+= No setting matches. Try one word, such as shadow or DLSS.
+> Nicio setare nu se potrivește. Încearcă un cuvânt, ca umbră sau DLSS.
+= Up/Down move     Left/Right category     Tab, LB/RB section     Enter change     F find     Esc close
+> Sus/Jos mută     Stânga/Dreapta categorie     Tab, LB/RB secțiune     Enter schimbă     F caută     Esc închide
+= Type a word     Up/Down move     Enter change     Esc back
+> Scrie un cuvânt     Sus/Jos mută     Enter schimbă     Esc înapoi
+= Left/Right choose     Enter set     Esc cancel
+> Stânga/Dreapta alege     Enter setează     Esc anulează

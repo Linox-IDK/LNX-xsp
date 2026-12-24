@@ -5,7 +5,7 @@
 use crate::install::Script;
 use crate::docs;
 use larp_game::settings::file::{self, File};
-use larp_game::settings::groups::Group;
+use larp_game::settings::groups::{Group, Place};
 use larp_game::settings::{SETTINGS, Setting, Target, parse, setting_with_hdr_steps};
 use std::sync::LazyLock;
 
@@ -37,6 +37,9 @@ pub struct Row {
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct Category {
     pub name: String,
+    /// The place it is in, by its name, and what is in it.
+    pub place: String,
+    pub about: String,
     pub rows: Vec<Row>,
 }
 
@@ -80,7 +83,7 @@ const START: &[StartOption] = &[
     StartOption {
         key: "keyboard",
         label: "Mouse and keyboard",
-        about: "Off if you play on a controller and want the mouse left alone. The keys are in bin\\bindings.ini.",
+        about: "Off if you play on a controller and want the mouse left alone. The keys themselves are under Keybinds.",
         choices: &["on", "off"],
     },
     StartOption {
@@ -202,12 +205,17 @@ pub fn view(files: &Files, script: &Script) -> Vec<Category> {
             locked: None,
         }
     });
-    let mut all = vec![Category { name: "Start".into(), rows: start.collect() }];
+    let mut all = Vec::new();
     let file = File::parse(&files.settings);
     for g in Group::ALL {
-        let rows = table().iter().filter(|s| Group::of(s) == g).map(|s| row(files, &file, script, s)).collect();
-        all.push(Category { name: g.name().into(), rows });
+        let mut of: Vec<_> = table().iter().filter(|s| Group::of(s) == g).collect();
+        of.sort_by_key(|s| Group::rank(s));
+        let rows = of.into_iter().map(|s| row(files, &file, script, s)).collect();
+        all.push(Category { name: g.name().into(), place: g.place().name().into(), about: g.about().into(), rows });
     }
+    let after = all.iter().rposition(|c| c.place == Place::Speed.name()).map_or(all.len(), |i| i + 1);
+    let about = "Shader building, memory budget, log".into();
+    all.insert(after, Category { name: "At the start".into(), place: Place::Speed.name().into(), about, rows: start.collect() });
     all
 }
 

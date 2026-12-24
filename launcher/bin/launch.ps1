@@ -1,61 +1,42 @@
-# Starts the game with the program in this folder, in its window, and waits for it to end. Started by
-# series-x.cmd (the game sees an Xbox Series X) and series-s.cmd (which passes -SeriesS); both hand on
-# -Intro, which keeps the game's intro video.
+# Starts the game with the program in this folder and waits for it to end. The launcher runs it (LNX-xsp.exe, in
+# the folder above) and shows what it says; it asks nothing itself.
 #
-# The game's folder is read from game-dir.txt (configure.cmd writes it), the frame-rate cap and the
-# stream budget from options.ini, both in the package's folder, at each launch. The shader cache, the
-# game's saves and settings, and the log stay there too: cache\, data\, logs\play.log (written anew at
-# each launch).
-param([switch]$Intro, [switch]$SeriesS, [string]$Resolution, [switch]$ChooseCache, [switch]$Diag, [switch]$Safe)
+#   -SeriesS      the game sees an Xbox Series S, else a Series X
+#   -Resolution   the picture's size, as 1920x1080 (else the one saved in the F10 menu)
+#   -Intro        keeps the game's intro video
+#   -Safe         without the default switches, extra-env.txt and a dxgi.dll mod
+#   -Diag         a detailed log, with the card's own times
+#
+# The game's folder is read from game-dir.txt, the frame-rate cap and the stream budget from options.ini, both in
+# the package's folder, and the shader cache's folder from cache-dir.txt; the launcher writes all three. Saves,
+# settings and logs are in %APPDATA%\GimzzyLarp.
+param([switch]$Intro, [switch]$SeriesS, [string]$Resolution, [switch]$Diag, [switch]$Safe)
 $ErrorActionPreference = 'Stop'
+# The launcher shows this line.
+trap { Write-Host "NOT STARTED: $($_.Exception.Message)"; exit 1 }
 $bin = $PSScriptRoot
 $here = Split-Path -Parent $bin
+. (Join-Path $bin 'game-config.ps1')
 
-# GIMZZY: where the shader cache goes. Asked before it is first built, and kept in
-# %APPDATA%\GimzzyLarp\cache-dir.txt; change-cache.cmd asks again.
+# GIMZZY: where the shader cache goes: "default" (cache\ in the package's folder) or a path.
 $pick = Join-Path $env:APPDATA 'GimzzyLarp\cache-dir.txt'
 $local = Join-Path $here 'cache'
 $cache = $null
-if (-not $ChooseCache -and (Test-Path -LiteralPath $pick)) {
+if (Test-Path -LiteralPath $pick) {
     $saved = "$(Get-Content -LiteralPath $pick -Encoding UTF8 -TotalCount 1)".Trim()
     if ($saved -eq 'default') { $cache = $local }
     elseif ($saved -and (Test-Path -LiteralPath (Split-Path -Qualifier $saved))) { $cache = $saved }
-    else { Write-Host "shader cache: the saved folder '$saved' is not there" -ForegroundColor Yellow }
+    else { throw "the shader cache's folder '$saved' is not there: connect its drive, or choose another folder in the launcher (Files)" }
 }
-if (-not $cache) {
-    Write-Host ''
-    Write-Host 'Where should the shader cache go? It grows to several GB.' -ForegroundColor Cyan
-    Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Free } | ForEach-Object { Write-Host ("  {0}:  {1:N0} GB free" -f $_.Name, ($_.Free / 1GB)) }
-    Write-Host "  1. This game folder ($local)"
-    Write-Host '  2. Another drive or folder'
-    do { $n = "$(Read-Host 'Number (Enter = 1)')".Trim() } until ($n -in '', '1', '2')
-    if ($n -eq '2') {
-        do {
-            $to = "$(Read-Host 'Folder, as D:\LarpCache (Enter = cancel)')".Trim().Trim('"')
-            $ok = $to -eq '' -or ($to -match '^[A-Za-z]:\\' -and (Test-Path -LiteralPath $to.Substring(0, 3)))
-            if (-not $ok) { Write-Host 'Type a full path on a drive that exists.' }
-        } until ($ok)
-        if ($to) { $cache = Join-Path $to 'GimzzyLarpCache' }
-    }
-    if (-not $cache) { $cache = $local }
-    # A cache built here before goes along, into an empty folder only.
-    if ($cache -ne $local -and (Test-Path -LiteralPath $local) -and -not $cache.StartsWith("$local\", 'OrdinalIgnoreCase') -and -not (Get-ChildItem -LiteralPath $cache -Force -ErrorAction SilentlyContinue)) {
-        Write-Host "shader cache: moving what is already built to $cache (can take a few minutes)"
-        robocopy $local $cache /E /MOVE /NFL /NDL /NJH /NJS /NP /R:1 /W:1 | Out-Null
-        if ($LASTEXITCODE -ge 8) { throw "moving the shader cache failed (robocopy $LASTEXITCODE): it is partly in $local and partly in $cache" }
-    }
-    New-Item -ItemType Directory -Force (Split-Path -Parent $pick), $cache | Out-Null
-    Set-Content -LiteralPath $pick -Encoding UTF8 -Value $(if ($cache -eq $local) { 'default' } else { $cache })
-}
+if (-not $cache) { throw 'choose where the shader cache goes in the launcher first (Files)' }
 Write-Host "shader cache: $cache"
-if ($ChooseCache) { exit 0 }
-
 
 $gameFile = Join-Path $here 'game-dir.txt'
-if (-not (Test-Path $gameFile)) { throw 'no game-dir.txt: run configure.cmd first' }
+if (-not (Test-Path $gameFile)) { throw "choose the game's folder in the launcher first (Files)" }
 $gameDir = (Get-Content $gameFile -TotalCount 1).Trim()
-$title = Join-Path $gameDir 'game_scarlett_master.exe'
-if (-not (Test-Path -LiteralPath $title)) { throw "no game at ${title}: run configure.cmd again" }
+$title = Get-GameExe $gameDir
+$titleId = Get-TitleId $here
+if (-not $title -or -not $titleId) { throw "no game in ${gameDir}: choose its folder again in the launcher (Files)" }
 
 # options.ini: `key = value` lines, `;` starts a comment. A key left out keeps the value below.
 $ini = Join-Path $here 'options.ini'
@@ -91,7 +72,11 @@ if ($opt['shader_wait'] -notin 'full', 'skip') { throw "${ini}: shader_wait is f
 # Only these switches: none taken over from the shell this is started in.
 Get-ChildItem env:LARP_* | ForEach-Object { Remove-Item "env:$($_.Name)" }
 $extraEnv = Join-Path $PSScriptRoot 'extra-env.txt'
-if ($Safe) { Remove-Item -LiteralPath (Join-Path $PSScriptRoot 'dxgi.dll') -Force -ErrorAction SilentlyContinue }
+if ($Safe -and (Test-Path -LiteralPath (Join-Path $bin 'dxgi.dll'))) {
+    # Another program's: put aside, not deleted. (The launcher takes the ultrawide mod's out itself.)
+    Move-Item -LiteralPath (Join-Path $bin 'dxgi.dll') -Destination (Join-Path $bin 'dxgi.dll.off') -Force
+    Write-Host 'SAFE START: bin\dxgi.dll (a mod) was renamed to dxgi.dll.off; rename it back to use it again'
+}
 if ($Safe) { $env:LARP_DEFAULTS = 'off'; Write-Host 'SAFE START: every default switch and extra-env.txt are off' }
 elseif (Test-Path $extraEnv) { foreach ($ln in Get-Content $extraEnv) { if ($ln -match '^\s*((?:LARP|LNX)_\w+)\s*=\s*(.*?)\s*$') { Set-Item -Path "env:$($Matches[1])" -Value $Matches[2] } } }
 $env:LARP_CACHE_DIR = $cache
@@ -109,7 +94,7 @@ if (-not (Test-Path $env:LARP_DATA_DIR) -and (Test-Path $oldData)) {
     Write-Host "saves: copied from $oldData to $($env:LARP_DATA_DIR)"
 }
 # GIMZZY: the frame cap is set in the F10 menu. A settings.ini from before gets options.ini's value once.
-$settings = Join-Path $env:LARP_DATA_DIR '7952987A\settings.ini'
+$settings = Join-Path $env:LARP_DATA_DIR "$titleId\settings.ini"
 if (Test-Path $settings) {
     $text = [IO.File]::ReadAllText($settings)
     $new = $text -replace '(?m)^frame_rate = default(?=\r?$)', "frame_rate = $($opt['frame_rate'])"
@@ -163,45 +148,6 @@ Write-Host "game: $title, as an Xbox Series $(if ($SeriesS) { 'S' } else { 'X' }
 Write-Host "options.ini: $($opt['frame_rate']) frames a second, stream budget $($opt['stream_budget'])"
 Write-Host "saves: $($env:LARP_DATA_DIR)"
 Write-Host "log:  $log"
-# GIMZZY V4.5: the NVIDIA driver setting is checked at EVERY start, not only the first. A clean driver
-# reinstall (or an NVIDIA profile reset) wipes it, and without it the game crashes (device removed).
-# nvidia-profile.ps1 -Status only reads: exit 0 = set (or no NVIDIA driver), 1 = missing.
-$nvapi = Join-Path $env:SystemRoot 'System32\nvapi64.dll'
-if (-not $ChooseCache -and (Test-Path -LiteralPath $nvapi)) {
-    $nvAsked = Join-Path $env:APPDATA 'GimzzyLarp\nvidia-asked.txt'
-    $nvScript = Join-Path $bin 'nvidia-profile.ps1'
-    $nvCmd = Join-Path $here 'nvidia-profile.cmd'
-    try {
-        $nvWhy = "$(& powershell -NoProfile -ExecutionPolicy Bypass -File $nvScript -Status)"
-        $nvState = $LASTEXITCODE
-    } catch { $nvState = 0; $nvWhy = '' }
-    if ($nvState -eq 2) { Write-Host "NVIDIA setting: $nvWhy" -ForegroundColor Yellow }
-    if ($nvState -eq 1) {
-        $nvSaid = if (Test-Path -LiteralPath $nvAsked) { "$(Get-Content -LiteralPath $nvAsked -TotalCount 1)" } else { '' }
-        Write-Host ''
-        Write-Host 'The NVIDIA driver setting the game needs is MISSING (a clean driver install removes it).' -ForegroundColor Yellow
-        Write-Host "  why: $nvWhy" -ForegroundColor Yellow
-        if ($nvSaid -like '*no*') {
-            Write-Host 'You said no to it earlier. If the game crashes, run nvidia-profile.cmd (asks for administrator).' -ForegroundColor Yellow
-        } else {
-            Write-Host 'Setting it again now: Windows will ask for administrator rights, answer Yes.' -ForegroundColor Cyan
-            try {
-                Start-Process -FilePath $nvCmd -Verb RunAs -Wait
-                $nvWhy = "$(& powershell -NoProfile -ExecutionPolicy Bypass -File $nvScript -Status)"
-                if ($LASTEXITCODE -eq 0) { Write-Host "NVIDIA setting: $nvWhy" -ForegroundColor Green }
-                else {
-                    Write-Host "NVIDIA setting: still missing ($nvWhy)." -ForegroundColor Red
-                    Write-Host '  1. Run nvidia-profile.cmd, answer Yes, and read the line it prints (send it when asking for help).' -ForegroundColor Red
-                    Write-Host '  2. NVIDIA App: turn off automatic game optimization, it can undo the setting.' -ForegroundColor Red
-                    Write-Host '  3. Manual fix: NVIDIA Profile Inspector, profile with larp.exe, setting 0x001ABC0F = 0x40000000, Apply.' -ForegroundColor Red
-                }
-            } catch {
-                Write-Host "NVIDIA setting not set: $($_.Exception.Message). The game may crash; run nvidia-profile.cmd." -ForegroundColor Red
-            }
-        }
-    }
-}
-
 # LNX-xsp: the newest release on GitHub, looked up at most once a day (3 s at most), for F10's
 # "Update available" line. Only the public release list is read. LARP_NO_UPDATE_CHECK=1 turns it off.
 if ($env:LARP_NO_UPDATE_CHECK -ne '1') {
@@ -244,7 +190,7 @@ if ($env:LARP_NO_REBAR_CHECK -ne '1') {
 # Exit code 199 is F10 > Misc > Restart now: start the game again.
 do {
     # The saves and settings, copied before each start; the last 5 copies are kept.
-    $titleData = Join-Path $env:LARP_DATA_DIR '7952987A'
+    $titleData = Join-Path $env:LARP_DATA_DIR $titleId
     if (Test-Path (Join-Path $titleData 'saves')) {
         try {
             $backups = Join-Path $home_ 'save-backups'
@@ -284,12 +230,12 @@ Write-Host "exit $($p.ExitCode)"
     $again = $p.ExitCode -eq 199
     if ($again) { Copy-Item -LiteralPath $log -Destination (Join-Path $logs 'play-before-restart.log') -Force; Write-Host 'restarting the game'; Start-Sleep -Seconds 2 }
 } while ($again)
-# The game died: say what the number means, and offer the log zip. (-1073741510: the window was closed.)
+# The game died: say what the number means. (-1073741510: the window was closed.)
 if ($p.ExitCode -ne 0 -and $p.ExitCode -ne -1073741510) {
     $why = switch ($p.ExitCode) {
-        -1073741819 { 'Memory access crash. Try: nvidia-profile.cmd, no ultrawide mod, close overlays (Afterburner, ReShade, recorders), then play-safe.cmd.' }
-        -1073740791 { 'The graphics driver stopped the game. Run fix-gpu.cmd.' }
-        -2147483645 { 'Stopped at start or on an internal check. Pick No for the ultrawide mod, and try Series X.' }
+        -1073741819 { 'Memory access crash. Try the NVIDIA setting (Help & tools), no ultrawide mod, no overlays (Afterburner, ReShade, recorders), then a safe start.' }
+        -1073740791 { 'The graphics driver stopped the game. See Help & tools, Check this PC.' }
+        -2147483645 { 'Stopped at start or on an internal check. Turn the ultrawide mod off, and try Series X.' }
         -2005270523 { 'The graphics card was reset (device removed). Update the driver, remove any overclock.' }
         -2005270522 { 'The graphics card hung. Update the driver, remove any overclock, lower the settings.' }
         -1073741515 { 'A file the game needs is missing. Unzip the whole download again.' }
@@ -329,11 +275,5 @@ if ($p.ExitCode -ne 0 -and $p.ExitCode -ne -1073741510) {
     Write-Host "THE GAME CLOSED WITH ERROR $($p.ExitCode)" -ForegroundColor Red
     Write-Host "crash log kept: $crashes" -ForegroundColor DarkGray
     Write-Host $why -ForegroundColor Yellow
-    try {
-        if ((Read-Host 'Make a zip of the log on your Desktop for a bug report? (y/n)') -match '^\s*y') {
-            & (Join-Path $PSScriptRoot 'send-logs.ps1')
-        }
-    }
-    catch { }
 }
 exit $p.ExitCode

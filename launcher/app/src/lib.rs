@@ -1,10 +1,18 @@
 //! The launcher's logic, apart from its window (`main.rs`).
 
+pub mod cache;
 pub mod card;
+pub mod check;
 pub mod docs;
 pub mod install;
+pub mod keys;
 pub mod log;
 pub mod model;
+pub mod nvidia;
 pub mod play;
 pub mod presets;
+pub mod report;
+pub mod share;
 pub mod store;
+pub mod ultrawide;
+pub mod win;

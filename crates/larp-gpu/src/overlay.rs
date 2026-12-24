@@ -24,6 +24,8 @@ pub use lang::{LANGUAGES, tr, tr_in, tr_value};
 pub(crate) mod notice;
 pub mod perf;
 mod picture;
+mod wipe;
+pub use wipe::Wipe;
 
 /// Release shown by the in-game panels and their dialogs.
 pub const RELEASE_VERSION: &str = "V4.5.2";
@@ -347,8 +349,8 @@ unsafe fn encode_with_pq(picture: &Picture, texel: Texel, pq: Option<f32>, to: *
 
 /// The panel to draw at `place`: its number, its picture and its scale
 /// (`scale_of` gives it, or none if the panel does not fit), unless it is the
-/// one numbered `drawn`. Drawn outside the place's lock, which [`show`] takes.
-fn picture(place: Place, drawn: u64, scale_of: impl FnOnce(&Panel) -> Option<f32>) -> Option<(u64, Picture, f32)> {
+/// one numbered `drawn`; and how it comes in. Drawn outside the place's lock, which [`show`] takes.
+fn picture(place: Place, drawn: u64, scale_of: impl FnOnce(&Panel) -> Option<f32>) -> Option<(u64, Picture, f32, Option<Wipe>)> {
     let (number, panel) = {
         let panel = SLOTS[place as usize].panel.lock().unwrap_or_else(|e| e.into_inner());
         let (number, panel) = panel.as_ref()?;
@@ -358,7 +360,7 @@ fn picture(place: Place, drawn: u64, scale_of: impl FnOnce(&Panel) -> Option<f32
         (*number, panel.clone())
     };
     let scale = scale_of(&panel)?;
-    Some((number, draw::raster(&panel, scale), scale))
+    Some((number, draw::raster(&panel, scale), scale, panel.wipe))
 }
 
 pub(crate) use copy::record;
@@ -389,7 +391,10 @@ fn on_panel(placed: (u32, u32, f32, u32, u32), at: (i32, i32), client: (i32, i32
 /// Draws `panel` to a bitmap file, for looking at it without the game (tests).
 #[doc(hidden)]
 pub fn save_bitmap(panel: &Panel, scale: f32, path: &std::path::Path) {
-    let p = draw::raster(panel, scale);
+    write_bitmap(&draw::raster(panel, scale), path);
+}
+
+fn write_bitmap(p: &Picture, path: &std::path::Path) {
     let pitch = (p.width as usize * 3).next_multiple_of(4);
     let size = 54 + pitch * p.height as usize;
     let mut out = Vec::with_capacity(size);
@@ -403,6 +408,14 @@ pub fn save_bitmap(panel: &Panel, scale: f32, path: &std::path::Path) {
         out.resize(from + pitch, 0);
     }
     std::fs::write(path, out).expect("the bitmap written");
+}
+
+/// [`save_bitmap`] of `new` coming in over `old`, `t` of the way (tests).
+#[doc(hidden)]
+pub fn save_wipe(old: &Panel, new: &Panel, scale: f32, t: f32, path: &std::path::Path) {
+    let (old, drawn) = (draw::raster(old, scale), draw::raster(new, scale));
+    let wipe = new.wipe.expect("a panel that wipes in");
+    write_bitmap(&wipe::composed(&old, &drawn, scale, wipe, t), path);
 }
 
 /// How long `panel` takes to draw (tests).
@@ -445,7 +458,11 @@ mod copy {
     use windows::Win32::Graphics::Direct3D12::*;
     use windows::Win32::Graphics::Dxgi::Common::*;
 
-    use super::{PLACES, Panel, Place, SLOTS, Texel, encode, middle_scale, picture};
+    use super::wipe::{From, Part, Running, parts, strip};
+    use super::{PLACES, Panel, Picture, Place, SLOTS, Texel, encode, middle_scale, picture};
+
+    /// A picture in an upload buffer, laid out as a texture.
+    type Laid = (ID3D12Resource, D3D12_PLACED_SUBRESOURCE_FOOTPRINT);
 
     /// A place's drawn panel: an upload buffer laid out as a texture of the
     /// back buffer's format, for one output, and the number of the panel in
@@ -453,13 +470,36 @@ mod copy {
     /// on with the lists that copy from it.
     struct Drawn {
         output: (u32, u32, i32),
-        buffer: Option<(ID3D12Resource, D3D12_PLACED_SUBRESOURCE_FOOTPRINT)>,
+        buffer: Option<Laid>,
         number: u64,
         /// How far the picture stands in from the output's edges (the
         /// corner's panel).
         inset: u32,
         /// The scale it was drawn at.
         scale: f32,
+        /// The panel before this one while the blade goes over it, and the blade.
+        wiped: Option<(Running, Laid)>,
+        blade: Option<Laid>,
+    }
+
+    /// How `picture` lies in a buffer of its own.
+    fn footprint(picture: &Picture, format: DXGI_FORMAT, texel: Texel) -> D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
+        let pitch = (picture.width * texel.bytes() as u32).next_multiple_of(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT);
+        D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
+            Offset: 0,
+            Footprint: D3D12_SUBRESOURCE_FOOTPRINT { Format: format, Width: picture.width, Height: picture.height, Depth: 1, RowPitch: pitch },
+        }
+    }
+
+    /// `picture` in a new upload buffer.
+    fn lay(host: &crate::host::Host, picture: &Picture, format: DXGI_FORMAT, texel: Texel) -> Option<Laid> {
+        let footprint = footprint(picture, format, texel);
+        let pitch = footprint.Footprint.RowPitch;
+        let (resource, data) = host.upload_buffer(crate::hostmem::Pool::Upload, u64::from(pitch) * u64::from(picture.height))?;
+        // SAFETY: the new buffer, mapped, is `pitch` bytes a row for the
+        // picture's rows, and nothing reads it yet.
+        unsafe { encode(picture, texel, data, pitch as usize) };
+        Some((resource, footprint))
     }
 
     /// Between the corner's panel and the output's edges, before scaling.
@@ -508,6 +548,7 @@ mod copy {
             .iter()
             .filter(|&&place| SLOTS[place as usize].shown.load(std::sync::atomic::Ordering::Acquire))
             .filter_map(|&place| record_one(host, list, back, format, texel, width, height, place))
+            .flatten()
             .collect();
         (!buffers.is_empty()).then_some(buffers)
     }
@@ -523,13 +564,13 @@ mod copy {
         width: u32,
         height: u32,
         place: Place,
-    ) -> Option<ID3D12Resource> {
+    ) -> Option<Vec<ID3D12Resource>> {
         let mut drawn = DRAWN[place as usize].lock().unwrap_or_else(|e| e.into_inner());
         let output = (width, height, format.0);
         if drawn.as_ref().is_some_and(|d| d.output != output) {
             *drawn = None;
         }
-        let d = drawn.get_or_insert_with(|| Drawn { output, buffer: None, number: 0, inset: 0, scale: 0.0 });
+        let d = drawn.get_or_insert_with(|| Drawn { output, buffer: None, number: 0, inset: 0, scale: 0.0, wiped: None, blade: None });
         let scale_of = |panel: &Panel| match place {
             Place::Middle => Some(middle_scale(panel, width, height)),
             Place::Corner | Place::Top => {
@@ -540,24 +581,21 @@ mod copy {
                 (scale > 0.3).then_some(scale)
             }
         };
-        if let Some((number, picture, scale)) = picture(place, d.number, scale_of) {
-            let pitch = (picture.width as u64 * texel.bytes() as u64)
-                .next_multiple_of(u64::from(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT));
-            let (resource, data) = host.upload_buffer(crate::hostmem::Pool::Upload, pitch * u64::from(picture.height))?;
-            let footprint = D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
-                Offset: 0,
-                Footprint: D3D12_SUBRESOURCE_FOOTPRINT {
-                    Format: format,
-                    Width: picture.width,
-                    Height: picture.height,
-                    Depth: 1,
-                    RowPitch: pitch as u32,
-                },
-            };
-            // SAFETY: the new buffer, mapped, is `pitch` bytes a row for the
-            // picture's rows, and nothing reads it yet.
-            unsafe { encode(&picture, texel, data, pitch as usize) };
-            d.buffer = Some((resource, footprint));
+        if let Some((number, picture, scale, wipe)) = picture(place, d.number, scale_of) {
+            let laid = lay(host, &picture, format, texel)?;
+            let before = d.buffer.replace(laid).filter(|(_, f)| (f.Footprint.Width, f.Footprint.Height) == (picture.width, picture.height));
+            if d.scale != scale {
+                (d.wiped, d.blade) = (None, None);
+            }
+            // A page change under a blade just on its way goes behind that one.
+            if let (Some(wipe), Some(before)) = (wipe, before)
+                && !d.wiped.as_ref().is_some_and(|(w, _)| w.goes_on() && w.wipe.forward == wipe.forward)
+            {
+                d.wiped = Running::start(wipe).map(|w| (w, before));
+                if d.blade.is_none() && d.wiped.is_some() {
+                    d.blade = lay(host, &strip(scale), format, texel);
+                }
+            }
             d.number = number;
             d.scale = scale;
             d.inset = if place == Place::Middle { 0 } else { (CORNER_INSET * scale) as u32 };
@@ -576,6 +614,42 @@ mod copy {
         if place == Place::Middle {
             *super::PLACED_AT.lock().unwrap_or_else(|e| e.into_inner()) = Some((x, y, d.scale, width, height));
         }
+        if d.wiped.as_ref().is_some_and(|(w, _)| w.at().is_none()) {
+            d.wiped = None;
+        }
+        if let (Some((running, old)), Some(blade), Some(new)) = (&d.wiped, &d.blade, &d.buffer)
+            && let Some(t) = running.at()
+        {
+            copy_wiped(list, back, (x, y), &parts([f.Width, f.Height], d.scale, running.wipe, t), [new, old, blade]);
+            return Some(vec![new.0.clone(), old.0.clone(), blade.0.clone()]);
+        }
+        copy_box(list, back, (x, y), (buffer, footprint), None);
+        Some(vec![buffer.clone()])
+    }
+
+    /// Records the copies of a wipe's boxes, each from its own of the three pictures.
+    fn copy_wiped(list: &ID3D12GraphicsCommandList, back: &ID3D12Resource, (x, y): (u32, u32), all: &[Part], [new, old, blade]: [&Laid; 3]) {
+        for part in all {
+            let from = match part.from {
+                From::New => new,
+                From::Old => old,
+                From::Blade => blade,
+            };
+            let [l, top, r, bottom] = part.at;
+            let [sx, sy] = part.source;
+            let of = D3D12_BOX { left: sx, top: sy, front: 0, right: sx + r - l, bottom: sy + bottom - top, back: 1 };
+            copy_box(list, back, (x + l, y + top), (&from.0, &from.1), Some(&of));
+        }
+    }
+
+    /// Records the copy of a picture, or of a box of it, to `(x, y)` of `back`, where it has room.
+    fn copy_box(
+        list: &ID3D12GraphicsCommandList,
+        back: &ID3D12Resource,
+        (x, y): (u32, u32),
+        (buffer, footprint): (&ID3D12Resource, &D3D12_PLACED_SUBRESOURCE_FOOTPRINT),
+        part: Option<&D3D12_BOX>,
+    ) {
         let from = D3D12_TEXTURE_COPY_LOCATION {
             // SAFETY: a borrowed pointer the location never releases.
             pResource: unsafe { std::mem::transmute_copy(buffer) },
@@ -589,10 +663,126 @@ mod copy {
             Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 },
         };
         // SAFETY: an open list; the back buffer is a copy destination and
-        // holds the footprint at (x, y); the caller keeps the buffer until
+        // holds the box at (x, y); the caller keeps the buffer until
         // the list has run.
-        unsafe { list.CopyTextureRegion(&to, x, y, 0, &from, None) };
-        Some(buffer.clone())
+        unsafe { list.CopyTextureRegion(&to, x, y, 0, &from, part.map(std::ptr::from_ref)) };
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_12_0;
+        use windows::core::Interface;
+
+        use super::super::wipe::{Wipe, composed};
+        use super::*;
+
+        /// The copies as recorded, run on the card and read back: the same picture as put together here.
+        #[test]
+        #[ignore = "requires a hardware D3D12 adapter"]
+        fn the_card_puts_a_wipe_together_as_the_processor_does() {
+            const FORMAT: DXGI_FORMAT = DXGI_FORMAT_R8G8B8A8_UNORM;
+            let mut device: Option<ID3D12Device> = None;
+            // SAFETY: plain creations on a device of our own; every buffer is as large as what is written to it.
+            unsafe {
+                if let Ok(debug) = {
+                    let mut d: Option<ID3D12Debug> = None;
+                    D3D12GetDebugInterface(&mut d).map(|()| d.unwrap())
+                } {
+                    debug.EnableDebugLayer();
+                    println!("the debug layer looks on");
+                }
+                D3D12CreateDevice(None, D3D_FEATURE_LEVEL_12_0, &mut device).unwrap();
+                let device = device.unwrap();
+                let queue: ID3D12CommandQueue = device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC::default()).unwrap();
+                let allocator: ID3D12CommandAllocator = device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT).unwrap();
+                let list: ID3D12GraphicsCommandList = device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocator, None).unwrap();
+                let make = |heap, dimension, width: u64, height, format, layout, state| {
+                    let desc = D3D12_RESOURCE_DESC {
+                        Dimension: dimension,
+                        Width: width,
+                        Height: height,
+                        DepthOrArraySize: 1,
+                        MipLevels: 1,
+                        Format: format,
+                        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                        Layout: layout,
+                        ..Default::default()
+                    };
+                    let heap = D3D12_HEAP_PROPERTIES { Type: heap, ..Default::default() };
+                    let mut made: Option<ID3D12Resource> = None;
+                    device.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, state, None, &mut made).unwrap();
+                    made.unwrap()
+                };
+                let buffer = |heap, size, state| make(heap, D3D12_RESOURCE_DIMENSION_BUFFER, size, 1, DXGI_FORMAT_UNKNOWN, D3D12_TEXTURE_LAYOUT_ROW_MAJOR, state);
+                let laid = |p: &Picture| -> Laid {
+                    let f = footprint(p, FORMAT, Texel::Rgba8);
+                    let b = buffer(D3D12_HEAP_TYPE_UPLOAD, u64::from(f.Footprint.RowPitch * p.height), D3D12_RESOURCE_STATE_GENERIC_READ);
+                    let mut data = std::ptr::null_mut();
+                    b.Map(0, None, Some(&mut data)).unwrap();
+                    encode(p, Texel::Rgba8, data.cast(), f.Footprint.RowPitch as usize);
+                    (b, f)
+                };
+                // A panel for 1440 rows, each pixel its own.
+                let scale = 4.0 / 3.0;
+                let (width, height) = ((1240.0 * scale) as u32, (720.0 * scale) as u32);
+                let page = |k: u32| Picture { width, height, pixels: (0..width * height).map(|i| [(i % 251) as u8, (i / 251 % 255) as u8, k as u8]).collect() };
+                let (old, new, blade) = (page(10), page(200), strip(scale));
+                let sources = [&new, &old, &blade].map(laid);
+                let back = make(
+                    D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_DIMENSION_TEXTURE2D, u64::from(width), height, FORMAT,
+                    D3D12_TEXTURE_LAYOUT_UNKNOWN, D3D12_RESOURCE_STATE_COPY_DEST,
+                );
+                let wipe = Wipe { top: 106.0, left: 248.0, right: 1023.0, forward: true };
+                let all = parts([width, height], scale, wipe, 0.3);
+                let began = std::time::Instant::now();
+                copy_wiped(&list, &back, (0, 0), &all, sources.each_ref());
+                println!("MEASURED {} copies recorded in {:?}", all.len(), began.elapsed());
+                let to = D3D12_RESOURCE_BARRIER {
+                    Type: D3D12_RESOURCE_BARRIER_TYPE_TRANSITION,
+                    Anonymous: D3D12_RESOURCE_BARRIER_0 {
+                        Transition: std::mem::ManuallyDrop::new(D3D12_RESOURCE_TRANSITION_BARRIER {
+                            pResource: std::mem::transmute_copy(&back),
+                            Subresource: 0,
+                            StateBefore: D3D12_RESOURCE_STATE_COPY_DEST,
+                            StateAfter: D3D12_RESOURCE_STATE_COPY_SOURCE,
+                        }),
+                    },
+                    ..Default::default()
+                };
+                list.ResourceBarrier(&[to]);
+                let f = footprint(&new, FORMAT, Texel::Rgba8);
+                let pitch = f.Footprint.RowPitch as usize;
+                let read = buffer(D3D12_HEAP_TYPE_READBACK, (pitch * height as usize) as u64, D3D12_RESOURCE_STATE_COPY_DEST);
+                let from = D3D12_TEXTURE_COPY_LOCATION {
+                    pResource: std::mem::transmute_copy(&back),
+                    Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
+                    Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 },
+                };
+                let to = D3D12_TEXTURE_COPY_LOCATION {
+                    pResource: std::mem::transmute_copy(&read),
+                    Type: D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
+                    Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { PlacedFootprint: f },
+                };
+                list.CopyTextureRegion(&to, 0, 0, 0, &from, None);
+                list.Close().expect("the copies are as D3D12 wants them");
+                queue.ExecuteCommandLists(&[Some(list.cast().unwrap())]);
+                let fence: ID3D12Fence = device.CreateFence(0, D3D12_FENCE_FLAG_NONE).unwrap();
+                queue.Signal(&fence, 1).unwrap();
+                while fence.GetCompletedValue() < 1 {
+                    std::thread::yield_now();
+                }
+                device.GetDeviceRemovedReason().unwrap();
+                let mut data = std::ptr::null_mut();
+                read.Map(0, None, Some(&mut data)).unwrap();
+                let want = composed(&old, &new, scale, wipe, 0.3);
+                for y in 0..height as usize {
+                    let row = std::slice::from_raw_parts(data.cast::<[u8; 4]>().byte_add(y * pitch), width as usize);
+                    for (x, got) in row.iter().enumerate() {
+                        assert_eq!(got[..3], want.pixels[y * width as usize + x], "at ({x}, {y})");
+                    }
+                }
+            }
+        }
     }
 }
 

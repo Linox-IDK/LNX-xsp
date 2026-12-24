@@ -90,6 +90,8 @@ pub struct Panel {
     /// The first so many items are its ground: the same at the next drawing,
     /// most likely, and so kept drawn.
     pub ground: usize,
+    /// Comes in behind a blade, in place of the panel before it.
+    pub wipe: Option<super::Wipe>,
 }
 
 impl Panel {

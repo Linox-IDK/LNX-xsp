@@ -42,10 +42,6 @@
 > ora, si azzera
 = next start
 > prossimo avvio
-= Up/Down move     Left/Right tab     Enter change     Esc close
-> Su/Giù muovi   Sin/Des scheda   Invio cambia   Esc chiudi
-= Left/Right choose     Enter set     Esc cancel
-> Sin/Des scegli     Invio imposta     Esc annulla
 = Closes the game. Unsaved progress is lost: save in the game first.
 > Chiude il gioco. I progressi non salvati vanno persi: salva prima nel gioco.
 = Closes the game and starts it again, for settings that wait for the next start. Unsaved progress is lost: save in the game first.
@@ -938,10 +934,6 @@
 > tedesco
 = italian
 > italiano
-= Display
-> Schermo
-= Upscaling & frames
-> Upscaling e frame
 = Performance
 > Prestazioni
 = Video memory
@@ -982,3 +974,69 @@
 > Riflessi grezzi
 = Untested. For strong cards, and only with the upscaler on dlss-rr: reflections are traced at the full render size and cleaned by DLSS Ray Reconstruction alone, not by the game's own filter, for sharper ones. Costs frame rate and video memory (LNX_RAW_REFLECTIONS). Takes effect at the next start.
 > Non provato. Per schede potenti, e solo con l'upscaler su dlss-rr: i riflessi sono tracciati alla dimensione di rendering piena e puliti dal solo DLSS Ray Reconstruction, non dal filtro del gioco, per averli più nitidi. Costa frame e memoria video (LNX_RAW_REFLECTIONS). Vale dal prossimo avvio.
+= Basics
+> Essenziali
+= World & light
+> Mondo e luce
+= Speed & memory
+> Velocità e memoria
+= Screen & HDR
+> Schermo e HDR
+= Upscaling
+> Upscaling
+= Frames & delay
+> Fotogrammi e ritardo
+= Frame cap, field of view, brightness, HDR
+> Limite FPS, campo visivo, luminosità, HDR
+= DLSS, FSR, XeSS, sharpening
+> DLSS, FSR, XeSS, nitidezza
+= Frame generation, Reflex, pacing
+> Generazione fotogrammi, Reflex, ritmo
+= Blur, bloom, vignette, sharpness, colour
+> Sfocatura, bloom, vignettatura, nitidezza, colore
+= Global light, fog, reflections, mirrors
+> Luce globale, nebbia, riflessi, specchi
+= Sun, lamps, grass, softness
+> Sole, lampade, erba, morbidezza
+= Reflections and shadows by ray
+> Riflessi e ombre con raggi
+= Sharpness near and far
+> Nitidezza da vicino e da lontano
+= Distance, trees, hair, particles
+> Distanza, alberi, capelli, particelle
+= Waves and reflections
+> Onde e riflessi
+= Presets, processor, shader building
+> Preset, processore, shader
+= Texture detail, for 8 to 12 GB cards
+> Dettaglio texture, schede da 8 a 12 GB
+= Driving camera, controller, first person
+> Camera di guida, controller, prima persona
+= Languages, button icons, background
+> Lingue, icone dei pulsanti, sfondo
+= For bugs: leave them unless told
+> Contro i bug: da cambiare solo se serve
+= Most used
+> Più usate
+= What most players change. Each one is in its own category too.
+> Ciò che cambiano quasi tutti. Ognuna è anche nella sua categoria.
+= Keyboard and mouse
+> Tastiera e mouse
+= Search
+> Cerca
+= Type what you look for: shadow, DLSS, memory.
+> Scrivi cosa cerchi: ombra, DLSS, memoria.
+= Find a setting
+> Cerca un'opzione
+= Type a word: it is looked for in every setting's name and explanation.
+> Scrivi una parola: viene cercata nel nome e nella spiegazione di ogni opzione.
+= Nothing found
+> Nessun risultato
+= No setting matches. Try one word, such as shadow or DLSS.
+> Nessuna opzione corrisponde. Prova una parola, come ombra o DLSS.
+= Up/Down move     Left/Right category     Tab, LB/RB section     Enter change     F find     Esc close
+> Su/Giù muovi     Sinistra/Destra categoria     Tab, LB/RB sezione     Invio cambia     F cerca     Esc chiudi
+= Type a word     Up/Down move     Enter change     Esc back
+> Scrivi     Su/Giù muovi     Invio cambia     Esc indietro
+= Left/Right choose     Enter set     Esc cancel
+> Sinistra/Destra scegli     Invio imposta     Esc annulla
