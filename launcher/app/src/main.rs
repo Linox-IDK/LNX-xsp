@@ -11,6 +11,7 @@ use lnx_launcher::keys::{self, Action, Tune};
 use lnx_launcher::log::{self, Fact, Scrubber};
 use lnx_launcher::model::{self, Category, Change, Files, SwitchChange};
 use lnx_launcher::mods::{self, Mods};
+use lnx_launcher::photos::{self, Photos};
 use lnx_launcher::play::{self, How, Launch, Outlook, SIZES, Shaders};
 use lnx_launcher::presets::{self, Preset};
 use lnx_launcher::report::{self, Report};
@@ -732,6 +733,57 @@ fn import_go(file: PathBuf) -> Result<Option<String>, String> {
     write(&install()?, &new.settings, &[], &new.keys, &[])
 }
 
+// ---- Photos ----
+
+/// The game's folder of photos.
+fn photo_dir(i: &Install) -> Result<PathBuf, String> {
+    Ok(photos::folder(&i.settings_file().ok_or("choose the game's folder first: its photos are kept by the game's ID")?))
+}
+
+#[tauri::command(async)]
+fn photo_list() -> Result<Photos, String> {
+    photos::list(&photo_dir(&install()?)?)
+}
+
+#[tauri::command(async)]
+fn photo(id: String) -> Result<tauri::ipc::Response, String> {
+    photos::jpeg(&photo_dir(&install()?)?, &id).map(tauri::ipc::Response::new)
+}
+
+/// Saves photos, each given with a name for its file: one under the name the
+/// player picks, more of them to a folder. Gives what was made, or `None`.
+#[tauri::command(async)]
+fn photo_export(photos: Vec<(String, String)>) -> Result<Option<String>, String> {
+    let i = install()?;
+    let dir = photo_dir(&i)?;
+    let photos: Vec<_> = photos.into_iter().map(|(id, name)| (id, photos::plain_name(&name))).collect();
+    let mut ask = rfd::FileDialog::new();
+    if let Some(pictures) = std::env::var_os("USERPROFILE").map(|p| PathBuf::from(p).join("Pictures")).filter(|d| d.is_dir()) {
+        ask = ask.set_directory(pictures);
+    }
+    let made = match &photos[..] {
+        [] => return Ok(None),
+        [(id, name)] => {
+            // Read first: a photo that is gone says so before a name is asked for.
+            let bytes = photos::jpeg(&dir, id)?;
+            let Some(to) = ask.set_title("Save the photo").set_file_name(format!("{name}.jpg")).add_filter("JPEG picture", &["jpg"]).save_file() else { return Ok(None) };
+            photos::outside(&i.data(), to.parent().unwrap_or(&to))?;
+            fs::write(&to, bytes).map_err(|e| format!("could not write {}: {e}", to.display()))?;
+            vec![to]
+        }
+        _ => {
+            let Some(to) = ask.set_title(format!("Folder for {} photos", photos.len())).pick_folder() else { return Ok(None) };
+            photos::outside(&i.data(), &to)?;
+            photos::export(&dir, &photos, &to)?
+        }
+    };
+    show(&made[0]);
+    Ok(Some(match &made[..] {
+        [one] => format!("Saved as {}.", one.file_name().unwrap_or_default().to_string_lossy()),
+        _ => format!("{} photos saved.", made.len()),
+    }))
+}
+
 // ---- Checks and fixes ----
 
 #[tauri::command(async)]
@@ -830,6 +882,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             state, art, save, set_launch, play_game, status, shader_outlook, logs, read_log, clean_log, last_run, open, open_page,
             choose_package, choose_game, cache_pick, cache_go, cache_stop, cache_seen, settings_export, import_pick, import_go,
+            photo_list, photo, photo_export,
             check_pc, fix, nvidia_status, nvidia_write, nvidia_refuse, wide_get, report_make, report_save, report_send
         ])
         .run(tauri::generate_context!())

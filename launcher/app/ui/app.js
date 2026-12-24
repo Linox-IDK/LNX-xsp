@@ -4,7 +4,7 @@ const page = document.getElementById('page')
 const PLACES = [['play', '抜', 'Play'], ['settings', '刃', 'Settings'], ['mods', '改', 'Mods'], ['help', '助', 'Help & tools']]
 const MOST = 'Most used', PRESETS = 'Presets', KEYS = 'Keybinds', SWITCHES = 'Switches'
 /** What `--page` takes besides a page's own name. */
-const SHORT = { presets: PRESETS, keys: KEYS, tools: 'Check this PC', log: 'Last run', files: 'Files', shaders: 'Shaders', report: 'Report a problem' }
+const SHORT = { presets: PRESETS, keys: KEYS, tools: 'Check this PC', log: 'Last run', files: 'Files', shaders: 'Shaders', report: 'Report a problem', photos: 'Photos' }
 
 let S = null // the backend's state
 let at = 'play'
@@ -324,7 +324,7 @@ function split(rail, ...body) {
 
 // ---- Search ----
 /** Words a page of Help & tools is looked for by, besides its name. */
-const WORDS = { Guide: 'help start first how', 'Check this PC': 'crash closes gpu card resizable bar fix', Mods: 'acheron menu god mode money weapons weather wanted cheat trainer', 'NVIDIA setting': 'driver profile heap crash reset', 'Last run': 'log errors fps', 'Report a problem': 'bug issue send logs', Shaders: 'cache move compile build folder', Files: 'folder saves game package backup copies dlss fsr', 'Share settings': 'export import friend', 'Ultrawide mod': '21:9 32:9 wide' }
+const WORDS = { Guide: 'help start first how', 'Check this PC': 'crash closes gpu card resizable bar fix', Mods: 'acheron menu god mode money weapons weather wanted cheat trainer', 'NVIDIA setting': 'driver profile heap crash reset', 'Last run': 'log errors fps', 'Report a problem': 'bug issue send logs', Shaders: 'cache move compile build folder', Files: 'folder saves game package backup copies dlss fsr', Photos: 'pictures camera phone snapshot selfie gallery export jpg', 'Share settings': 'export import friend', 'Ultrawide mod': '21:9 32:9 wide' }
 function resultsPage() {
   const words = find.toLowerCase().split(/\s+/).filter(Boolean)
   const hit = t => words.every(w => t.toLowerCase().includes(w))
@@ -577,6 +577,113 @@ async function sendReport() {
   draw()
   await question('Sent', `Thank you. If you are asked for it, the report's number is ${r.id}.`, 'All right')
 }
+// ---- Photos ----
+const shots = new Map() // a photo's mark -> its picture, as a blob's address
+const picked = new Set() // the marks of those to export together
+const when = ph => new Date(ph.taken).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+const two = n => String(n).padStart(2, '0')
+const fileName = ph => { const d = new Date(ph.taken); return `Photo ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}.${two(d.getMinutes())}.${two(d.getSeconds())}` }
+/** Gives the picture its address, read from the game's file the first time. */
+async function develop(img, ph) {
+  if (!shots.has(ph.mark)) shots.set(ph.mark, invoke('photo', { id: ph.id }).then(b => URL.createObjectURL(new Blob([b], { type: 'image/jpeg' }))))
+  try { img.src = await shots.get(ph.mark) } catch { shots.delete(ph.mark); img.alt = 'This photo cannot be read' }
+}
+/** Only what is in sight is read. */
+const seen = new IntersectionObserver(all => { for (const e of all) if (e.isIntersecting) { seen.unobserve(e.target); develop(e.target, e.target.photo) } }, { rootMargin: '300px' })
+async function lookAtPhotos() {
+  await look('photo_list', 'photos')
+  const marks = new Set((known.photos?.photos || []).map(ph => ph.mark))
+  for (const [mark, url] of shots) if (!marks.has(mark)) { shots.delete(mark); url.then(URL.revokeObjectURL, () => {}) }
+  const n = picked.size
+  for (const mark of picked) if (!marks.has(mark)) picked.delete(mark)
+  if (n !== picked.size) countPicked()
+}
+/** The marks of what is picked and the buttons over them, without drawing the page again under the focus. */
+function countPicked() {
+  const all = known.photos?.photos || []
+  for (const e of page.querySelectorAll('.shot')) { const on = picked.has(e.dataset.mark); e.classList.toggle('on', on); e.querySelector('.pin').setAttribute('aria-checked', String(on)) }
+  const b = page.querySelector('#export')
+  if (!b) return
+  b.disabled = !picked.size
+  b.textContent = picked.size ? `Export ${many(picked.size, 'photo')}` : 'Export'
+  page.querySelector('#every').textContent = picked.size === all.length ? 'Pick none' : 'Pick all'
+}
+const pick = ph => { if (!picked.delete(ph.mark)) picked.add(ph.mark); countPicked() }
+/** Saves photos where the player says. Gives what to tell, or null if they changed their mind. */
+const exportPhotos = list => invoke('photo_export', { photos: list.map(ph => [ph.id, fileName(ph)]) })
+function photosTool() {
+  const all = known.photos?.photos
+  const again = button('Look again', lookAtPhotos)
+  if (!known.photos) return [p('Looking…')]
+  if (known.photos.error) return [p(known.photos.error), el('div.tools', null, again)]
+  const lost = known.photos.broken > 0 && p(`${many(known.photos.broken, 'photo')} of the game cannot be read: the file is damaged or not finished.`)
+  if (!all.length) {
+    return [el('div.none', null, el('b', { 'aria-hidden': 'true' }, '写'), el('strong', null, 'No photos yet'), p('Photos you take with the phone in the game are shown here, ready to export.')), lost, el('div.tools', null, again)]
+  }
+  const out = async e => {
+    const b = e.currentTarget
+    b.disabled = true
+    try { const said = await exportPhotos(all.filter(ph => picked.has(ph.mark))); if (said) { picked.clear(); toast(said) } } catch (e) { toast(say(e) + '.', true) } finally { countPicked() }
+  }
+  const grid = el('div.shots', { role: 'group', 'aria-label': 'Photos', onkeydown: walkPhotos }, all.map((ph, i) => {
+    const img = el('img', { alt: '', draggable: 'false' })
+    img.photo = ph
+    if (shots.has(ph.mark)) develop(img, ph); else seen.observe(img)
+    return el('div.shot' + (picked.has(ph.mark) ? '.on' : ''), { 'data-mark': ph.mark },
+      el('button.frame', { tabindex: i ? -1 : 0, 'aria-label': 'Photo of ' + when(ph), onclick: () => enlarge(all, all.indexOf(ph)), onfocus: e => { for (const b of grid.querySelectorAll('.frame')) b.tabIndex = b === e.target ? 0 : -1 } }, img, el('span', null, when(ph))),
+      el('button.pin', { role: 'checkbox', tabindex: -1, 'aria-checked': String(picked.has(ph.mark)), 'aria-label': 'Pick the photo of ' + when(ph), title: 'Pick (Space)', onclick: () => pick(ph) }))
+  }))
+  return [p('Taken with the phone in the game, newest first. Click one to see it large. To export several, pick them by their corner, or with Space.'),
+    el('div.tools', null, el('button.blade', { id: 'export', disabled: !picked.size, onclick: out }, picked.size ? `Export ${many(picked.size, 'photo')}` : 'Export'),
+      el('button.plain', { id: 'every', onclick: () => { if (picked.size === all.length) picked.clear(); else for (const ph of all) picked.add(ph.mark); countPicked() } }, picked.size === all.length ? 'Pick none' : 'Pick all'), again),
+    lost, grid]
+}
+/** The arrow keys go from photo to photo, and Space picks one. */
+function walkPhotos(e) {
+  const all = [...e.currentTarget.querySelectorAll('.frame')]
+  const i = all.indexOf(e.target)
+  if (i < 0 || e.altKey || e.ctrlKey) return
+  if (e.key === ' ') { e.preventDefault(); if (!e.repeat) e.target.nextSibling.click(); return }
+  const wide = all.filter(b => b.getBoundingClientRect().top === all[0].getBoundingClientRect().top).length
+  const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -wide, ArrowDown: wide, Home: -i, End: all.length - 1 - i }[e.key]
+  if (step === undefined) return
+  e.preventDefault()
+  all[i + step]?.focus()
+}
+/** One photo, large, with those before and after it. */
+function enlarge(all, i) {
+  const d = document.getElementById('ask')
+  const img = el('img')
+  const name = el('span'), said = el('p.said', { role: 'status' })
+  const step = by => el('button.plain', { 'aria-label': by < 0 ? 'Newer photo' : 'Older photo', onclick: () => show(i + by) }, by < 0 ? '‹' : '›')
+  const newer = step(-1), older = step(1)
+  const show = to => {
+    if (!all[to]) return
+    i = to
+    const ph = all[i]
+    // A picture of its own each time: a slow one before it cannot come in after it.
+    const next = el('img', { alt: 'Photo of ' + when(ph) })
+    d.querySelector('img').replaceWith(next)
+    develop(next, ph)
+    name.textContent = `${when(ph)}, ${ph.width} × ${ph.height}`
+    said.textContent = ''
+    newer.disabled = !i; older.disabled = i === all.length - 1
+    if (d.open && !d.contains(document.activeElement)) save.focus()
+  }
+  const save = button('Export', async () => {
+    said.textContent = ''
+    try { const text = await exportPhotos([all[i]]); if (text) said.textContent = text } catch (e) { said.textContent = say(e) + '.' }
+  }, true)
+  const end = () => { d.close(); d.classList.remove('photo'); d.onkeydown = d.oncancel = d.onclick = null; page.querySelectorAll('.frame')[i]?.focus() }
+  d.replaceChildren(img, el('div.foot', null, save, newer, older, name, el('button.link', { onclick: end }, 'Close')), said)
+  d.classList.add('photo')
+  d.oncancel = e => { e.preventDefault(); end() }
+  d.onclick = e => { if (e.target === d) end() }
+  d.onkeydown = e => { const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (by && !e.altKey) { e.preventDefault(); show(i + by) } }
+  show(i)
+  d.showModal()
+  save.focus()
+}
 /** The pages of Help & tools: what draws each, and what it looks up when it is opened. */
 const TOOLS = {
   Guide: [guidePage],
@@ -585,11 +692,12 @@ const TOOLS = {
   'Last run': [logPage, () => { logText = null; loadLog() }],
   'Report a problem': [reportTool],
   Files: [filesPage],
+  Photos: [photosTool, lookAtPhotos],
   Shaders: [shaderTool, () => look('shader_outlook', 'shaders')],
   'Share settings': [shareTool],
   'Ultrawide mod': [wideTool]
 }
-const HELP = [['Start here', ['Guide']], ['Something is wrong', ['Check this PC', 'NVIDIA setting', 'Last run', 'Report a problem']], ['This package', ['Files', 'Shaders', 'Share settings', 'Ultrawide mod']]]
+const HELP = [['Start here', ['Guide']], ['Something is wrong', ['Check this PC', 'NVIDIA setting', 'Last run', 'Report a problem']], ['This package', ['Files', 'Shaders', 'Share settings', 'Ultrawide mod']], ['From the game', ['Photos']]]
 function helpPage() {
   return el('section.sheet', null, split(
     el('nav.rail', { 'aria-label': 'Help & tools' }, HELP.map(([group, names]) => [el('h2', null, group),
