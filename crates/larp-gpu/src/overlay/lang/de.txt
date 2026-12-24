@@ -224,8 +224,8 @@
 > Bilder pro Sekunde, die das Spiel anstrebt: das Intervall, das es anfordert, und der kleinste Schritt seiner Spieluhr.
 = Upscaler
 > Upscaler
-= What upscales the picture: NVIDIA DLSS, or AMD FSR (FSR 4 on the AMD cards that have it, else FSR 3.1), in place of the title's own, which renders at two thirds of the output size (off). dlss-rr: DLSS Ray Reconstruction (denoises and upscales from the G-buffer's guides; Super Resolution stands in where they or the camera are missing).
-> Was das Bild hochskaliert: NVIDIA DLSS oder AMD FSR (FSR 4 auf AMD-Karten, die es haben, sonst FSR 3.1), statt dem des Spiels, der in zwei Dritteln der Ausgabegröße rendert (aus). dlss-rr: DLSS Ray Reconstruction (entrauscht und skaliert mit den Hilfsdaten des G-Buffers; Super Resolution springt ein, wo sie oder die Kamera fehlen).
+= What upscales the picture: NVIDIA DLSS, or AMD FSR (FSR 4 on the AMD cards that have it, else FSR 3.1), in place of the title's own, which renders at two thirds of the output size (off). dlss-rr: DLSS Ray Reconstruction (denoises and upscales from the G-buffer's guides; Super Resolution stands in where they or the camera are missing). xess: Intel XeSS, on any card, untested; needs libxess.dll of Intel's XeSS SDK in a folder xess beside this program.
+> Was das Bild hochskaliert: NVIDIA DLSS oder AMD FSR (FSR 4 auf AMD-Karten, die es haben, sonst FSR 3.1), statt dem des Spiels, der in zwei Dritteln der Ausgabegröße rendert (aus). dlss-rr: DLSS Ray Reconstruction (entrauscht und skaliert mit den Hilfsdaten des G-Buffers; Super Resolution springt ein, wo sie oder die Kamera fehlen). xess: Intel XeSS, auf jeder Karte, ungetestet; braucht libxess.dll aus Intels XeSS-SDK in einem Ordner xess neben diesem Programm.
 = Upscaler mode
 > Upscaler-Modus
 = Render size while DLSS or FSR upscales, each side as a part of the output's: native (DLAA with DLSS, native AA with FSR) 1, quality 0.667, balanced 0.58, performance 0.5, ultra performance 0.333, to the nearest multiple of 16 pixels. Native looks best and costs the most.
@@ -980,3 +980,15 @@
 > Speicher
 = crimson
 > karminrot
+= Anisotropic filtering
+> Anisotrope Filterung
+= 16x keeps signs, roads, floors and walls sharp when seen at a low angle, for a little GPU time (LNX_ANISO). Off: the game's own, lower levels. Takes effect at the next start.
+> 16x hält Schilder, Straßen, Böden und Wände auch in flachem Winkel scharf, für etwas GPU-Zeit (LNX_ANISO). Aus: die niedrigeren Stufen des Spiels. Gilt beim nächsten Start.
+= Smooth frame pacing
+> Gleichmäßige Bildabstände
+= When the PC does not reach the frame-rate cap, frames are shown at an even interval instead of each when it is ready: less stutter for a little of the frame rate, 8 % at the worst (LNX_FRAME_PACING). Rests while frame generation runs.
+> Erreicht der PC das Bildraten-Limit nicht, erscheinen die Bilder in gleichen Abständen statt sofort, wenn sie fertig sind: weniger Ruckeln für etwas Bildrate, höchstens 8 % (LNX_FRAME_PACING). Ruht, solange Frame-Generation läuft.
+= Raw reflections
+> Rohe Spiegelungen
+= Untested. For strong cards, and only with the upscaler on dlss-rr: reflections are traced at the full render size and cleaned by DLSS Ray Reconstruction alone, not by the game's own filter, for sharper ones. Costs frame rate and video memory (LNX_RAW_REFLECTIONS). Takes effect at the next start.
+> Ungetestet. Für starke Karten und nur mit dem Upscaler auf dlss-rr: Spiegelungen werden in voller Rendergröße berechnet und nur von DLSS Ray Reconstruction bereinigt, nicht vom Filter des Spiels, damit sie schärfer sind. Kostet Bildrate und Grafikspeicher (LNX_RAW_REFLECTIONS). Gilt beim nächsten Start.

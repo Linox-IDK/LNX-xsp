@@ -154,7 +154,7 @@ async function chooseGame() { if (await ask('choose_game')) await load() }
 async function cache(here) { if (await ask('choose_cache', { here })) await load() }
 
 // ---- Settings ----
-const nice = v => ({ dlss: 'DLSS', fsr: 'FSR', 'dlss-rr': 'DLSS-RR', mvfg: 'MVFG' })[v] || (/^[a-z]{2}/.test(v) ? v[0].toUpperCase() + v.slice(1) : v)
+const nice = v => ({ dlss: 'DLSS', fsr: 'FSR', 'dlss-rr': 'DLSS-RR', mvfg: 'MVFG', xess: 'XeSS' })[v] || (/^[a-z]{2}/.test(v) ? v[0].toUpperCase() + v.slice(1) : v)
 function control(row, off) {
   const value = valueOf(row)
   const locked = off || !!row.locked

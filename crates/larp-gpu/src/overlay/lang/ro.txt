@@ -224,8 +224,8 @@
 > Cadre pe secundă țintite de joc: intervalul dintre cadre și cel mai mic pas al ceasului său.
 = Upscaler
 > Upscaler
-= What upscales the picture: NVIDIA DLSS, or AMD FSR (FSR 4 on the AMD cards that have it, else FSR 3.1), in place of the title's own, which renders at two thirds of the output size (off). dlss-rr: DLSS Ray Reconstruction (denoises and upscales from the G-buffer's guides; Super Resolution stands in where they or the camera are missing).
-> Ce mărește imaginea: NVIDIA DLSS sau AMD FSR (FSR 4 pe plăcile AMD care îl au, altfel FSR 3.1), în locul celui al jocului, care randează la două treimi din ieșire (oprit). dlss-rr: DLSS Ray Reconstruction (curăță zgomotul și mărește folosind ghidurile G-buffer-ului; Super Resolution preia unde lipsesc ele sau camera).
+= What upscales the picture: NVIDIA DLSS, or AMD FSR (FSR 4 on the AMD cards that have it, else FSR 3.1), in place of the title's own, which renders at two thirds of the output size (off). dlss-rr: DLSS Ray Reconstruction (denoises and upscales from the G-buffer's guides; Super Resolution stands in where they or the camera are missing). xess: Intel XeSS, on any card, untested; needs libxess.dll of Intel's XeSS SDK in a folder xess beside this program.
+> Ce mărește imaginea: NVIDIA DLSS sau AMD FSR (FSR 4 pe plăcile AMD care îl au, altfel FSR 3.1), în locul celui al jocului, care randează la două treimi din ieșire (oprit). dlss-rr: DLSS Ray Reconstruction (curăță zgomotul și mărește folosind ghidurile G-buffer-ului; Super Resolution preia unde lipsesc ele sau camera). xess: Intel XeSS, pe orice placă, netestat; are nevoie de libxess.dll din SDK-ul XeSS de la Intel, într-un folder xess lângă acest program.
 = Upscaler mode
 > Modul upscaler-ului
 = Render size while DLSS or FSR upscales, each side as a part of the output's: native (DLAA with DLSS, native AA with FSR) 1, quality 0.667, balanced 0.58, performance 0.5, ultra performance 0.333, to the nearest multiple of 16 pixels. Native looks best and costs the most.
@@ -980,3 +980,15 @@
 > Memorie
 = crimson
 > carmin
+= Anisotropic filtering
+> Filtrare anizotropă
+= 16x keeps signs, roads, floors and walls sharp when seen at a low angle, for a little GPU time (LNX_ANISO). Off: the game's own, lower levels. Takes effect at the next start.
+> 16x păstrează clare semnele, drumurile, podelele și pereții văzuți din unghi mic, pentru puțin timp GPU (LNX_ANISO). Oprit: nivelurile jocului, mai mici. Se aplică la următoarea pornire.
+= Smooth frame pacing
+> Ritm uniform al cadrelor
+= When the PC does not reach the frame-rate cap, frames are shown at an even interval instead of each when it is ready: less stutter for a little of the frame rate, 8 % at the worst (LNX_FRAME_PACING). Rests while frame generation runs.
+> Când PC-ul nu atinge limita de cadre, ele sunt afișate la intervale egale, nu imediat ce sunt gata: mai puține sacadări pentru puține cadre pe secundă, cel mult 8 % (LNX_FRAME_PACING). În pauză cât rulează generarea de cadre.
+= Raw reflections
+> Reflexii brute
+= Untested. For strong cards, and only with the upscaler on dlss-rr: reflections are traced at the full render size and cleaned by DLSS Ray Reconstruction alone, not by the game's own filter, for sharper ones. Costs frame rate and video memory (LNX_RAW_REFLECTIONS). Takes effect at the next start.
+> Netestat. Pentru plăci puternice și doar cu upscalerul pe dlss-rr: reflexiile sunt trasate la dimensiunea completă de randare și curățate doar de DLSS Ray Reconstruction, nu de filtrul jocului, ca să fie mai clare. Costă cadre și memorie video (LNX_RAW_REFLECTIONS). Se aplică la următoarea pornire.

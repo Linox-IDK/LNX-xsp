@@ -61,7 +61,7 @@ pub struct Runtime {
 }
 
 pub fn runtimes(bin: &Path, family: Family) -> Vec<Runtime> {
-    const FILES: [(&str, &str, &str, &str); 8] = [
+    const FILES: [(&str, &str, &str, &str); 9] = [
         ("DLSS", "Super Resolution", "dlss", "nvngx_dlss.dll"),
         ("DLSS", "Ray Reconstruction", "dlss", "nvngx_dlssd.dll"),
         ("DLSS", "Frame Generation", "dlss", "nvngx_dlssg.dll"),
@@ -70,6 +70,7 @@ pub fn runtimes(bin: &Path, family: Family) -> Vec<Runtime> {
         ("FSR", "Loader", "fsr", "amd_fidelityfx_loader_dx12.dll"),
         ("FSR", "Upscaler", "fsr", "amd_fidelityfx_upscaler_dx12.dll"),
         ("FSR", "Frame Generation", "fsr", "amd_fidelityfx_framegeneration_dx12.dll"),
+        ("XeSS", "Super Resolution", "xess", "libxess.dll"),
     ];
     FILES
         .iter()
@@ -77,6 +78,8 @@ pub fn runtimes(bin: &Path, family: Family) -> Vec<Runtime> {
             let path = bin.join(folder).join(file);
             let unused = match (file, family) {
                 _ if kind == "FSR" => None,
+                // Not part of the package: the player adds it, or does without.
+                _ if kind == "XeSS" => (!path.is_file()).then_some("optional, comes with Intel's XeSS SDK"),
                 (_, f) if !f.dlss() => Some("needs a GeForce RTX card"),
                 ("nvngx_dlssg.dll", f) if !f.dlss_frames() => Some("needs an RTX 40 or 50 card"),
                 ("nvngx_dlssnr.dll", f) if f != Family::Rtx50 => Some("needs an RTX 50 card"),
@@ -166,6 +169,7 @@ mod tests {
         let find = |f: &str| all.iter().find(|r| r.file == f).unwrap().clone();
         assert!(find("nvngx_dlss.dll").there && find("nvngx_dlss.dll").unused.is_none());
         assert_eq!(find("nvngx_dlss.dll").version, None, "not a real library");
+        assert!(find("libxess.dll").unused.is_some_and(|why| why.starts_with("optional")), "not one that is missing");
         assert!(!find("nvngx_dlssg.dll").there);
         let amd = runtimes(dir.path(), Family::Amd);
         assert!(amd.iter().filter(|r| r.kind == "DLSS").all(|r| r.unused.is_some()));

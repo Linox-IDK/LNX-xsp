@@ -28,7 +28,7 @@ const MOVED: &[(Group, &[&str])] = &[
     (Group::Display, &["hdr", "hdr_paper_white", "hdr_peak", "hdr_full_frame", "hdr_black_floor", "fov"]),
     (
         Group::Upscaling,
-        &["reflex", "reflex_limit", "even_pacing", "frame_warp", "scaling_mode", "taa", "fg_dilated", "fg_jittered", "manual_mip_bias"],
+        &["reflex", "reflex_limit", "frame_pacing", "even_pacing", "frame_warp", "scaling_mode", "taa", "fg_dilated", "fg_jittered", "manual_mip_bias"],
     ),
     (Group::Performance, &["graphics", "speckle_filter"]),
     (
@@ -45,7 +45,8 @@ const MOVED: &[(Group, &[&str])] = &[
             "vibrance", "motion_blur", "motion_blur_limit", "motion_blur_scale", "sharpen_intensity",
         ],
     ),
-    (Group::RayTracing, &["ray_tracing", "rt_fast_trace", "rt_struct_cache"]),
+    (Group::RayTracing, &["ray_tracing", "raw_reflections", "rt_fast_trace", "rt_struct_cache"]),
+    (Group::Textures, &["anisotropic_filtering"]),
     (Group::Interface, &["key_icons", "intro_video"]),
     (Group::Fixes, &["weather_fix"]),
 ];
@@ -129,6 +130,9 @@ mod tests {
         assert_eq!(of("texture_detail"), Group::Memory);
         assert_eq!(of("motion_blur"), Group::Effects);
         assert_eq!(of("ray_tracing"), Group::RayTracing);
+        assert_eq!(of("anisotropic_filtering"), Group::Textures);
+        assert_eq!(of("frame_pacing"), Group::Upscaling);
+        assert_eq!(of("raw_reflections"), Group::RayTracing);
         assert_eq!(of("hdr_peak"), Group::Display);
         assert_eq!(of("compile_threads"), Group::Performance);
         assert_eq!(of("menu_language"), Group::Interface);
