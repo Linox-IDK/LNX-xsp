@@ -945,6 +945,13 @@ static NO_EXPOSURE: AtomicU64 = AtomicU64::new(0);
 static QUERIES: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
 /// The last dispatch's render and output size.
 static SIZES: [AtomicU32; 4] = [const { AtomicU32::new(0) }; 4];
+
+/// [`SIZES`]: the title's render size and its output's; zeros before its
+/// first dispatch, and where the title's own upscaler runs.
+pub(crate) fn sizes() -> [u32; 4] {
+    std::array::from_fn(|i| SIZES[i].load(Relaxed))
+}
+
 /// The jitter passed since the last report: x and y, least and most.
 static JITTER: Mutex<Option<[f32; 4]>> = Mutex::new(None);
 /// Diagnostics: the pre-exposure passed since the last report, least and
