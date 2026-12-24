@@ -1231,3 +1231,25 @@ mod preset_tests {
         assert!(super::preset_values("off").is_empty());
     }
 }
+
+#[cfg(test)]
+mod upscaler_tests {
+    use larp_gpu::dlss;
+
+    /// The menu's numbers are the layer's upscalers.
+    #[test]
+    fn the_menu_and_the_layer_number_the_upscalers_alike() {
+        let menu = larp_game::settings::SETTINGS.iter().find(|s| s.key == "upscaler").expect("the upscaler's entry");
+        let asks: Vec<(&str, u32)> = menu.choices.iter().map(|c| (c.text, c.value as u32)).collect();
+        assert_eq!(
+            asks,
+            [
+                ("off", dlss::OWN),
+                ("dlss", dlss::DLSS),
+                ("fsr", dlss::FSR),
+                ("dlss-rr", dlss::DLSS_RR),
+                ("xess", dlss::XESS)
+            ]
+        );
+    }
+}
