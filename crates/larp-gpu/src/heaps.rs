@@ -713,6 +713,74 @@ pub(crate) fn ram_release_spare_pc() -> Option<(u64, u64)> {
     Some((n * HEAP, n))
 }
 
+/// Of a kind with `empty` empty heaps beside the `keep` it is to have, how
+/// many go: those over, once there were some over for a minute (`since`,
+/// ms; 0: none were at the last look).
+fn idle_over(empty: usize, keep: usize, since: u64, now: u64) -> usize {
+    if since != 0 && now.saturating_sub(since) >= IDLE_MS { empty.saturating_sub(keep) } else { 0 }
+}
+
+const IDLE_MS: u64 = 60_000;
+/// After a heap was made again within a minute of a release here, that kind
+/// is left alone for this long.
+const LEFT_ALONE_MS: u64 = 600_000;
+
+/// `crate::heaptidy`, one thread, every few seconds: upload heaps that stood
+/// empty beside the kind's spares for a minute are released, `LARP_HEAP_AHEAD`
+/// or not (it keeps all it made in a load). As in [`put_back`], no piece of
+/// one is taken, so no buffer lies in it and no submission can use it. How
+/// many went.
+pub(crate) fn release_idle() -> u64 {
+    static SINCE: AtomicU64 = AtomicU64::new(0);
+    static LEFT_ALONE: AtomicU64 = AtomicU64::new(0);
+    static REMADE_SEEN: AtomicU64 = AtomicU64::new(0);
+    const KIND: usize = Kind::Upload as usize;
+    let now = ram_ms();
+    let remade = REMADE.load(Ordering::Relaxed);
+    if REMADE_SEEN.swap(remade, Ordering::Relaxed) != remade {
+        LEFT_ALONE.store(now + LEFT_ALONE_MS, Ordering::Relaxed);
+    }
+    if now < LEFT_ALONE.load(Ordering::Relaxed) {
+        return 0;
+    }
+    let keep = spares(KIND);
+    let gone: Vec<Heap> = {
+        let mut pools = pools();
+        let pool = &mut pools[KIND];
+        let empty: Vec<usize> =
+            pool.heaps.iter().enumerate().filter(|(_, h)| h.as_ref().is_some_and(Heap::empty)).map(|(i, _)| i).collect();
+        if empty.len() <= keep {
+            SINCE.store(0, Ordering::Relaxed);
+            return 0;
+        }
+        let n = idle_over(empty.len(), keep, SINCE.load(Ordering::Relaxed), now);
+        let _ = SINCE.compare_exchange(0, now, Ordering::Relaxed, Ordering::Relaxed);
+        empty.into_iter().rev().take(n).filter_map(|i| pool.heaps[i].take()).collect()
+    };
+    let n = gone.len() as u64;
+    if n > 0 {
+        FREED_AT[KIND].store(now, Ordering::Relaxed);
+        HELD[KIND].fetch_sub(n.min(HELD[KIND].load(Ordering::Relaxed)), Ordering::Relaxed);
+        COUNT[3].fetch_add(n, Ordering::Relaxed);
+        crate::hostmem::heap_of_pieces_gone(crate::hostmem::Place::Pc, n * HEAP);
+    }
+    // Released here, outside the lock, on the caller's own thread.
+    drop(gone);
+    n
+}
+
+#[cfg(test)]
+mod idle_tests {
+    #[test]
+    fn heaps_go_after_a_minute_empty_and_the_spares_stay() {
+        use super::{IDLE_MS, idle_over};
+        assert_eq!(idle_over(4, 2, 0, IDLE_MS * 9), 0, "first seen now");
+        assert_eq!(idle_over(4, 2, 5, IDLE_MS + 4), 0);
+        assert_eq!(idle_over(4, 2, 5, IDLE_MS + 5), 2);
+        assert_eq!(idle_over(1, 2, 5, IDLE_MS * 9), 0);
+    }
+}
+
 // ------------------------------------------------------------ heap ahead
 
 // `LARP_HEAP_AHEAD=report|1` (off by default; unset, one cached load at a

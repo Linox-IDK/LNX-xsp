@@ -416,7 +416,8 @@ fn block(pass: &Pass, when: &str) -> String {
         "RAM report (LNX_RAM_REPORT){when}, minute {:.0}; MB, committed / in RAM (by sampling):\n  \
          {} title's own memory: write-combined heap {}, streaming arena {}, other {}\n  \
          {} Rust heap: {}; not named {}\n    \
-         shaders kept compressed (LNX_SHADER_PACK): {}\n  \
+         shaders kept compressed (LNX_SHADER_PACK): {}\n    \
+         given back to the system (LNX_HEAP_TIDY): {}\n  \
          {} system heap (graphics driver, D3D12 runtime): {} host pipelines kept, {compute} compute, {for_draws} graphics, \
          of these {quad} quad mask variants, {quad_asked} of them drawn with\n  \
          {} D3D12 memory (committed also counts the card's own): in the PC {}; idle in the layer's heaps there {}\n  \
@@ -435,6 +436,7 @@ fn block(pass: &Pass, when: &str) -> String {
         list(rust),
         rust_rest / MB,
         crate::shaderpack::text(),
+        crate::heaptidy::text(),
         mb(of(Owner::SystemHeap)),
         for_draws + compute,
         mb(of(Owner::D3d)),
@@ -509,7 +511,7 @@ mod tests {
             assert!(of(Owner::Large).committed - of(Owner::Large).resident >= most, "untouched pages are not in RAM");
             let text = block(&pass, "");
             println!("{text}");
-            assert_eq!(text.lines().count(), 11);
+            assert_eq!(text.lines().count(), 12);
             VirtualFree(bare, 0, MEM_RELEASE);
             for b in system {
                 HeapFree(GetProcessHeap(), 0, b);
