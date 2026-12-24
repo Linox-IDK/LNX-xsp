@@ -171,14 +171,23 @@ impl Sony {
 /// `LARP_DS_LIGHTBAR=RRGGBB` sets the light bar at the connect; the title's own effects follow it
 /// ([`Thread::effects`]). Gives the colour the bar now shows, when it was set.
 fn first_light(api: &Api, gamepad: Gamepad, sony: Sony) -> Option<Rgb> {
-    // Unset: the PlayStation version's magenta; `off` leaves the bar alone.
-    let hex = std::env::var("LARP_DS_LIGHTBAR").unwrap_or_else(|_| "ff0090".to_owned());
-    let rgb = u32::from_str_radix(hex.trim().trim_start_matches('#'), 16).ok()?;
-    let colour @ [r, g, b] = [(rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8];
+    let colour @ [r, g, b] = chosen_colour()?;
     // SAFETY: an open gamepad.
     let ok = unsafe { (api.set_gamepad_led)(gamepad, r, g, b) };
-    tracing::info!(ok, "host pads: {sony:?} lightbar {hex}");
+    tracing::info!(ok, "host pads: {sony:?} lightbar {r:02x}{g:02x}{b:02x}");
     ok.then_some(colour)
+}
+
+/// The player's light bar colour: `LARP_DS_LIGHTBAR=RRGGBB`, unset the PlayStation version's
+/// magenta; `None` (`off`) leaves the bar alone.
+pub(super) fn chosen_colour() -> Option<Rgb> {
+    parse_colour(std::env::var("LARP_DS_LIGHTBAR").ok().as_deref())
+}
+
+fn parse_colour(value: Option<&str>) -> Option<Rgb> {
+    let hex = value.unwrap_or("ff0090").trim().trim_start_matches('#');
+    let rgb = u32::from_str_radix(hex, 16).ok().filter(|_| hex.len() == 6)?;
+    Some([(rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8])
 }
 
 impl Api {
@@ -634,7 +643,8 @@ impl Thread<'_> {
     /// neither waits for the pad here.
     fn effects(&mut self) {
         let wanted = super::playstation::triggers();
-        let colour = super::playstation::lightbar();
+        // LNX-xsp: with no colour of the title's (the police lights are over), the player's.
+        let colour = super::playstation::lightbar().or_else(chosen_colour);
         let fade = super::padlight::fades();
         for pad in self.pads.iter_mut().flatten() {
             let Some(sony) = pad.sony else {

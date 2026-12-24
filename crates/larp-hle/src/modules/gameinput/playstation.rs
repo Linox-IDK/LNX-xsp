@@ -349,6 +349,13 @@ pub(super) fn lightbar() -> Option<[u8; 3]> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// The player's colour comes back after the title's (police lights). `LARP_PAD_COLOUR_KEEP=0`
+/// (or `LNX_PAD_COLOUR_KEEP=0`): the PS5 build's default, a dark blue.
+fn keeps_chosen() -> bool {
+    std::env::var("LARP_PAD_COLOUR_KEEP").map_or(true, |v| v.trim() != "0")
+        && super::sdl::chosen_colour().is_some()
+}
+
 /// The colour the PS5 build puts back with a type 2 effect on the light bar.
 const LIGHTBAR_DEFAULT: [u8; 3] = [0, 0, 0x40];
 
@@ -516,14 +523,13 @@ unsafe fn capture(base: usize, list: *const std::ffi::c_void, triggers: bool) {
         if target == 4 {
             let colour = match ty {
                 1 => Some([values[0], values[1], values[2]]),
-                2 => Some(LIGHTBAR_DEFAULT),
-                _ => None,
+                // The title puts its default back: the player's colour, when one is set.
+                2 => (!keeps_chosen()).then_some(LIGHTBAR_DEFAULT),
+                _ => continue,
             };
-            if let Some(colour) = colour {
-                *TITLE_LIGHTBAR
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(colour);
-            }
+            *TITLE_LIGHTBAR
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = colour;
             continue;
         }
         if !triggers {

@@ -259,6 +259,7 @@ function control(row, off) {
 function mark(input, row) { input.closest('.row')?.classList.toggle('changed', pending.has(row.key)) }
 
 function settingRow(row, whose) {
+  if (row.key === 'ds_lightbar') return padRow()
   const c = whose && S.categories.find(c => c.rows.includes(row))
   return el('div.row' + (pending.has(row.key) ? '.changed' : ''), null,
     el('strong', null, row.label),
@@ -279,6 +280,98 @@ function switchRow(s) {
       el('button', { 'aria-pressed': String(now === null), onclick: () => { put(null); draw() } }, 'Off'),
       el('button', { 'aria-pressed': String(now !== null), onclick: () => { put(s.on ? s.value : text.value || '1'); draw() } }, 'On')), text))
 }
+/** The light bar of a DualShock 4 or DualSense: a colour wheel while one is connected. The colour is
+ * the LARP_DS_LIGHTBAR line of extra-env.txt; the game's own option goes back to default, or it would win. */
+const PAD_LINE = 'LARP_DS_LIGHTBAR', MAGENTA = 'ff0090'
+const hex = rgb => rgb.map(v => Math.round(v).toString(16).padStart(2, '0')).join('')
+/** Hue in turns, saturation and value 0 to 1. */
+const fromHsv = (h, s, v) => [5, 3, 1].map(n => { const k = (n + h * 6) % 6; return 255 * v * (1 - s * Math.max(0, Math.min(k, 4 - k, 1))) })
+function toHsv(c) {
+  const [r, g, b] = [0, 2, 4].map(i => parseInt(c.slice(i, i + 2), 16) / 255)
+  const v = Math.max(r, g, b), d = v - Math.min(r, g, b)
+  const h = !d ? 0 : v === r ? (g - b) / d : v === g ? 2 + (b - r) / d : 4 + (r - g) / d
+  return [((h / 6) + 1) % 1, v ? d / v : 0, v]
+}
+function padColour() {
+  if (flips.has(PAD_LINE)) return flips.get(PAD_LINE) ?? MAGENTA
+  const line = S.switches.find(s => s.name === PAD_LINE && s.on)
+  const named = { magenta: MAGENTA, blue: '0040ff', red: 'ff0000', green: '00ff40', white: 'ffffff', off: 'off' }
+  return named[rowOf('ds_lightbar')?.value] ?? line?.value ?? MAGENTA
+}
+function pickPadColour(value) {
+  const row = rowOf('ds_lightbar'), line = S.switches.find(s => s.name === PAD_LINE && s.on)
+  if (value === (line?.value ?? MAGENTA) && !(row && row.value !== 'default')) flips.delete(PAD_LINE)
+  else flips.set(PAD_LINE, value)
+  if (row) set(row, flips.has(PAD_LINE) ? 'default' : row.value)
+  bar()
+}
+function colourWheel(off) {
+  const size = 180, r = size / 2
+  const canvas = el('canvas.wheel', { width: size, height: size, tabindex: 0, 'aria-label': 'Colour wheel' })
+  const g = canvas.getContext('2d')
+  let [h, s, v] = toHsv(padColour() === 'off' ? MAGENTA : padColour())
+  if (v < .1) v = 1
+  const disc = g.createImageData(size, size)
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const dx = x + .5 - r, dy = y + .5 - r, far = Math.hypot(dx, dy) / r
+    if (far > 1) continue
+    disc.data.set([...fromHsv((Math.atan2(dy, dx) / (2 * Math.PI) + 1) % 1, far, 1), 255], (y * size + x) * 4)
+  }
+  const swatch = el('span.swatch'), name = el('small')
+  const show = () => {
+    const now = padColour()
+    g.putImageData(disc, 0, 0)
+    if (now !== 'off') {
+      const a = h * 2 * Math.PI
+      g.beginPath(); g.arc(r + Math.cos(a) * s * (r - 6), r + Math.sin(a) * s * (r - 6), 6, 0, 2 * Math.PI)
+      g.lineWidth = 3; g.strokeStyle = '#000'; g.stroke(); g.lineWidth = 1.5; g.strokeStyle = '#fff'; g.stroke()
+    }
+    swatch.style.background = now === 'off' ? 'transparent' : '#' + now
+    name.textContent = now === 'off' ? 'Left alone' : '#' + now.toUpperCase()
+  }
+  const take = () => { pickPadColour(hex(fromHsv(h, s, v))); show(); canvas.closest('.row')?.classList.toggle('changed', flips.has(PAD_LINE)) }
+  const at = e => {
+    const box = canvas.getBoundingClientRect(), dx = e.clientX - box.left - box.width / 2, dy = e.clientY - box.top - box.height / 2
+    h = (Math.atan2(dy, dx) / (2 * Math.PI) + 1) % 1
+    s = Math.min(1, Math.hypot(dx, dy) / (box.width / 2))
+    take()
+  }
+  if (!off) {
+    canvas.onpointerdown = e => { canvas.setPointerCapture(e.pointerId); at(e) }
+    canvas.onpointermove = e => { if (canvas.hasPointerCapture(e.pointerId)) at(e) }
+    canvas.onkeydown = e => {
+      const turn = { ArrowLeft: -.02, ArrowRight: .02 }[e.key], out = { ArrowUp: .05, ArrowDown: -.05 }[e.key]
+      if (!turn && !out) return
+      e.preventDefault(); e.stopPropagation()
+      h = (h + (turn || 0) + 1) % 1; s = Math.max(0, Math.min(1, s + (out || 0))); take()
+    }
+  }
+  const bright = el('input', { type: 'range', min: 10, max: 100, value: Math.round(v * 100), disabled: off, 'aria-label': 'Brightness',
+    oninput: e => { v = e.target.value / 100; take() } })
+  show()
+  return el('div.picker', null, canvas, el('label', null, 'Brightness', bright), el('div.chosen', null, swatch, name),
+    el('div.seg', null, el('button', { disabled: off, onclick: () => { pickPadColour(MAGENTA); draw() } }, 'Magenta'),
+      el('button', { disabled: off, onclick: () => { pickPadColour('off'); draw() } }, 'Off')))
+}
+function padRow() {
+  const box = el('div.ctl', null, el('small', null, 'Looking for a controller'))
+  let seen
+  const look = async () => {
+    const pad = await ask('playstation_pad')
+    if (!box.isConnected) return
+    if (pad !== seen) {
+      seen = pad
+      box.replaceChildren(pad ? colourWheel(false) : el('p.note', null, 'No PlayStation controller detected'), pad ? el('small', null, pad + ' connected') : el('small', null, 'Connect a DualShock 4 or DualSense to pick a colour.'))
+    }
+    setTimeout(look, 2000)
+  }
+  setTimeout(look)
+  return el('div.row' + (flips.has(PAD_LINE) ? '.changed' : ''), null,
+    el('strong', null, 'PlayStation light bar'),
+    el('p.about', null, 'The colour of a DualShock 4 or DualSense. The police lights take over during a chase, then your colour comes back.'),
+    box)
+}
+
 /** The pages of the settings, place by place, as in the menu over the game (F10); the presets and the switches are here alone. */
 function settingPages() {
   const all = []

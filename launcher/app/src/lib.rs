@@ -10,6 +10,7 @@ pub mod log;
 pub mod model;
 pub mod mods;
 pub mod nvidia;
+pub mod pads;
 pub mod photos;
 pub mod play;
 pub mod presets;
