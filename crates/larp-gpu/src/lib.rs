@@ -40,6 +40,7 @@ mod vramwho;
 // `LARP_RAM_ACCOUNT=report|walk`, `LARP_DRIVER_CACHE_TRIM=report|1`,
 // `LARP_RAM_KEEP_FREE_MB=report`, `LARP_RAM_TRIM=report|1` (off when unset).
 mod ramacct;
+mod ramreport;
 mod drivercache;
 mod ramkeep;
 // `LARP_MEM=report|verify|1` (+ `LARP_MEM_LINES`, `LARP_MEM_SPILL`): the RAM manager (B2).
@@ -190,6 +191,7 @@ pub use host::{alt_enter, ask_fullscreen, cursor_free, on_every_report, on_failu
 pub use hostmem::title_wc_heap;
 pub use titleviews::title_memory_view;
 pub use ramacct::title_default as ram_title_default;
+pub use ramreport::owner as ram_owner;
 pub use stall::{exit_summaries, exit_summary_from, our_wait_open};
 /// Draws run on the host so far (the moving benchmark's "world reached" test).
 pub fn draws_so_far() -> u64 {

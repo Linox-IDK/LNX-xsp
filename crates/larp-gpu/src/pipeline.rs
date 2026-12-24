@@ -85,6 +85,11 @@ static SHADERS: Mutex<Option<HashMap<[u8; 32], Arc<Shader>>>> = Mutex::new(None)
 /// kept and the bytes of their host code. None of them is ever let go.
 static KEPT: [std::sync::atomic::AtomicU64; 4] = [const { std::sync::atomic::AtomicU64::new(0) }; 4];
 
+/// Host pipelines kept, for `crate::ramreport` ([`make::kept_pipelines`]).
+pub(crate) fn kept_pipelines() -> [u64; 4] {
+    make::kept_pipelines()
+}
+
 /// What the shader table keeps in memory: containers and their bytes,
 /// translations and their bytes.
 #[cfg_attr(not(feature = "diagnostics"), allow(dead_code))]
