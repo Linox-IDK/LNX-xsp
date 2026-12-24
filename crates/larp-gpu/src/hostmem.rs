@@ -188,7 +188,17 @@ pub(crate) fn committed(pool: Pool, heap: &D3D12_HEAP_PROPERTIES, resource: &ID3
         // SAFETY: a plain query on a live device.
         unsafe { host.device.GetResourceAllocationInfo(0, &[desc]).SizeInBytes }
     };
-    tag(resource, pool, place_of(heap), bytes);
+    let kind = (pool == Pool::Textures && desc.Dimension != D3D12_RESOURCE_DIMENSION_BUFFER)
+        .then(|| crate::vramwho::Kind {
+            format: desc.Format.0,
+            width: desc.Width,
+            height: desc.Height,
+            depth: desc.DepthOrArraySize,
+            mips: desc.MipLevels,
+            flags: desc.Flags.0,
+        })
+        .and_then(|kind| crate::vramwho::made(kind, bytes));
+    tag(resource, pool, place_of(heap), bytes, kind);
 }
 
 /// `heap`, made for `pool` and used whole by it, is counted into it until
@@ -196,7 +206,7 @@ pub(crate) fn committed(pool: Pool, heap: &D3D12_HEAP_PROPERTIES, resource: &ID3
 pub(crate) fn heap(pool: Pool, heap: &ID3D12Heap) {
     // SAFETY: a plain query of a live heap.
     let desc = unsafe { heap.GetDesc() };
-    tag(heap, pool, place_of(&desc.Properties), desc.SizeInBytes);
+    tag(heap, pool, place_of(&desc.Properties), desc.SizeInBytes, None);
 }
 
 /// A heap of `crate::heaps`' of `bytes` was made at `place`;
@@ -224,8 +234,8 @@ pub(crate) fn piece_back(pool: Pool, place: Place, bytes: u64) {
 }
 
 /// Counts `bytes` at `place` into `pool` until the host destroys `object`.
-fn tag(object: &ID3D12Object, pool: Pool, place: Place, bytes: u64) {
-    let tag = Box::into_raw(Box::new(Tag { methods: &METHODS, refs: AtomicU32::new(1), pool, place, bytes }));
+fn tag(object: &ID3D12Object, pool: Pool, place: Place, bytes: u64, kind: Option<crate::vramwho::Kind>) {
+    let tag = Box::into_raw(Box::new(Tag { methods: &METHODS, refs: AtomicU32::new(1), pool, place, bytes, kind }));
     // SAFETY: a COM object of ours, its first field its method table; the
     // `IUnknown` made here owns the reference it was made with.
     let unknown = unsafe { IUnknown::from_raw(tag.cast()) };
@@ -251,6 +261,8 @@ struct Tag {
     pool: Pool,
     place: Place,
     bytes: u64,
+    /// A texture object's shape, where the account of them is on.
+    kind: Option<crate::vramwho::Kind>,
 }
 
 #[repr(C)]
@@ -294,6 +306,9 @@ impl Tag {
             // SAFETY: the last reference: made by `Box::into_raw` in `tag`.
             let tag = unsafe { Box::from_raw(this.cast::<Tag>()) };
             sub(tag.pool as usize, tag.place as usize, tag.bytes);
+            if let Some(kind) = tag.kind {
+                crate::vramwho::gone(kind, tag.bytes);
+            }
         }
         left
     }
