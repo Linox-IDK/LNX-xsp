@@ -13782,17 +13782,33 @@ impl Host {
             // submission made of it below (`crate::cardzones::layer`).
             crate::cardzones::layer(list, false, "layer: the present's copy");
             // LNX-xsp: `LNX_FRAME_WARP=1`, the picture turned by the input newer than it, before the
-            // panel and the planes are drawn over it. Not on a saved frame or a scaled picture; a
-            // warped frame is copied whole (no speckle filter or exposure on it).
-            let warped = if crate::framewarp::active() && crate::dlssfg::generated_each() == 0 && !read_now && !crate::dlssnr::wanted() && own == (width, height) {
-                crate::dlssfg::take_for_framewarp().and_then(|inputs| {
-                    let mut work = crate::framewarp::WarpWork::default();
-                    let path = crate::framewarp::WarpPath::Direct;
-                    let target = crate::framewarp::record_warp(self, list, shown, [width, height], format, &inputs, path, &mut work);
-                    let out = target.and_then(|_| work.output.clone());
+            // panel and the planes are drawn over it. Not on a saved frame or a scaled picture. The
+            // speckle filter and the exposure are drawn before the warp, so a warped frame has them
+            // too and is copied whole.
+            let warped = if crate::framewarp::active() {
+                use crate::framewarp::{Miss, WarpPath, WarpWork};
+                let inputs = if crate::dlssfg::generated_each() != 0 {
+                    Err(Miss::FrameGeneration)
+                } else if crate::dlssnr::wanted() {
+                    Err(Miss::NeuralRendering) // (it reads the same inputs, later)
+                } else {
+                    crate::dlssfg::take_for_framewarp()
+                };
+                let out = inputs.and_then(|inputs| {
+                    if read_now {
+                        return Err(Miss::SavedFrame);
+                    }
+                    if own != (width, height) {
+                        return Err(Miss::Scaled);
+                    }
+                    let mut work = WarpWork::default();
+                    let target = crate::framewarp::record_warp(self, list, shown, [width, height], format, &inputs, WarpPath::Direct, &mut work);
+                    let out = target.and_then(|_| work.output.clone().ok_or(Miss::Refused));
                     copy.hold(Box::new((inputs.depth, work)));
                     out
-                })
+                });
+                crate::framewarp::presented(out.as_ref().err().copied(), !over.is_empty());
+                out.ok()
             } else {
                 None
             };

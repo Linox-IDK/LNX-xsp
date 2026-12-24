@@ -122,6 +122,157 @@ static TRUSTED_NOW: AtomicBool = AtomicBool::new(false);
 static WARPED_FRAMES: AtomicU64 = AtomicU64::new(0);
 static SKIPPED_FRAMES: AtomicU64 = AtomicU64::new(0);
 
+/// Why a present showed the picture as it was rendered, not warped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(usize)]
+pub(crate) enum Miss {
+    /// Frames are generated: warping one and not the others shows two.
+    FrameGeneration = 0,
+    /// DLSS neural rendering has the frame's inputs.
+    NeuralRendering,
+    /// No upscaler dispatch was submitted since the present before.
+    NoDispatch,
+    /// The dispatch's camera was not read, or is not the dispatch's.
+    NoCamera,
+    /// The frame is read back (a saved or listed frame).
+    SavedFrame,
+    /// The picture is not of the window's size.
+    Scaled,
+    /// Nothing to turn by, for longer than [`STILL_PRESENTS`].
+    Still,
+    /// NVIDIA's model is not there, or failed.
+    NoModel,
+    /// A texture was not made, or this frame's warp was refused.
+    Refused,
+}
+
+const MISSES: [&str; 9] = [
+    "frame generation",
+    "neural rendering",
+    "no dispatch",
+    "no camera",
+    "saved frame",
+    "scaled picture",
+    "no turn",
+    "no model",
+    "refused",
+];
+
+/// What the presents showed since the last telemetry line.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Tally {
+    presents: u64,
+    warped: u64,
+    missed: [u64; MISSES.len()],
+    /// Presents warped after one that was not, or the other way round.
+    switched: u64,
+    /// The most the turn applied changed from one present to the next,
+    /// degrees (none applied: 0). A jump here is what the eye sees doubled.
+    largest_step: f64,
+    /// Presents with no plane of the title's over the picture: its HUD, if
+    /// there is one, is in the picture and is warped with it.
+    no_plane: u64,
+    /// The present before: warped, and by how much.
+    last: Option<(bool, f64)>,
+}
+
+impl Tally {
+    fn add(&mut self, miss: Option<Miss>, turn_deg: f64, plane: bool) {
+        self.presents += 1;
+        self.no_plane += u64::from(!plane);
+        match miss {
+            Some(why) => self.missed[why as usize] += 1,
+            None => self.warped += 1,
+        }
+        let now = (miss.is_none(), if miss.is_none() { turn_deg } else { 0.0 });
+        if let Some(before) = self.last.replace(now) {
+            self.switched += u64::from(before.0 != now.0);
+            self.largest_step = self.largest_step.max((before.1 - now.1).abs());
+        }
+    }
+
+    /// The counts for the line, then from zero; the last present is kept.
+    fn take(&mut self) -> Tally {
+        let last = self.last;
+        std::mem::replace(self, Tally { last, ..Tally::default() })
+    }
+
+    /// The presents not warped, by reason ("none": all were).
+    fn reasons(&self) -> String {
+        let said: Vec<String> =
+            MISSES.iter().zip(self.missed).filter(|(_, n)| *n > 0).map(|(name, n)| format!("{name} {n}")).collect();
+        if said.is_empty() { "none".to_owned() } else { said.join(", ") }
+    }
+}
+
+/// Dispatches another took the place of before a present took them: with
+/// one a frame, the present before warped by no inputs, or by the next
+/// frame's.
+static REPLACED: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn dispatch_replaced() {
+    if active() {
+        REPLACED.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// A present was recorded: warped (`None`), or why not. The telemetry line
+/// comes from here, every 5 s, whether frames are warped or not.
+pub(crate) fn presented(miss: Option<Miss>, plane: bool) {
+    static TALLY: Mutex<(Option<Instant>, Tally)> = Mutex::new((
+        None,
+        Tally { presents: 0, warped: 0, missed: [0; MISSES.len()], switched: 0, largest_step: 0.0, no_plane: 0, last: None },
+    ));
+    const EVERY: std::time::Duration = std::time::Duration::from_secs(5);
+    let mut held = TALLY.lock().unwrap_or_else(|e| e.into_inner());
+    let (since, tally) = &mut *held;
+    tally.add(miss, f64::from(LAST_WARP_DEG_X100.load(Ordering::Relaxed)) / 100.0, plane);
+    if since.get_or_insert_with(Instant::now).elapsed() < EVERY {
+        return;
+    }
+    *since = Some(Instant::now());
+    let t = tally.take();
+    drop(held);
+    tracing::info!(
+        gpu_us = LAST_GPU_US.load(Ordering::Relaxed),
+        age_ms = format_args!("{:.1}", f64::from(LAST_AGE_MS_X10.load(Ordering::Relaxed)) / 10.0),
+        warp_deg = format_args!("{:.2}", f64::from(LAST_WARP_DEG_X100.load(Ordering::Relaxed)) / 100.0),
+        warped = WARPED_FRAMES.load(Ordering::Relaxed),
+        first_person = FIRST_PERSON.load(Ordering::Relaxed),
+        "frame warp (Reflex 2): telemetry; since the last line: presents {}, warped {}, not warped by reason: {}; \
+         switched between the two {} times, largest change of the turn between two presents {:.2} deg; dispatches \
+         replaced before a present {}; presents without a plane over the picture {}",
+        t.presents,
+        t.warped,
+        t.reasons(),
+        t.switched,
+        t.largest_step,
+        REPLACED.swap(0, Ordering::Relaxed),
+        t.no_plane,
+    );
+}
+
+/// The least turn worth a warp of its own, degrees (under a pixel).
+const LEAST_TURN_DEG: f64 = 0.02;
+/// Presents still warped, by next to nothing, after the last real turn. The
+/// turn falls under [`LEAST_TURN_DEG`] and back many times a second in
+/// slow aim, and the warped picture is resampled where the plain one is not:
+/// changing between them each time shows as a shimmer.
+const STILL_PRESENTS: u32 = 30;
+/// Presents in a row with less than [`LEAST_TURN_DEG`].
+static STILL: AtomicU32 = AtomicU32::new(STILL_PRESENTS);
+
+/// The still presents in a row after one with `turn_deg`, `before` it; and
+/// whether that present is warped.
+fn still_after(before: u32, turn_deg: f64) -> (u32, bool) {
+    if turn_deg >= LEAST_TURN_DEG {
+        (0, true)
+    } else {
+        let still = before.saturating_add(1);
+        (still, still <= STILL_PRESENTS)
+    }
+}
+
 /// Initializes optional tuning overrides from `LNX_FRAME_WARP*` environment variables once.
 pub fn init_from_env() {
     camera_tuning();
@@ -328,19 +479,34 @@ pub(crate) struct ConsumedInput {
     pub(crate) stick_y: i64,
 }
 
-/// Snapshot both axes and both devices under one lock at viewport capture.
+/// The title's update thread hands a frame over to be drawn: the input its
+/// look has read so far is that frame's.
+pub(crate) fn frame_built() {
+    if active() {
+        let mut tracker = POSE.lock().unwrap_or_else(|e| e.into_inner());
+        tracker.built = Some(tracker.consumed_now());
+    }
+}
+
+/// The title's render thread begins the frame last handed over.
+pub(crate) fn frame_begun() {
+    if active() {
+        let mut tracker = POSE.lock().unwrap_or_else(|e| e.into_inner());
+        tracker.drawing = tracker.built.take();
+    }
+}
+
+/// The input the frame being drawn was made from, at its viewport's capture.
+/// Not what the look has read by now: the update thread may already be in
+/// the next frame, and that input beside this frame's camera makes the turn
+/// still to come one whole frame too small, now and then. Without the
+/// title's frame hooks it is what the look has read by now.
 pub(crate) fn snapshot_consumed() -> ConsumedInput {
     if !active() {
         return ConsumedInput::default();
     }
     let tracker = POSE.lock().unwrap_or_else(|e| e.into_inner());
-    ConsumedInput {
-        generation: GENERATION.load(Ordering::Acquire),
-        first: FIRST_PERSON.load(Ordering::Relaxed),
-        vehicle: VEHICLE.load(Ordering::Relaxed),
-        frame_ns: now_ns(),
-        ..tracker.consumed
-    }
+    ConsumedInput { frame_ns: now_ns(), ..tracker.drawing.unwrap_or_else(|| tracker.consumed_now()) }
 }
 
 /// Called from `bogdy-hle::mouselook`'s dedicated raw-input thread on every `WM_INPUT`
@@ -556,6 +722,10 @@ struct MouseSample {
 struct PoseTracker {
     tuning: CameraTuning,
     consumed: ConsumedInput,
+    /// The input of the frame handed over and not begun, and of the frame
+    /// being drawn ([`frame_built`], [`frame_begun`]).
+    built: Option<ConsumedInput>,
+    drawing: Option<ConsumedInput>,
     live_mouse: (i64, i64),
     correction: [f64; 2],
     orbit: Orbit,
@@ -581,6 +751,8 @@ impl PoseTracker {
         Self {
             tuning,
             consumed: ConsumedInput::default(),
+            built: None,
+            drawing: None,
             live_mouse: (0, 0),
             correction: [0.0; 2],
             orbit: Orbit::default(),
@@ -596,6 +768,16 @@ impl PoseTracker {
             stick_pitch: AxisCalibrator::new(0.004, 1.0, 0.25),
             prev_view: None,
             prev_consumed: None,
+        }
+    }
+
+    /// What the look has read by now, and how the view is set.
+    fn consumed_now(&self) -> ConsumedInput {
+        ConsumedInput {
+            generation: GENERATION.load(Ordering::Acquire),
+            first: FIRST_PERSON.load(Ordering::Relaxed),
+            vehicle: VEHICLE.load(Ordering::Relaxed),
+            ..self.consumed
         }
     }
 
@@ -1400,6 +1582,7 @@ pub(crate) struct WarpFrameInputs {
 #[derive(Default)]
 pub(crate) struct WarpWork {
     pub(crate) output: Option<ID3D12Resource>,
+    filtered: Option<ID3D12Resource>,
     margin: Option<margin::Hold>,
 }
 
@@ -1410,9 +1593,11 @@ struct FrameWarpEngine {
     output: Option<ID3D12Resource>,
     out_size: [u32; 2],
     out_fmt: DXGI_FORMAT,
+    /// The picture with the speckle filter and the exposure drawn on it,
+    /// for the warp to read; its size and format. Rests as a render target.
+    filtered: Option<(ID3D12Resource, [u32; 2], DXGI_FORMAT)>,
     timer: Option<GpuTimer>,
     frame_counter: u64,
-    last_log: Option<Instant>,
 }
 
 // SAFETY: Accessed strictly under `ENGINE` mutex.
@@ -1427,9 +1612,9 @@ impl FrameWarpEngine {
             output: None,
             out_size: [0, 0],
             out_fmt: DXGI_FORMAT_UNKNOWN,
+            filtered: None,
             timer: None,
             frame_counter: 0,
-            last_log: None,
         }
     }
 
@@ -1480,7 +1665,36 @@ impl FrameWarpEngine {
         true
     }
 
+    /// The texture the filtered picture is drawn into.
+    fn filtered(&mut self, device: &ID3D12Device, size: [u32; 2], fmt: DXGI_FORMAT) -> Option<ID3D12Resource> {
+        if let Some((texture, _, _)) = self.filtered.as_ref().filter(|(_, s, f)| (*s, *f) == (size, fmt)) {
+            return Some(texture.clone());
+        }
+        self.filtered = None;
+        let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() };
+        let desc = D3D12_RESOURCE_DESC {
+            Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+            Width: u64::from(size[0]),
+            Height: size[1],
+            DepthOrArraySize: 1,
+            MipLevels: 1,
+            Format: fmt,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            Flags: D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,
+            ..Default::default()
+        };
+        let mut made: Option<ID3D12Resource> = None;
+        // SAFETY: plain creation of a texture.
+        unsafe {
+            device.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_RENDER_TARGET, None, &mut made)
+        }
+        .ok()?;
+        self.filtered = made.clone().map(|t| (t, size, fmt));
+        made
+    }
+
     fn before_resize(&mut self) {
+        self.filtered = None;
         self.margin.before_resize();
         if let Some(ref mut ngx) = self.ngx {
             ngx.release_feature();
@@ -1532,6 +1746,10 @@ fn transition(
 /// texture left in `COPY_SOURCE` for the caller to copy to the swapchain back
 /// buffer before HUD/UI compositing. Only a returned target view authorizes
 /// using work.output. Retain work through the submission fence on all paths.
+///
+/// With the speckle filter or an exposure on, they are drawn first and the
+/// warp reads that picture: a present that is not warped has them, and the
+/// filter knows a lone dot only while it is still one pixel.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn record_warp(
     host: &Host,
@@ -1542,13 +1760,13 @@ pub(crate) fn record_warp(
     inputs: &WarpFrameInputs,
     path: WarpPath,
     work: &mut WarpWork,
-) -> Option<View> {
+) -> Result<View, Miss> {
     if mode() == Mode::Off {
-        return None;
+        return Err(Miss::NoModel);
     }
     if path != WarpPath::Direct && !WITH_FG.load(Ordering::Relaxed) {
         SKIPPED_FRAMES.fetch_add(1, Ordering::Relaxed);
-        return None;
+        return Err(Miss::FrameGeneration);
     }
 
     let now = now_ns();
@@ -1575,8 +1793,10 @@ pub(crate) fn record_warp(
             newer = pred.newer, age_ms, "frame warp: camera trace (radians)");
     }
 
-    if turn_deg < 0.02 {
-        return None;
+    let (still, warps) = still_after(STILL.load(Ordering::Relaxed), turn_deg);
+    STILL.store(still, Ordering::Relaxed);
+    if !warps {
+        return Err(Miss::Still);
     }
 
     let mut eng = ENGINE.get_or_init(|| Mutex::new(FrameWarpEngine::new())).lock().unwrap_or_else(|e| e.into_inner());
@@ -1584,13 +1804,19 @@ pub(crate) fn record_warp(
         eng.ngx_tried = true;
         eng.ngx = NgxLatewarpState::new();
     }
-    if eng.ngx.is_none() {
-        return None;
+    if eng.ngx.as_ref().is_none_or(|ngx| ngx.failed) {
+        return Err(Miss::NoModel);
     }
     if !eng.ensure_output(&host.device, out_size, color_fmt) {
-        return None;
+        return Err(Miss::Refused);
     }
-    let output = eng.output.as_ref()?.clone();
+    let output = eng.output.as_ref().ok_or(Miss::Refused)?.clone();
+    let filtered = if crate::planes::exposure_active() {
+        Some(eng.filtered(&host.device, out_size, color_fmt).ok_or(Miss::Refused)?)
+    } else {
+        None
+    };
+    work.filtered = filtered.clone();
 
     let target_view = orbit_view(&inputs.view, dyaw, dpitch, path.radius(pred.radius));
     work.output = Some(output.clone());
@@ -1606,9 +1832,21 @@ pub(crate) fn record_warp(
     }
     let time_this = eng.frame_counter % 8 == 1 && eng.timer.is_some();
 
-    let hudless_tex = &shown.texture;
+    let hudless_tex = filtered.as_ref().unwrap_or(&shown.texture);
     let (read, unread) = crate::barriers::bracket(shown, crate::barriers::ACCESS_SHADER_RESOURCE);
     crate::barriers::record_textures(list, &read);
+    let mut drawn = true;
+    if let Some(filtered) = &filtered {
+        drawn = crate::planes::record(host, list, filtered, out_size, color_fmt, &shown.texture, color_fmt, false);
+        // SAFETY: an open list; our texture, in its state of rest.
+        unsafe {
+            list.ResourceBarrier(&[transition(
+                filtered,
+                D3D12_RESOURCE_STATE_RENDER_TARGET,
+                D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
+            )]);
+        }
+    }
     // SAFETY: valid open graphics command list, live resources, states restored before return.
     unsafe {
         list.ResourceBarrier(&[transition(
@@ -1628,7 +1866,9 @@ pub(crate) fn record_warp(
     } else {
         eng.margin.record(host, list, hudless_tex, &output, inputs, &target_view, pad)
     };
-    let ok = if let Some((ok, hold)) = padded {
+    let ok = if !drawn {
+        false
+    } else if let Some((ok, hold)) = padded {
         work.margin = Some(hold);
         ok
     } else if let Some(ngx) = eng.ngx.as_mut() {
@@ -1657,32 +1897,75 @@ pub(crate) fn record_warp(
             D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
             D3D12_RESOURCE_STATE_COPY_SOURCE,
         )]);
+        if let Some(filtered) = &filtered {
+            list.ResourceBarrier(&[transition(
+                filtered,
+                D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
+                D3D12_RESOURCE_STATE_RENDER_TARGET,
+            )]);
+        }
     }
     crate::barriers::record_textures(list, &unread);
 
     if !ok {
         SKIPPED_FRAMES.fetch_add(1, Ordering::Relaxed);
-        return None;
+        return Err(Miss::Refused);
     }
 
     ACTIVE_BACKEND.store(1, Ordering::Relaxed);
-    let warped = WARPED_FRAMES.fetch_add(1, Ordering::Relaxed) + 1;
-    let should_log = eng
-        .last_log
-        .is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(5));
-    if should_log {
-        eng.last_log = Some(Instant::now());
-        tracing::info!(
-            gpu_us = LAST_GPU_US.load(Ordering::Relaxed),
-            age_ms = format_args!("{age_ms:.1}"),
-            warp_deg = format_args!("{turn_deg:.2}"),
-            warped,
-            first_person = FIRST_PERSON.load(Ordering::Relaxed),
-            "frame warp (Reflex 2): telemetry"
-        );
+    WARPED_FRAMES.fetch_add(1, Ordering::Relaxed);
+    Ok(target_view)
+}
+
+#[cfg(test)]
+mod present_tests {
+    use super::*;
+
+    #[test]
+    fn presents_are_counted_by_reason_and_jumps_between_them_seen() {
+        let mut t = Tally::default();
+        t.add(None, 0.5, true);
+        t.add(None, 0.6, true);
+        t.add(Some(Miss::NoDispatch), 0.6, true);
+        t.add(None, 0.4, false);
+        assert_eq!((t.presents, t.warped, t.switched, t.no_plane), (4, 3, 2, 1));
+        assert!((t.largest_step - 0.6).abs() < 1e-9, "from 0.6 to a present not warped");
+        assert_eq!(t.reasons(), "no dispatch 1");
+        let line = t.take();
+        assert_eq!(line.presents, 4);
+        assert_eq!((t.presents, t.last, t.reasons()), (0, Some((true, 0.4)), "none".to_owned()));
+        for why in [Miss::FrameGeneration, Miss::Refused] {
+            t.add(Some(why), 0.0, true);
+        }
+        assert_eq!(t.reasons(), "frame generation 1, refused 1");
     }
 
-    Some(target_view)
+    #[test]
+    fn a_short_stillness_does_not_change_the_picture() {
+        assert_eq!(still_after(STILL_PRESENTS, 0.0), (STILL_PRESENTS + 1, false), "never turned: not warped");
+        let (mut still, mut warps) = still_after(u32::MAX, 0.3);
+        assert_eq!((still, warps), (0, true));
+        for _ in 0..STILL_PRESENTS {
+            (still, warps) = still_after(still, 0.01);
+            assert!(warps);
+        }
+        assert!(!still_after(still, 0.01).1);
+        assert!(still_after(still, 0.02).1);
+    }
+
+    #[test]
+    fn a_frame_keeps_its_own_input_while_the_next_one_reads_more() {
+        let mut t = PoseTracker::new(CameraTuning { orbit: 1.0, stick_pitch: 1.0 });
+        t.push_mouse(10, 5, 0);
+        t.consume_mouse(11);
+        t.built = Some(t.consumed_now());
+        t.drawing = t.built.take();
+        // The update thread is in the next frame before this one's camera is read.
+        t.push_mouse(20, 9, 0);
+        t.consume_mouse(21);
+        assert_eq!(t.drawing.map(|c| (c.mouse_x, c.mouse_ts)), Some((5, 11)));
+        assert_eq!(t.consumed_now().mouse_x, 9);
+    }
 }
 
 #[cfg(test)]

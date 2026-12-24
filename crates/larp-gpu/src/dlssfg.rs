@@ -749,11 +749,13 @@ pub(crate) fn dispatched(list: &HostList, title_list: This, d: &Dispatched) {
 }
 
 /// The submitted dispatch's depth and camera, for the frame warp of a frame
-/// shown without frame generation.
-pub(crate) fn take_for_framewarp() -> Option<crate::framewarp::WarpFrameInputs> {
-    let i = held(&SUBMITTED).take()?;
-    let view = i.camera.as_ref().and_then(|c| View::of(c, i.planes, i.fov, i.depth_inverted))?;
-    Some(crate::framewarp::WarpFrameInputs {
+/// shown without frame generation; else why there are none. Taken at every
+/// such present, warped or not: a later one must not find this frame's.
+pub(crate) fn take_for_framewarp() -> Result<crate::framewarp::WarpFrameInputs, crate::framewarp::Miss> {
+    use crate::framewarp::Miss;
+    let i = held(&SUBMITTED).take().ok_or(Miss::NoDispatch)?;
+    let view = i.camera.as_ref().and_then(|c| View::of(c, i.planes, i.fov, i.depth_inverted)).ok_or(Miss::NoCamera)?;
+    Ok(crate::framewarp::WarpFrameInputs {
         depth: i.copies.depth.clone(),
         depth_size: i.render,
         depth_inverted: i.depth_inverted,
@@ -788,6 +790,9 @@ pub(crate) fn submitted(lists: &[This]) {
             let mut submitted = held(&SUBMITTED);
             // A dispatch no present took: its reset still counts.
             inputs.reset |= submitted.as_ref().is_some_and(|earlier| earlier.reset);
+            if submitted.is_some() {
+                crate::framewarp::dispatch_replaced();
+            }
             *submitted = Some(inputs);
         }
     }
