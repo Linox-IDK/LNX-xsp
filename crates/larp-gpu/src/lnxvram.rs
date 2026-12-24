@@ -309,9 +309,10 @@ fn line(exit: bool) {
         || "the system reports no figures".to_owned(),
         |f| {
             format!(
-                "in use {} of a budget of {} ({} {} MB), target {}, reserve {}",
+                "in use {} of a budget of {}{} ({} {} MB), target {}, reserve {}",
                 mb(f.used),
                 mb(f.budget),
+                f.budget_note(),
                 if f.used > f.budget { "over by" } else { "room" },
                 mb(f.used.abs_diff(f.budget)),
                 mb(f.target()),
