@@ -594,7 +594,9 @@ mod tests {
             "plugin-weapons.bmp",
             "plugin-money.bmp",
             "plugin-police.bmp",
+            "plugin-car.bmp",
             "plugin-weather.bmp",
+            "plugin-time.bmp",
         ] {
             poll(api::NEXT_PAGE, api::ANYTHING);
             poll(0, 0);
