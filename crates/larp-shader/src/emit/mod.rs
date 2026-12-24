@@ -231,7 +231,8 @@ pub fn shader_opt() -> u32 {
 /// - unset or `exact`: the legacy rule everywhere.
 /// - `near`: the legacy rule where a source is the result of a console instruction that
 ///   makes infinities out of finite values (`v_rcp*`, `v_rsq*`, `v_sqrt*`, `v_log*`,
-///   `v_exp*`, `v_div_*`, `v_ldexp*`), is a literal that is not finite, or is read in a way
+///   `v_exp*`, `v_div_*`, `v_ldexp*`), or of arithmetic on one (`LARP_NEAR_FOLLOWS=0`: of
+///   copies only, as before), is a literal that is not finite, or is read in a way
 ///   the lowering does not follow (a replaced or sub-dword source); a plain product
 ///   elsewhere, and `v_mac_legacy_f32` a multiply-add the driver may fuse (the console's
 ///   own, `v_fmac_legacy_f32` on its GPU generation, is fused). The idioms that meet a
