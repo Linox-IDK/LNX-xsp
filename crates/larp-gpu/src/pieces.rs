@@ -110,6 +110,8 @@
 //! Diagnostics builds count it in the frame lines ([`report`]), with the
 //! title's premises the design rests on.
 
+mod place;
+
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
@@ -283,8 +285,8 @@ struct Buffer {
     resource: ID3D12Resource,
     /// The slots it takes.
     slots: u32,
-    /// A large buffer's free units: first unit → units, apart.
-    free: Option<BTreeMap<u32, u32>>,
+    /// A large buffer's free units.
+    free: Option<place::Free>,
     /// A large buffer that is a reserved one: its memory follows its
     /// pieces' spans.
     sparse: Option<Arc<crate::sparse::Sparse>>,
@@ -418,7 +420,7 @@ impl State {
             match rest {
                 Rest::Units(slot, first, n, span) => {
                     if let Some(free) = self.buffers.get_mut(&slot).and_then(|b| b.free.as_mut()) {
-                        give(free, first, n);
+                        free.give(first, n);
                     }
                     drop(span);
                 }
@@ -510,7 +512,7 @@ impl State {
             }
             crate::descriptor::stage::changed(start, start + u64::from(slots) * LARGE);
         }
-        let free = large.then(|| BTreeMap::from([(0, UNITS)]));
+        let free = large.then(|| place::Free::new(UNITS));
         self.buffers.insert(slot, Buffer { resource, slots, free, sparse });
         if large {
             self.large_made += 1;
@@ -532,30 +534,21 @@ impl State {
             return Some((slot, 0, None));
         }
         let n = (len / UNIT) as u32;
-        let mut found = None;
-        for (&slot, b) in &mut self.buffers {
-            let Some(free) = b.free.as_mut() else { continue };
-            if let Some(first) = take_units(free, n) {
-                found = Some((slot, first));
-                break;
-            }
-        }
-        let (slot, first) = match found {
+        let (slot, first) = match self.place(n) {
             Some(found) => found,
-            None => {
-                let slot = self.new_buffer(1, LARGE, true)?;
-                let free = self.buffers.get_mut(&slot)?.free.as_mut()?;
-                (slot, take_units(free, n)?)
-            }
+            None => (self.new_buffer(1, LARGE, true)?, 0),
         };
         let offset = u64::from(first) * UNIT;
         let b = self.buffers.get_mut(&slot)?;
+        if !b.free.as_mut()?.take(first, n) {
+            return None;
+        }
         let span = match &b.sparse {
             Some(sparse) => match sparse.span(offset, len) {
                 Some(span) => Some(span),
                 None => {
                     if let Some(free) = b.free.as_mut() {
-                        give(free, first, n);
+                        free.give(first, n);
                     }
                     add(NO_BUFFER, 1);
                     return None;
@@ -564,6 +557,26 @@ impl State {
             None => None,
         };
         Some((slot, offset, span))
+    }
+
+    /// The buffer and the first unit where `n` units go: the run nearest
+    /// their size among bytes with memory ([`place`]), else the first run.
+    fn place(&self, n: u32) -> Option<(u32, u32)> {
+        let large = || self.buffers.iter().filter_map(|(&slot, b)| Some((slot, b.free.as_ref()?, b.sparse.as_ref())));
+        if near_fit() {
+            let fit = large()
+                .filter_map(|(slot, free, sparse)| {
+                    // A buffer made whole has memory everywhere.
+                    let Some(sparse) = sparse else { return free.fit(n, UNITS, &|_| true).map(|f| (f.0, slot, f.1)) };
+                    let units = (chunk() / UNIT) as u32;
+                    sparse.with_memory(|has| free.fit(n, units, has)).map(|f| (f.0, slot, f.1))
+                })
+                .min();
+            if let Some((_, slot, first)) = fit {
+                return Some((slot, first));
+            }
+        }
+        large().find_map(|(slot, free, _)| Some((slot, free.first(n)?)))
     }
 
     /// The piece at `address` is released: its space rests until the
@@ -678,30 +691,15 @@ fn upload(len: u64) -> Option<Cut> {
     Some(cut)
 }
 
-/// `n` units from the first free run that has them.
-fn take_units(free: &mut BTreeMap<u32, u32>, n: u32) -> Option<u32> {
-    let (&first, &len) = free.iter().find(|&(_, &len)| len >= n)?;
-    free.remove(&first);
-    if len > n {
-        free.insert(first + n, len - n);
-    }
-    Some(first)
-}
-
-/// Units `[first, first + n)` free again, joined with their neighbours.
-fn give(free: &mut BTreeMap<u32, u32>, mut first: u32, mut n: u32) {
-    if let Some((&a, &len)) = free.range(..first).next_back()
-        && a + len == first
-    {
-        free.remove(&a);
-        first = a;
-        n += len;
-    }
-    if let Some(&len) = free.get(&(first + n)) {
-        free.remove(&(first + n));
-        n += len;
-    }
-    free.insert(first, n);
+/// `LNX_GEOM_PLACE` (on unless `0`): pieces go where memory is mapped
+/// already, by size ([`place`]).
+fn near_fit() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = !std::env::var("LNX_GEOM_PLACE").is_ok_and(|v| v.trim() == "0");
+        tracing::info!(on, "geometry pieces: placed by size where memory is mapped already (LNX_GEOM_PLACE)");
+        on
+    })
 }
 
 static SAID_SLOTS: std::sync::Once = std::sync::Once::new();
