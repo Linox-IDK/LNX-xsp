@@ -25,6 +25,7 @@ pub mod rainrange;
 /// own lock (a hang the title's watchdog ends).
 pub mod rangelock;
 pub mod recguard;
+pub mod rawreflect;
 pub mod recset;
 pub mod runtime;
 pub mod settings;

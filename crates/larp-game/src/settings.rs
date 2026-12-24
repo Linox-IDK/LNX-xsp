@@ -977,6 +977,16 @@ pub const SETTINGS: &[Setting] = &[
         env: None,
     },
     Setting {
+        key: "raw_reflections",
+        page: Page::Lighting,
+        label: "Raw reflections",
+        about: "Untested. For strong cards, and only with the upscaler on dlss-rr: reflections are traced at the full render size and cleaned by DLSS Ray Reconstruction alone, not by the game's own filter, for sharper ones. Costs frame rate and video memory (LNX_RAW_REFLECTIONS). Takes effect at the next start.",
+        target: Target::Switch("LNX_RAW_REFLECTIONS", &["0", "1"], "off"),
+        choices: &[c("off", 0.0), c("on", 1.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
         key: "even_pacing",
         page: Page::Picture,
         label: "Even frame pacing",
