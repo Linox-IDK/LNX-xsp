@@ -639,6 +639,7 @@ fn lay_out(
             continue;
         }
         let mut heap: Option<ID3D12Heap> = None;
+        let _stutter = crate::stutters::wait(crate::stutters::Wait::Memory); // `LNX_STUTTERS`
         // SAFETY: plain creation.
         let made = unsafe { host.device.CreateHeap(&desc, &mut heap) };
         if let Some(h) = heap.as_ref() {
@@ -736,6 +737,7 @@ fn lay_out(
                     Flags: flags[n],
                 };
                 let mut heap: Option<ID3D12Heap> = None;
+                let _stutter = crate::stutters::wait(crate::stutters::Wait::Memory); // `LNX_STUTTERS`
                 // SAFETY: plain creation.
                 let ok = unsafe { host.device.CreateHeap(&desc, &mut heap) }.is_ok();
                 match heap.filter(|_| ok) {

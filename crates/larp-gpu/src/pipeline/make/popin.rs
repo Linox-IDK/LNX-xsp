@@ -215,6 +215,7 @@ pub(in crate::pipeline) fn grace_wait(p: &Pending, frame: u64) -> bool {
     let started = Instant::now();
     {
         let _noted = crate::stall::doing(crate::stall::Doing::PipelineWait, frame);
+        let _stutter = crate::stutters::wait(crate::stutters::Wait::Shader);
         super::until_made(p, left);
     }
     let waited = started.elapsed().min(left);

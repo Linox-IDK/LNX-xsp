@@ -653,6 +653,7 @@ pub extern "system" fn ReadFile(
         Some(overlapped_offset(overlapped))
     };
     let noted = larp_gpu::stallstacks::title_wait(larp_gpu::stallstacks::Wait::ReadFile, file as usize, u64::from(len), 0); // `LARP_STALL_STACKS`
+    let stutter = larp_gpu::stutters::file_read(); // `LNX_STUTTERS`
     let (done, error) = {
         // The kernel's write into a page that is not mapped fails the read
         // with no fault a handler could wait out: no change of the runtime's
@@ -700,6 +701,7 @@ pub extern "system" fn ReadFile(
             );
         }
     }
+    drop(stutter);
     drop(noted);
     if done == 0 {
         larp_gpu::stallstacks::read_failed(error); // `LARP_STALL_STACKS`

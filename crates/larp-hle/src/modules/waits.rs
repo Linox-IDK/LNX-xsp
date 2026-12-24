@@ -36,6 +36,7 @@ fn place(caller: usize) -> usize {
 /// `Sleep(ms)` called from `caller`.
 extern "system" fn sleep_from(ms: u32, caller: usize) {
     let _noted = stallstacks::title_wait(stallstacks::Wait::Sleep, 0, u64::from(ms), caller); // `LARP_STALL_STACKS`
+    let _stutter = larp_gpu::stutters::title_sleep(ms); // `LNX_STUTTERS`
     // SAFETY: plain wait.
     framewaits::title_sleep(place(caller), ms, || unsafe { windows_sys::Win32::System::Threading::Sleep(ms) });
 }

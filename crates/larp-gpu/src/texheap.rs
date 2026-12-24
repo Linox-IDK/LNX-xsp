@@ -213,6 +213,7 @@ pub(crate) fn texture(
     state: D3D12_RESOURCE_STATES,
 ) -> Option<ID3D12Resource> {
     let allocator = allocator(host)?;
+    let _stutter = crate::stutters::wait(crate::stutters::Wait::Memory); // `LNX_STUTTERS`
     // `LARP_TEX_SPARES`: the card's pressure, once a frame (off: nothing).
     if spares::mode() != 0 {
         spares::frame(allocator.0);
