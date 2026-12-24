@@ -18,7 +18,7 @@ LNX_COPY_SYNC=1
 # Ray tracing off in F10 frees its memory (about 50 MB more for textures).
 LNX_RT_OFF_FREE=1
 
-# Not tested in game yet: sharper textures with DLSS/FSR. auto-soft, auto or a number.
+# Sharper textures with DLSS/FSR. auto-soft (matches the output size), auto (one step sharper, can shimmer) or a number.
 #LARP_MIP_BIAS=auto-soft
 
 # PC with two graphics cards: which one the game uses. fast = the high-performance one, or part of its name (e.g. 4070).
