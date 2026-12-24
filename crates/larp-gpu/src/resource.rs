@@ -1170,6 +1170,9 @@ pub(crate) struct HostTexture {
     /// in, which holds the views' reads and the copies out of it). None
     /// for a title texture's host copy.
     rest: Option<u32>,
+    /// Placed in the alias pool's heap, where other textures share its
+    /// memory (`crate::poolheap`).
+    pooled: bool,
 }
 
 /// The layouts of a host texture's subresources ([`HostTexture::layouts`]):
@@ -1966,6 +1969,7 @@ impl HostTexture {
         HostTexture {
             layouts: std::sync::Mutex::new(Layouts::new(layout)),
             shape: shape_of(&texture, &desc),
+            pooled: crate::poolheap::held(&texture),
             texture,
             bytes,
             flags: desc.Flags.0 as u32,
@@ -2034,6 +2038,16 @@ impl HostTexture {
         if !self.cast_viewed.swap(true, std::sync::atomic::Ordering::Relaxed) {
             crate::formatviews::add(crate::formatviews::N::AliveViewed, 1);
         }
+    }
+
+    /// The bytes the host gives it ([`HostTexture::bytes`]).
+    pub(crate) fn host_bytes(&self) -> u64 {
+        self.bytes
+    }
+
+    /// Whether other textures share its memory ([`HostTexture::pooled`]).
+    pub(crate) fn pooled(&self) -> bool {
+        self.pooled
     }
 
     /// The host texture's resource flags ([`HostTexture::flags`]).
