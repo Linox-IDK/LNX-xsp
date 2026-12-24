@@ -63,7 +63,7 @@ One module, `crates/larp-gpu/src/lnxvram/`, owns the card budget:
 - `LNX_VRAM=report`: counts holes and the moves it would make, moves nothing.
   This is the first build to test.
 
-- `LNX_VRAM_GENTLE=1` (with `LNX_VRAM=1`; **off by default**): compaction in small
+- `LNX_VRAM_GENTLE=1` (with `LNX_VRAM=1`; unset, it goes with `LNX_VRAM_FIT`): compaction in small
   steps instead of the pass a second. See below. Not used together with
   `LARP_TEX_MAKE=recycle` (the pass a second runs then).
 
@@ -97,6 +97,21 @@ In the log, at the end of the `lnx-vram` line: heaps emptied and given up, textu
 moved, those that found no room, the longest step, and steps held back. The line also
 says (with either way) how many sparse heaps hold a texture compaction may not move:
 those stay whatever it does.
+
+## Fit to the budget (`LNX_VRAM_FIT`)
+
+On by itself on a card with less than 10 GB of its own memory; `0` off, `1` on any card.
+
+- Compaction is the gentle one unless `LNX_VRAM_GENTLE` says otherwise (still only with `LNX_VRAM=1`).
+- The card's heaps of placed buffers are 64 MB long instead of 128 MB.
+- When the use stays past the budget for 20 s all the same, streamed textures step down
+  a level at 82 %, then 67 % of the usual distance. The nearest keep every level, none is
+  more than one level under the game's choice, and it comes back when the use has been
+  at the target for 30 s. `LARP_DYNAMIC_VRAM=1` takes its place where that is on.
+
+It cannot reach memory that is in none of the layer's pools (the driver's, DLSS's). In 34
+logs of an 8 GB card that was 1.3 to 1.5 GB without frame generation and 1.6 to 2.3 GB
+with it.
 
 ## Must-be-zero counters (logged every 5 s and at exit)
 

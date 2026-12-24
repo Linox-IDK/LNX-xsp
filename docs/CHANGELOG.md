@@ -2,6 +2,7 @@
 
 ## Unreleased
 ### Added
+- "Fit video memory" (F10, on by itself for cards under 10 GB): less empty space held on the card, and only while the game stays over its video memory, distant textures drop one level a little nearer than usual; the nearest keep full detail (`LNX_VRAM_FIT=0` turns it off).
 - The log says once a minute, and at exit, who holds the RAM: the title, the layer, the graphics driver, D3D12, and what nobody names (`LNX_RAM_REPORT=0` turns it off). Report only.
 - The launcher does what the `.cmd` files did, and is what a package starts from (`LNX-xsp.exe`): folders, a safe start, a start with a detailed log, the intro video, the ultrawide mod, checks and fixes for this PC, the NVIDIA driver setting, when shaders are built and how long is left, settings as a file, a summary of each run, and problem reports.
 - Launcher: a key bindings page, and help.

@@ -20,6 +20,7 @@
 //! holding textures after 10 passes is given up (its textures are ones
 //! compaction may not move). Counted, and said with the line.
 
+pub(crate) mod fit;
 mod gentle;
 
 use std::sync::Mutex;
@@ -54,7 +55,8 @@ pub(crate) fn mode() -> Mode {
 /// Cheap after that (one `OnceLock` read): called at every budget look.
 pub(crate) fn start() {
     static STARTED: OnceLock<()> = OnceLock::new();
-    if mode() == Mode::Off || STARTED.get().is_some() {
+    // (The host is asked for first: `fit::on` goes by its card.)
+    if mode() == Mode::Off || STARTED.get().is_some() || crate::host::host().is_none() {
         return;
     }
     STARTED.get_or_init(|| {
@@ -359,7 +361,7 @@ fn line(exit: bool) {
             if order_on() { "on" } else { "off" },
             if calm_on() { "on" } else { "off" },
             CALM_IDLE.load(std::sync::atomic::Ordering::Relaxed)
-        ) + &if gentle::on() { gentle::words() } else { String::new() }
+        ) + &if gentle::on() { gentle::words() } else { String::new() } + &fit::words()
     } else {
         String::new()
     };
