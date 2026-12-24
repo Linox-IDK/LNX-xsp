@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 blake3.workspace = true
 zlib-rs.workspace = true
+larp-deflate.workspace = true
 mimalloc.workspace = true
 tracing.workspace = true
 larp-tracy.workspace = true

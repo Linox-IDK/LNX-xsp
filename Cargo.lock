@@ -265,6 +265,7 @@ dependencies = [
  "anyhow",
  "blake3",
  "cc",
+ "larp-deflate",
  "larp-formats",
  "larp-pipeline",
  "larp-shader",
