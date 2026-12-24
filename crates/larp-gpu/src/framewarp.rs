@@ -28,6 +28,7 @@ use crate::host::Host;
 mod edges;
 pub(crate) mod field;
 mod margin;
+mod steady;
 
 /// NVIDIA NGX Feature ID 15 (`NVSDK_NGX_Feature_Reserved15` = Reflex 2 Latewarp).
 const NGX_FEATURE_LATEWARP: i32 = 15;
@@ -74,6 +75,8 @@ static ENV_INIT: OnceLock<CameraTuning> = OnceLock::new();
 struct CameraTuning {
     orbit: f64,
     stick_pitch: f64,
+    /// The prediction of [`steady`].
+    steady: bool,
 }
 
 impl CameraTuning {
@@ -86,7 +89,7 @@ impl CameraTuning {
                 .filter(|v| v.is_finite())
                 .map_or(unset, |v| v.clamp(0.0, 1.0))
         }
-        Self { orbit: fraction(orbit, if one_outline { 0.0 } else { 1.0 }), stick_pitch: fraction(stick_pitch, 1.0) }
+        Self { orbit: fraction(orbit, if one_outline { 0.0 } else { 1.0 }), stick_pitch: fraction(stick_pitch, 1.0), steady: false }
     }
 }
 
@@ -249,6 +252,7 @@ pub(crate) fn presented(miss: Option<Miss>, plane: bool) {
     *since = Some(Instant::now());
     let t = tally.take();
     drop(held);
+    let [drawn, shaken] = POSE.lock().unwrap_or_else(|e| e.into_inner()).shake.take();
     tracing::info!(
         gpu_us = LAST_GPU_US.load(Ordering::Relaxed),
         age_ms = format_args!("{:.1}", f64::from(LAST_AGE_MS_X10.load(Ordering::Relaxed)) / 10.0),
@@ -257,7 +261,8 @@ pub(crate) fn presented(miss: Option<Miss>, plane: bool) {
         first_person = FIRST_PERSON.load(Ordering::Relaxed),
         "frame warp (Reflex 2): telemetry; since the last line: presents {}, warped {}, not warped by reason: {}; \
          switched between the two {} times, largest change of the turn between two presents {:.2} deg; dispatches \
-         replaced before a present {}; presents without a plane over the picture {}",
+         replaced before a present {}; presents without a plane over the picture {}; unevenness of the camera's \
+         turn from picture to picture: drawn {:.3} deg, shown {:.3} deg",
         t.presents,
         t.warped,
         t.reasons(),
@@ -265,6 +270,8 @@ pub(crate) fn presented(miss: Option<Miss>, plane: bool) {
         t.largest_step,
         REPLACED.swap(0, Ordering::Relaxed),
         t.no_plane,
+        drawn,
+        shaken,
     );
 }
 
@@ -318,7 +325,7 @@ fn camera_tuning() -> &'static CameraTuning {
         }
         let orbit = std::env::var("LNX_FRAME_WARP_ORBIT").ok();
         let pitch = std::env::var("LNX_FRAME_WARP_PITCH").ok();
-        let tuning = CameraTuning::parse(orbit.as_deref(), pitch.as_deref(), one_outline());
+        let tuning = CameraTuning { steady: steady::on(), ..CameraTuning::parse(orbit.as_deref(), pitch.as_deref(), one_outline()) };
         if orbit.is_some() || pitch.is_some() || !one_outline() {
             tracing::info!(orbit = tuning.orbit, stick_pitch = tuning.stick_pitch, "frame warp: camera tuning");
         }
@@ -745,6 +752,8 @@ struct PoseTracker {
     live_mouse: (i64, i64),
     correction: [f64; 2],
     orbit: Orbit,
+    pace: steady::Pace,
+    shake: steady::Shake,
     latest: Option<(View, ConsumedInput)>,
     budget: f64,
     mouse_history: VecDeque<MouseSample>,
@@ -772,6 +781,8 @@ impl PoseTracker {
             live_mouse: (0, 0),
             correction: [0.0; 2],
             orbit: Orbit::default(),
+            pace: steady::Pace::default(),
+            shake: steady::Shake::default(),
             latest: None,
             budget: 0.7,
             mouse_history: VecDeque::with_capacity(512),
@@ -848,6 +859,8 @@ impl PoseTracker {
 
     fn reset_prediction(&mut self) {
         self.orbit = Orbit::default();
+        self.pace = steady::Pace::default();
+        self.shake.cut();
         self.correction = [0.0; 2];
         for a in [&mut self.mouse_yaw, &mut self.mouse_pitch, &mut self.stick_yaw, &mut self.stick_pitch] {
             a.reset();
@@ -891,6 +904,7 @@ impl PoseTracker {
         if !c.first && !c.vehicle {
             self.orbit.observe(&v, view, input_turn);
         }
+        self.pace.frame(observed, stick, c, p, now);
         // Prefer a newer validated viewport if the render thread has advanced.
         // Its consumed watermark replaces the old one for the residual only.
         let newer = self.latest.filter(|(n, b)| {
@@ -925,8 +939,20 @@ impl PoseTracker {
         };
         let mut raw = [lx, ly];
         if ts > 0 && now.saturating_sub(ts) < 100_000_000 {
+            let lead = if self.tuning.steady {
+                let read = if use_mouse { c.mouse_ts } else { c.stick_ts };
+                let turn = use_mouse.then(|| std::array::from_fn(|i| axes[i].weighted_scale() * units[i]));
+                let held = stick_curve(self.stick_rx, self.stick_ry);
+                let mut lead = self.pace.lead(turn, [held.0, held.1], read, ts, now);
+                if !use_mouse {
+                    lead[1] *= self.tuning.stick_pitch;
+                }
+                lead
+            } else {
+                std::array::from_fn(|i| axes[i].weighted_scale() * units[i])
+            };
             for i in 0..2 {
-                raw[i] += axes[i].weighted_scale() * units[i];
+                raw[i] += lead[i];
             }
         }
         // Reduce the spatial budget at longer native frame intervals. Smooth
@@ -953,6 +979,7 @@ impl PoseTracker {
         let trusted = newer.is_some()
             || [&self.mouse_yaw, &self.mouse_pitch, &self.stick_yaw].iter().any(|a| a.weighted_scale() != 0.0)
             || (self.tuning.stick_pitch > 0.0 && self.stick_pitch.weighted_scale() != 0.0);
+        self.shake.shown(observed, self.correction);
         // At zero, rotate in place. orbit_view still limits the resulting shift to 5 cm.
         Prediction { turn: self.correction, radius: self.orbit.effective() * self.tuning.orbit, trusted,
             age_ms: if ts == 0 { 0.0 } else { (now.saturating_sub(ts) as f64 * 1e-6).min(100.0) },
@@ -1979,7 +2006,7 @@ mod present_tests {
 
     #[test]
     fn a_frame_keeps_its_own_input_while_the_next_one_reads_more() {
-        let mut t = PoseTracker::new(CameraTuning { orbit: 1.0, stick_pitch: 1.0 });
+        let mut t = PoseTracker::new(CameraTuning { orbit: 1.0, stick_pitch: 1.0, steady: false });
         t.push_mouse(10, 5, 0);
         t.consume_mouse(11);
         t.built = Some(t.consumed_now());
