@@ -42,10 +42,6 @@
 > jetzt, setzt zurück
 = next start
 > nächster Start
-= Up/Down move     Left/Right tab     Enter change     Esc close
-> Hoch/Runter bewegen   Links/Rechts Tab   Enter ändern   Esc schließen
-= Left/Right choose     Enter set     Esc cancel
-> Links/Rechts wählen     Enter setzen     Esc abbrechen
 = Closes the game. Unsaved progress is lost: save in the game first.
 > Schließt das Spiel. Ungespeicherter Fortschritt geht verloren: vorher im Spiel speichern.
 = Closes the game and starts it again, for settings that wait for the next start. Unsaved progress is lost: save in the game first.
@@ -938,10 +934,6 @@
 > deutsch
 = italian
 > italienisch
-= Display
-> Anzeige
-= Upscaling & frames
-> Upscaling & Bilder
 = Performance
 > Leistung
 = Video memory
@@ -982,3 +974,69 @@
 > Rohe Spiegelungen
 = Untested. For strong cards, and only with the upscaler on dlss-rr: reflections are traced at the full render size and cleaned by DLSS Ray Reconstruction alone, not by the game's own filter, for sharper ones. Costs frame rate and video memory (LNX_RAW_REFLECTIONS). Takes effect at the next start.
 > Ungetestet. Für starke Karten und nur mit dem Upscaler auf dlss-rr: Spiegelungen werden in voller Rendergröße berechnet und nur von DLSS Ray Reconstruction bereinigt, nicht vom Filter des Spiels, damit sie schärfer sind. Kostet Bildrate und Grafikspeicher (LNX_RAW_REFLECTIONS). Gilt beim nächsten Start.
+= Basics
+> Wichtiges
+= World & light
+> Welt & Licht
+= Speed & memory
+> Tempo & Speicher
+= Screen & HDR
+> Bild & HDR
+= Upscaling
+> Hochskalierung
+= Frames & delay
+> Bilder & Latenz
+= Frame cap, field of view, brightness, HDR
+> Bildlimit, Sichtfeld, Helligkeit, HDR
+= DLSS, FSR, XeSS, sharpening
+> DLSS, FSR, XeSS, Schärfe
+= Frame generation, Reflex, pacing
+> Frame Generation, Reflex, Taktung
+= Blur, bloom, vignette, sharpness, colour
+> Unschärfe, Bloom, Vignette, Schärfe, Farbe
+= Global light, fog, reflections, mirrors
+> Globales Licht, Nebel, Spiegelungen
+= Sun, lamps, grass, softness
+> Sonne, Lampen, Gras, Weichheit
+= Reflections and shadows by ray
+> Spiegelungen und Schatten per Strahl
+= Sharpness near and far
+> Schärfe nah und fern
+= Distance, trees, hair, particles
+> Entfernung, Bäume, Haare, Partikel
+= Waves and reflections
+> Wellen und Spiegelungen
+= Presets, processor, shader building
+> Voreinstellungen, Prozessor, Shader
+= Texture detail, for 8 to 12 GB cards
+> Texturdetails, für Karten mit 8 bis 12 GB
+= Driving camera, controller, first person
+> Fahrkamera, Controller, Egoperspektive
+= Languages, button icons, background
+> Sprachen, Tastensymbole, Hintergrund
+= For bugs: leave them unless told
+> Gegen Fehler: nur ändern, wenn nötig
+= Most used
+> Meistgenutzt
+= What most players change. Each one is in its own category too.
+> Was die meisten ändern. Alles steht auch in seiner Kategorie.
+= Keyboard and mouse
+> Tastatur und Maus
+= Search
+> Suche
+= Type what you look for: shadow, DLSS, memory.
+> Tippe, was du suchst: Schatten, DLSS, Speicher.
+= Find a setting
+> Einstellung suchen
+= Type a word: it is looked for in every setting's name and explanation.
+> Tippe ein Wort: Es wird in Namen und Erklärung jeder Einstellung gesucht.
+= Nothing found
+> Nichts gefunden
+= No setting matches. Try one word, such as shadow or DLSS.
+> Keine Einstellung passt. Versuche ein Wort wie Schatten oder DLSS.
+= Up/Down move     Left/Right category     Tab, LB/RB section     Enter change     F find     Esc close
+> Hoch/Runter bewegen     Links/Rechts Kategorie     Tab, LB/RB Bereich     Enter ändern     F suchen     Esc schließen
+= Type a word     Up/Down move     Enter change     Esc back
+> Wort tippen     Hoch/Runter bewegen     Enter ändern     Esc zurück
+= Left/Right choose     Enter set     Esc cancel
+> Links/Rechts wählen     Enter setzen     Esc abbrechen

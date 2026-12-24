@@ -100,9 +100,9 @@ No crash happened in any of these sessions.
 | Mouse raw input on its own thread; the menu takes input while pipelines compile | Vodka | `LARP_MOUSE_RAW_THREAD=0`, `LARP_MENU_INPUT_EARLY=0` | on |
 | Startup compiling watches free RAM and slows down under 1 GiB (16 GB PCs) | Vodka | `LARP_PIPELINE_PHYS_GUARD=0` | on |
 | Shoreline fringe fix, decoded zlib cache for zoom, empty heaps released on a worker | Vodka | `LARP_SHORELINE_FIX`, `LARP_INFLATE_CACHE_MB`, `LARP_HEAP_RELEASE_THREAD` | on |
-| Halo and outline fix for water (costs 0.5-0.9 GB of VRAM) | this fork | `LARP_ALIAS_OVERLAP_LIMIT=1`, F10 > LNX fixes | off |
+| Halo and outline fix for water (costs 0.5-0.9 GB of VRAM) | this fork | `LARP_ALIAS_OVERLAP_LIMIT=1`, F10 > Fixes | off |
 
-Every fix can also be turned on or off in game: **F10 > LNX fixes** (it takes effect at the next start). A fix marked "on" is on because a line in the shipped `bin\extra-env.txt` or a default turns it on. Delete the line, or set the switch shown, to go back to Gimzzy's behaviour. **Safe start** in the launcher starts with every default switch off and ignores `extra-env.txt`.
+Every fix can also be turned on or off in game: **F10 > Fixes** (it takes effect at the next start). A fix marked "on" is on because a line in the shipped `bin\extra-env.txt` or a default turns it on. Delete the line, or set the switch shown, to go back to Gimzzy's behaviour. **Safe start** in the launcher starts with every default switch off and ignores `extra-env.txt`.
 
 ## Before you start
 
@@ -125,14 +125,13 @@ This repository has no game files, keys or assets, and never will.
 
 Everything is in `LNX-xsp.exe`. There are no `.cmd` files any more.
 
-| Page | What it does |
+| Place | What is there |
 | --- | --- |
-| **Play** | Starts the game: console, resolution, frame cap, intro video. Safe start (every default switch off, no `extra-env.txt`) and a start with a detailed log. |
-| **Settings**, **Presets** | Every option of the F10 menu, the start options, and the switches of `bin\extra-env.txt`. |
-| **Keys** | Key bindings for mouse and keyboard. |
-| **Tools** | Checks this PC and fixes what it safely can, the NVIDIA driver setting, shaders (will the next start build them, moving the cache), settings as a file to share, the ultrawide mod, and problem reports. |
-| **Log** | How the last runs and crashes went, and their logs without your names. |
-| **Files**, **Help** | Folders and versions, and what to do when something is wrong. |
+| **Play** | Starts the game: console, resolution, frame cap, intro video, preset. Safe start (every default switch off, no `extra-env.txt`) and a start with a detailed log. |
+| **Settings** | Six sections, the same as in the F10 menu: Basics (most used settings, presets), Picture, World & light, Speed & memory, Controls (with the key bindings) and Fixes (with the switches of `bin\extra-env.txt`). |
+| **Help & tools** | A guide; checks for this PC, the NVIDIA driver setting, how the last run went, problem reports; folders and versions, shaders and moving their cache, settings as a file to share, the ultrawide mod. |
+
+The search box (Ctrl+F) finds any setting, key or tool. Back (Alt+Left) goes to where you were.
 
 Anything that needs administrator rights asks first and says what it changes. Nothing is sent without a click and a second one to confirm.
 
@@ -164,7 +163,7 @@ The F10 settings are listed in [`crates/larp-game/src/settings.rs`](crates/larp-
 
 For help with setup, settings or a problem, join the [Discord server](https://discord.gg/sogatech).
 
-For a bug report, use **Tools, Report a problem** in the launcher, save the zip and [open an issue](https://github.com/Linox-IDK/LNX-xsp/issues). Give your GPU, driver, settings, the switches in `extra-env.txt` and the steps to reproduce. Review the ZIP for private paths first.
+For a bug report, use **Help & tools, Report a problem** in the launcher, save the zip and [open an issue](https://github.com/Linox-IDK/LNX-xsp/issues). Give your GPU, driver, settings, the switches in `extra-env.txt` and the steps to reproduce. Review the ZIP for private paths first.
 
 ## Build from source
 

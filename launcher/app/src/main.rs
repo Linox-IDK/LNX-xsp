@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 //! The launcher's window: its page's commands, over the logic in the library.
 
+use larp_game::settings::groups::{MOST_USED, Place};
 use lnx_launcher::cache::{self, Kind, Plan, Progress};
 use lnx_launcher::card::{self, Card, Runtime};
 use lnx_launcher::check::{self, Finding};
@@ -191,6 +192,9 @@ struct State {
     launch: Launch,
     sizes: &'static [&'static str],
     shaders: Shaders,
+    /// The places of the settings, each a name and its accent, and the options most players change.
+    places: Vec<(&'static str, &'static str)>,
+    most_used: &'static [&'static str],
     categories: Vec<Category>,
     switches: Vec<Switch>,
     presets: Vec<Preset>,
@@ -237,6 +241,8 @@ fn state() -> State {
         launch: Launch::default(),
         sizes: SIZES,
         shaders: Shaders::Cold,
+        places: Place::ALL.iter().map(|p| (p.name(), p.kanji())).collect(),
+        most_used: MOST_USED,
         categories: Vec::new(),
         switches: Vec::new(),
         presets: presets::presets(&card),

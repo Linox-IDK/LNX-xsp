@@ -233,8 +233,8 @@ Write-Host "exit $($p.ExitCode)"
 # The game died: say what the number means. (-1073741510: the window was closed.)
 if ($p.ExitCode -ne 0 -and $p.ExitCode -ne -1073741510) {
     $why = switch ($p.ExitCode) {
-        -1073741819 { 'Memory access crash. Try the NVIDIA setting (Tools), no ultrawide mod, no overlays (Afterburner, ReShade, recorders), then a safe start.' }
-        -1073740791 { 'The graphics driver stopped the game. See Tools, Check this PC.' }
+        -1073741819 { 'Memory access crash. Try the NVIDIA setting (Help & tools), no ultrawide mod, no overlays (Afterburner, ReShade, recorders), then a safe start.' }
+        -1073740791 { 'The graphics driver stopped the game. See Help & tools, Check this PC.' }
         -2147483645 { 'Stopped at start or on an internal check. Turn the ultrawide mod off, and try Series X.' }
         -2005270523 { 'The graphics card was reset (device removed). Update the driver, remove any overclock.' }
         -2005270522 { 'The graphics card hung. Update the driver, remove any overclock, lower the settings.' }

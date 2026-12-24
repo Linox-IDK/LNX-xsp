@@ -20,9 +20,9 @@ Needs
 
 If something is wrong
 ---------------------
-- The game closes at once: Tools, Check this PC. Then Tools, NVIDIA setting.
+- The game closes at once: Help & tools, Check this PC. Then Help & tools, NVIDIA setting.
 - After an update: Play page, Safe start.
-- To report it: Tools, Report a problem. You see everything before it is sent.
+- To report it: Help & tools, Report a problem. You see everything before it is sent.
 - The launcher itself does not start: your antivirus may have taken files away, or the zip was not fully unpacked.
 
 Where things are
@@ -30,5 +30,5 @@ Where things are
 Saves, settings and logs: %APPDATA%\GimzzyLarp. The shader cache: where you chose. The program: bin\.
 
 To update: unpack the new package into a new folder and start its launcher. Your saves, settings and the shader
-cache's folder are found by themselves (a cache in the old package's own folder: pick that folder under Tools,
+cache's folder are found by themselves (a cache in the old package's own folder: pick that folder under Help & tools,
 Shaders). Choose the game's folder again.

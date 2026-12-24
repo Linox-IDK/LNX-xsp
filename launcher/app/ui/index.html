@@ -7,12 +7,14 @@
 <script src="app.js" defer></script>
 </head>
 <body>
-<div id="back" aria-hidden="true"><img id="art" alt=""><div id="shade"></div></div>
+<div id="back" aria-hidden="true"><img id="art" alt=""><div class="shade"></div><div class="shade wide"></div></div>
 
 <header data-tauri-drag-region>
   <span class="mark" data-tauri-drag-region>LNX-XSP</span>
-  <nav id="tabs" role="tablist"></nav>
+  <button id="return" title="Back (Alt+Left)" disabled><i aria-hidden="true"></i>Back</button>
+  <nav id="tabs" aria-label="Places"></nav>
   <span class="grow" data-tauri-drag-region></span>
+  <label id="finder" hidden><span class="off">Find a setting or a tool</span><input type="search" id="find" placeholder="Find a setting or a tool" autocomplete="off" spellcheck="false"><kbd>Ctrl F</kbd></label>
   <div id="window">
     <button data-do="minimize" aria-label="Minimize"><i class="g min"></i></button>
     <button data-do="toggleMaximize" aria-label="Maximize"><i class="g max"></i></button>
@@ -35,6 +37,5 @@
 <dialog id="ask"></dialog>
 <div id="toast" role="status"></div>
 <p id="credit" hidden></p>
-<div id="cut" aria-hidden="true"></div>
 </body>
 </html>

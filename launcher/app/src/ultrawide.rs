@@ -70,7 +70,7 @@ fn swap(bin: &Path, on: bool, sum: &str) -> Result<(), String> {
     match (on, ours) {
         (true, true) => Ok(()),
         (true, false) if to.exists() => Err("another mod's dxgi.dll is in the bin folder: take it out, or turn the ultrawide mod off".into()),
-        (true, false) if !is_it(&from, sum) => Err("the ultrawide mod is not downloaded: get it in Tools, or turn it off there".into()),
+        (true, false) if !is_it(&from, sum) => Err("the ultrawide mod is not downloaded: get it under Help & tools, or turn it off there".into()),
         (true, false) => fs::copy(from, to).map(drop).map_err(said),
         (false, true) => fs::remove_file(to).map_err(said),
         (false, false) => Ok(()),

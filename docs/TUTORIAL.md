@@ -14,7 +14,7 @@ You need an **NVIDIA RTX card (20 series or newer)**. GTX cards (1050, 1060, 166
 
 You need your own Xbox Series game files for build **1.0.2.1**. Start `LNX-xsp.exe` in the extracted folder, press **Choose the game**, and select the directory that directly contains the game's `MicrosoftGame.config`. The launcher reads the game's executable and title ID from that file. Keep the game files together.
 
-If you move the game files later, choose their new location on the **Files** page. The launcher then asks where the shader cache goes. To move it later, close the game and use **Tools, Shaders**: every file is copied and checked before the old ones are removed. A folder that already holds a cache can be picked too.
+If you move the game files later, choose their new location under **Help & tools, Files**. The launcher then asks where the shader cache goes. To move it later, close the game and use **Help & tools, Shaders**: every file is copied and checked before the old ones are removed. A folder that already holds a cache can be picked too.
 
 The launcher's window needs the Microsoft Edge WebView2 Runtime. Windows 11 has it, and so do most Windows 10 PCs. Without it the launcher says so and opens Microsoft's download page.
 
@@ -24,7 +24,7 @@ Pick the console and resolution on the **Play** page (they are kept) and press *
 
 ### 4. Change settings and check performance
 
-- **F10** opens settings and key bindings. Use Up/Down to move, Left/Right to switch tabs, Enter to edit and Esc to close. In Keybinds, Enter starts binding, Delete clears it and Esc cancels the edit. If the Windows package shows Keybinds as disabled, turn on **Mouse and keyboard** in the launcher (Settings, Start) and restart. Start with the defaults and change one setting at a time. Restart when the menu says a setting takes effect on the next start.
+- **F10** opens settings and key bindings. Use Up/Down to move, Left/Right for the next category, Tab (or LB/RB) for the next section, F to find a setting by typing, Enter to edit and Esc to close. In Keybinds, Enter starts binding, Delete clears it and Esc cancels the edit. If the Windows package shows Keybinds as disabled, turn on **Mouse and keyboard** in the launcher (Settings, Start) and restart. Start with the defaults and change one setting at a time. Restart when the menu says a setting takes effect on the next start.
 - **F9** cycles the performance display. **FPS** counts rendered frames. **FG FPS** includes generated frames. The full view also shows 1% lows, **CPU (game)**, **limited by** (GPU or CPU / sync), **hitches /min**, RAM and VRAM; VRAM turns red when over budget (lower textures one step, then reflections). While DLSS frame generation is waiting to start, it says why.
 - **Frame generation:** DLSS FG on RTX 40/50, or **MVFG** on any card (F10 > Frame generator: mvfg, up to 4x).
 - **F2** frees the mouse pointer. **F6** toggles first-person view.
@@ -41,7 +41,7 @@ Windows packages can choose their own folders. Use the paths printed by the laun
 | F10 settings | `settings.ini` in the same title subfolder. |
 | Custom keyboard and mouse bindings | The active `bindings.ini` file, whose path is set by `LARP_MNK_BINDINGS` when configured. It can sit beside the launcher instead of in the data directory. |
 | Custom menu background | When `LARP_DATA_DIR` is set, back up `background.txt` in that directory and the image it points to. Also keep any `background.*` file the launcher uses beside its executable or in the parent folder. |
-| Logs | Use the path shown by the launcher. The **Log** page shows them, and **Tools, Report a problem** makes a ZIP of them. |
+| Logs | Use the path shown by the launcher. **Help & tools, Last run** shows them, and **Help & tools, Report a problem** makes a ZIP of them. |
 | Shader cache | The cache directory reported by the launcher. Shaders can be rebuilt from the game files. |
 
 When no launcher overrides them, the Windows defaults are `%APPDATA%\GimzzyLarp\data` for saves and settings and `%LOCALAPPDATA%\larp\cache` for the cache. Saves that earlier builds left in `%LOCALAPPDATA%\larp\data` are copied to the new folder on the first start, if it does not exist yet. Packages can override them with `LARP_DATA_DIR` and `LARP_CACHE_DIR`.
@@ -112,12 +112,12 @@ powershell -ExecutionPolicy Bypass -File launcher\package.ps1 -Version <version>
 
 To use the launcher with a source build and no package, build it (`cargo build --release` in `launcher/app`), copy it into a folder with `launcher/bin` and `launcher/options.ini`, and put your `larp.exe`, `D3D12` folder, `shader-replace` folder and any runtime DLLs in its `bin`.
 
-To take settings to another installation, use **Tools, Share settings**: it saves them as a file, and shows what a file would change before it is used. Resolution and the two MFG Unlocker switches are left out, and game saves are backed up separately.
+To take settings to another installation, use **Help & tools, Share settings**: it saves them as a file, and shows what a file would change before it is used. Resolution and the two MFG Unlocker switches are left out, and game saves are backed up separately.
 
 ## Get help
 
-If the game closes at once, open **Tools, Check this PC** in the launcher. It looks at Windows, the package's files, the graphics cards and their settings, and offers a button for what it can fix. **Tools, NVIDIA setting** sets the driver setting the game needs; it says what it changes and Windows asks for administrator rights.
+If the game closes at once, open **Help & tools, Check this PC** in the launcher. It looks at Windows, the package's files, the graphics cards and their settings, and offers a button for what it can fix. **Help & tools, NVIDIA setting** sets the driver setting the game needs; it says what it changes and Windows asks for administrator rights.
 
 Check the [troubleshooting table](../README.md#troubleshooting). For help, ask on the [Discord server](https://discord.gg/sogatech).
 
-If the issue persists, use **Tools, Report a problem** to make a report. Read it before you share it, then include your GPU, driver, the LNX-xsp commit, the lines of `bin\extra-env.txt` and steps to reproduce the issue. [Open an issue on GitHub](https://github.com/Linox-IDK/LNX-xsp/issues).
+If the issue persists, use **Help & tools, Report a problem** to make a report. Read it before you share it, then include your GPU, driver, the LNX-xsp commit, the lines of `bin\extra-env.txt` and steps to reproduce the issue. [Open an issue on GitHub](https://github.com/Linox-IDK/LNX-xsp/issues).

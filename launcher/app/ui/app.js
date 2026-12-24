@@ -1,13 +1,18 @@
 'use strict'
 const { invoke } = window.__TAURI__.core
 const page = document.getElementById('page')
-const PAGES = [['play', '抜', 'Play'], ['settings', '刃', 'Settings'], ['presets', '型', 'Presets'], ['keys', '鍵', 'Keys'], ['tools', '具', 'Tools'], ['log', '録', 'Log'], ['files', '蔵', 'Files'], ['help', '助', 'Help']]
-const SWITCHES = 'Switches'
+const PLACES = [['play', '抜', 'Play'], ['settings', '刃', 'Settings'], ['help', '助', 'Help & tools']]
+const MOST = 'Most used', PRESETS = 'Presets', KEYS = 'Keybinds', SWITCHES = 'Switches'
+/** What `--page` takes besides a page's own name. */
+const SHORT = { presets: PRESETS, keys: KEYS, tools: 'Check this PC', log: 'Last run', files: 'Files', shaders: 'Shaders', report: 'Report a problem' }
 
 let S = null // the backend's state
 let at = 'play'
-let cat = null
-let find = ''
+let cat = MOST // the page open in Settings
+let inTool = 'Guide' // the page open in Help & tools
+let find = '' // what is searched for: its results stand in place of the page
+const been = [] // the pages before this one, for Back
+const leftAt = {} // the page each place of the settings was left at
 let open = null // the preset shown open
 let status = { running: false, left: null, minutes: null, job: null, run: { going: false, code: null, said: '' } }
 let most = 0 // the most shaders seen waiting in this run
@@ -81,7 +86,7 @@ async function save() {
   if (made === undefined) return false
   drop()
   await load()
-  toast(made ? 'Saved. The files as they were are in Files, under Copies.' : 'Saved.')
+  toast(made ? 'Saved. The files as they were are kept: Help & tools, Files, Copies.' : 'Saved.')
   return true
 }
 function drop() { pending.clear(); flips.clear(); bound.clear(); bar() }
@@ -129,7 +134,7 @@ function ring(left) {
   return el('div.ring', null, svg, el('p', null, `Building shaders: ${left.toLocaleString('en')} left.`))
 }
 const NVIDIA = 'The game needs one setting of the NVIDIA driver: the shader heap bit (0x001ABC0F = 0x40000000), for larp.exe only. Without it the graphics card can reset and the game closes.'
-const ADMIN = 'Windows will ask for administrator rights, because driver settings need them. Nothing else is changed, the old value is kept, and Tools can take it out again.'
+const ADMIN = 'Windows will ask for administrator rights, because driver settings need them. Nothing else is changed, the old value is kept, and it can be taken out again under Help & tools.'
 let starting = false
 async function start(how) {
   if (starting) return
@@ -180,15 +185,17 @@ function playPage() {
       rate && [el('span', null, 'Frame cap'), control(rate, busy)],
       el('span', null, 'Intro video'),
       el('div.seg', null, [[false, 'Skip'], [true, 'Keep']].map(([v, t]) =>
-        el('button', { 'aria-pressed': String(v === S.launch.intro), disabled: busy, onclick: () => launch({ intro: v }) }, t)))),
+        el('button', { 'aria-pressed': String(v === S.launch.intro), disabled: busy, onclick: () => launch({ intro: v }) }, t))),
+      el('span', null, 'Preset'),
+      el('button.plain', { onclick: () => to(PRESETS) }, S.presets.find(usedPreset)?.name || 'Your own settings')),
     el('dl.facts', null,
       fact('Card', S.card.name ? `${S.card.name}, ${Math.round(S.card.vram_mb / 1024)} GB` : 'Not found'),
       fact('Upscalers', kinds.length ? kinds.join(' and ') + ' ready' : 'None found', missing > 0 && `, ${missing} ${missing === 1 ? 'file' : 'files'} missing`),
       fact('Shaders', shaderText(), !S.cache && el('button.link', { onclick: () => moveCache(false) }, 'Choose the folder')),
-      S.launch.wide && fact('Ultrawide', 'The mod is on. ', el('button.link', { onclick: () => tool('Ultrawide mod') }, 'Change')),
+      S.launch.wide && fact('Ultrawide', 'The mod is on. ', el('button.link', { onclick: () => to('Ultrawide mod') }, 'Change')),
       S.driver && fact('Driver', S.driver + ' ', el('button.link', { onclick: () => ask('open_page', { what: 'driver' }) }, "Open NVIDIA's page")),
-      !busy && !S.game_problem && fact('Trouble?', S.safe && [el('button.link', { onclick: () => start('safe') }, 'Safe start'), ', '], el('button.link', { onclick: () => start('detailed') }, 'start with a detailed log'), ', ', el('button.link', { onclick: () => tool('Check this PC') }, 'check this PC')),
-      !busy && status.run.code && fact('Last run', el('button.link', { onclick: () => go('log') }, 'Read the log'))))
+      !busy && !S.game_problem && fact('Trouble?', S.safe && [el('button.link', { onclick: () => start('safe') }, 'Safe start'), ', '], el('button.link', { onclick: () => start('detailed') }, 'start with a detailed log'), ', ', el('button.link', { onclick: () => to('Check this PC') }, 'check this PC')),
+      !busy && status.run.code && fact('Last run', el('button.link', { onclick: () => to('Last run') }, 'Read the log'))))
 }
 const tooBig = size => { const [w, h] = size.split('x'); const d = window.devicePixelRatio; return w > Math.round(screen.width * d) + 1 || h > Math.round(screen.height * d) + 1 }
 async function chooseGame(program) { if (await ask('choose_game', { program })) await load() }
@@ -249,10 +256,12 @@ function control(row, off) {
 /** The mark of a changed row, without drawing the page again under the control in use. */
 function mark(input, row) { input.closest('.row')?.classList.toggle('changed', pending.has(row.key)) }
 
-function settingRow(row) {
+function settingRow(row, whose) {
+  const c = whose && S.categories.find(c => c.rows.includes(row))
   return el('div.row' + (pending.has(row.key) ? '.changed' : ''), null,
     el('strong', null, row.label),
     el('p.about', null, row.about.replace(/ Takes effect at the next start\.?/, '')),
+    c && el('p.whose', null, el('button.link', { onclick: () => to(c.name) }, `${c.place} › ${c.name}`)),
     row.locked && el('p.note', null, row.locked),
     row.unknown && !pending.has(row.key) && el('p.note', null, `The file says "${row.unknown}", which is not a value it takes. In use instead: ${row.value}.`),
     el('div.ctl', null, control(row), row.default !== null && !row.locked && el('small', null, 'Default: ' + row.default)))
@@ -268,60 +277,91 @@ function switchRow(s) {
       el('button', { 'aria-pressed': String(now === null), onclick: () => { put(null); draw() } }, 'Off'),
       el('button', { 'aria-pressed': String(now !== null), onclick: () => { put(s.on ? s.value : text.value || '1'); draw() } }, 'On')), text))
 }
-function settingsList() {
-  const list = el('div.scroll', { id: 'list' })
-  const words = find.toLowerCase().split(/\s+/).filter(Boolean)
-  const hit = t => words.every(w => t.toLowerCase().includes(w))
-  if (words.length) {
-    let n = 0
-    for (const c of S.categories) {
-      const found = c.rows.filter(r => hit(`${r.label} ${r.key} ${r.about} ${c.name}`))
-      if (found.length) list.append(el('h2', null, c.name), ...found.map(settingRow))
-      n += found.length
+/** The pages of the settings, place by place, as in the menu over the game (F10); the presets and the switches are here alone. */
+function settingPages() {
+  const all = []
+  for (const [place] of S.places) {
+    const of = S.categories.filter(c => c.place === place && c.rows.length)
+    if (place === S.places[0][0]) all.push({ place, name: MOST, about: 'What most players change. Each one is in its own category too.' }, { place, name: PRESETS, about: 'A whole set, made for your card' })
+    for (const c of of) {
+      all.push({ place, name: c.name, about: c.about, n: c.rows.filter(r => pending.has(r.key)).length })
+      if (c.name === 'Controls') all.push({ place, name: KEYS, about: 'Keyboard and mouse', n: bound.size })
     }
-    const sw = S.switches.filter(s => hit(`${s.name} ${s.note}`))
-    if (sw.length) list.append(el('h2', null, SWITCHES), ...sw.map(switchRow))
-    if (!n && !sw.length) list.append(el('p.lead', null, 'No setting matches. Try one word, such as shadow or DLSS.'))
-  } else if (cat === SWITCHES) {
-    list.append(el('p.lead', { style: 'padding:0 0 8px 14px' }, 'The lines of bin\\extra-env.txt: fixes and tests, read at each start. Off keeps the line in the file with # in front. Some change the shaders, which then build again.'),
-      ...S.switches.map(switchRow))
-  } else {
-    list.append(...S.categories.find(c => c.name === cat).rows.map(settingRow))
+    if (place === 'Fixes') all.push({ place, name: SWITCHES, about: 'Fixes and tests read at each start', n: flips.size })
   }
-  list.dataset.of = cat + '/' + find
-  return list
+  return all
+}
+function settingRows() {
+  if (cat === MOST) return S.most_used.map(rowOf).filter(Boolean).map(r => settingRow(r, true))
+  if (cat === SWITCHES) {
+    return [el('p.lead.first', null, 'The lines of bin\\extra-env.txt. Off keeps the line in the file with # in front. Some change the shaders, which then build again.'), S.switches.map(switchRow)]
+  }
+  return S.categories.find(c => c.name === cat).rows.map(r => settingRow(r))
 }
 function settingsPage() {
-  cat = cat || S.categories[1].name
-  const count = c => c.rows.filter(r => pending.has(r.key)).length
-  const tab = (name, n) => el('button', { 'aria-current': String(!find && name === cat), onclick: () => { cat = name; find = ''; draw() } }, name, n ? el('i', null, String(n)) : null)
-  return el('section.sheet', null,
-    el('input.search', { type: 'search', id: 'search', value: find, placeholder: 'Search every setting', 'aria-label': 'Search every setting',
-      oninput: e => { find = e.target.value; document.getElementById('list').replaceWith(settingsList()) } }),
+  const pages = settingPages()
+  const here = pages.find(p => p.name === cat) || pages[0]
+  cat = here.name
+  leftAt[here.place] = cat
+  const changed = place => pages.some(p => p.place === place && p.n)
+  const door = place => leftAt[place] || pages.find(p => p.place === place).name
+  const own = { [PRESETS]: presetsPage, [KEYS]: keysPage }[cat]
+  return el(cat === PRESETS ? 'section.sheet.broad' : 'section.sheet', null,
+    el('nav.places', { 'aria-label': 'Settings' }, S.places.map(([name, kanji]) =>
+      el('button', { 'aria-current': String(name === here.place), onclick: () => to(door(name)) }, el('b', { 'aria-hidden': 'true' }, kanji), name, changed(name) && el('i', { title: 'Has changes that are not saved' })))),
     S.settings_blocked && el('p.say.bad', null, say(S.settings_blocked) + '.'),
-    el('div.split', null,
-      el('div.cats', null, S.categories.filter(c => c.rows.length).map(c => tab(c.name, count(c))), tab(SWITCHES, flips.size)),
-      settingsList()))
+    split(el('nav.rail', { 'aria-label': here.place }, pages.filter(p => p.place === here.place).map(p =>
+      el('button', { 'aria-current': String(p === here), onclick: () => to(p.name) }, el('span', null, p.name, p.n > 0 && el('i', null, String(p.n))), el('small', null, p.about)))),
+    own ? own() : el('div.scroll', null, settingRows())))
+}
+/** The pages of a place down the side, and the open one with its name over it. */
+function split(rail, ...body) {
+  const name = at === 'settings' ? cat : inTool
+  return el('div.split', null, rail, el('div.pane', { 'data-of': name }, el('h1', null, name), ...body))
+}
+
+// ---- Search ----
+/** Words a page of Help & tools is looked for by, besides its name. */
+const WORDS = { Guide: 'help start first how', 'Check this PC': 'crash closes gpu card resizable bar fix', 'NVIDIA setting': 'driver profile heap crash reset', 'Last run': 'log errors fps', 'Report a problem': 'bug issue send logs', Shaders: 'cache move compile build folder', Files: 'folder saves game package backup copies dlss fsr', 'Share settings': 'export import friend', 'Ultrawide mod': '21:9 32:9 wide' }
+function resultsPage() {
+  const words = find.toLowerCase().split(/\s+/).filter(Boolean)
+  const hit = t => words.every(w => t.toLowerCase().includes(w))
+  const list = el('div.scroll', null)
+  const put = (name, rows, go) => { if (rows.length) list.append(el('h2', null, go ? el('button.link', { onclick: () => to(go) }, name) : name), ...rows) }
+  const pages = settingPages()
+  const doors = [...pages.map(p => p.name), ...Object.keys(TOOLS)].filter(n => hit(`${n} ${WORDS[n] || ''}`))
+  if (doors.length) list.append(el('div.tools', null, doors.map(n => el('button.plain', { onclick: () => to(n) }, n))))
+  // Names first, then where only the explanation has the words.
+  const told = []
+  for (const c of S.categories) {
+    const named = c.rows.filter(r => hit(`${r.label} ${r.key.replaceAll('_', ' ')} ${c.name}`))
+    put(`${c.place} › ${c.name}`, named.map(r => settingRow(r)), c.name)
+    told.push(...c.rows.filter(r => !named.includes(r) && hit(`${r.label} ${r.about}`)))
+  }
+  put('Controls › ' + KEYS, S.keys.filter(a => hit(a.label)).map(keyRow), KEYS)
+  put('Fixes › ' + SWITCHES, S.switches.filter(s => hit(`${s.name} ${s.note}`)).map(switchRow), SWITCHES)
+  put('Named in the explanation', told.map(r => settingRow(r, true)))
+  if (!list.children.length) list.append(el('p.lead', null, 'Nothing matches. Try one word, such as shadow or DLSS.'))
+  return el('section.sheet', null, el('div.pane', { 'data-of': 'find ' + find }, el('h1', null, 'Found'), list))
 }
 
 // ---- Presets ----
+const usedPreset = p => p.changes.every(c => { const r = rowOf(c.key); return !r || valueOf(r) === c.value }) && (p.series_s === null || p.series_s === S.launch.series_s)
 function presetsPage() {
   open = open || S.presets.find(p => p.suggested)?.id
-  const inUse = p => p.changes.every(c => { const r = rowOf(c.key); return !r || valueOf(r) === c.value }) && (p.series_s === null || p.series_s === S.launch.series_s)
   const line = (label, old, now) => [el('dt', null, label), old === now ? el('dd', null, nice(now)) : el('dd.new', null, el('s', null, nice(old)), nice(now))]
   const box = on => on ? 'Series S' : 'Series X'
-  return el('section.blades', null,
-    el('h1', null, 'Choose your blade'),
+  return el('div.blades', null,
     el('p.lead', null, `Made for your ${S.card.name || 'card'}. A preset fills in the settings it lists. Nothing is written until you save, and each one can still be changed on its own.`),
     el('div.rack', null, S.presets.map(p => {
-      const used = inUse(p)
+      const used = usedPreset(p)
       const word = used ? 'In use' : p.suggested ? 'Suggested' : null
       if (p.id !== open) {
         return el('button.card', { onclick: () => { open = p.id; draw() } }, el('i'),
           el('div.shut', null, el('b', { 'aria-hidden': 'true' }, p.kanji), el('span', null, p.name), word && el('em', null, word)))
       }
       return el('div.card.open', null, el('i'), el('div.inner', null,
-        el('div.head', null, el('b', { 'aria-hidden': 'true' }, p.kanji), el('div', null, el('h1', null, p.name), word && el('em', null, word === 'Suggested' ? 'Suggested for this card' : word))),
+        el('div.head', null, el('b', { 'aria-hidden': 'true' }, p.kanji), el('div', null, el('h2.big', null, p.name), word && el('em', null, word === 'Suggested' ? 'Suggested for this card' : word))),
         el('p', null, p.about),
         el('dl', null, p.series_s !== null && line('Console', box(S.launch.series_s), box(p.series_s)),
           p.changes.map(c => { const r = rowOf(c.key); return r ? line(r.label, valueOf(r), c.value) : [] })),
@@ -392,13 +432,11 @@ function tuneRow(t) {
 function keysPage() {
   const off = rowOf('keyboard')
   const groups = [...new Set(S.keys.map(a => a.group))]
-  const list = el('div.scroll', { id: 'list' }, el('h2', null, 'Mouse'), S.tunes.map(tuneRow), groups.map(g => [el('h2', null, g), S.keys.filter(a => a.group === g).map(keyRow)]))
-  list.dataset.of = 'keys'
-  return el('section.sheet', null, el('h1', null, 'Keys'),
-    el('p.lead', null, 'What each key does, for mouse and keyboard. F9 and F10 open the panels over the game, F2 frees the mouse, F6 is first person.'),
+  return [
+    el('p.lead', null, 'For mouse and keyboard. F9 and F10 open the panels over the game, F2 frees the mouse, F6 is first person.'),
     off && valueOf(off) === 'off' && el('p.say.bad', null, 'Mouse and keyboard are off. ', el('button.link', { onclick: () => { set(off, 'on'); draw() } }, 'Turn them on')),
     el('div.tools', null, el('button.plain', { onclick: firstKeys }, 'Back to the usual keys'), el('button.plain', { onclick: () => ask('open', { what: 'keys' }) }, 'Open the file')),
-    list)
+    el('div.scroll', null, el('h2', null, 'Mouse'), S.tunes.map(tuneRow), groups.map(g => [el('h2', null, g), S.keys.filter(a => a.group === g).map(keyRow)]))]
 }
 function firstKeys() {
   const [actions, tunes] = S.first_keys
@@ -409,12 +447,10 @@ function firstKeys() {
 }
 
 // ---- Tools ----
-let inTool = 'Check this PC'
 const known = {} // what the tools found: kept while the page is open
-function tool(name) { inTool = name; if (at === 'tools') { draw(); TOOLS[name][1]?.() } else go('tools') }
 const p = (...t) => el('p', null, ...t)
 const button = (text, f, main) => el(main ? 'button.blade' : 'button.plain', { onclick: async e => { const b = e.currentTarget; b.disabled = true; try { await f() } finally { b.disabled = false } } }, text)
-async function look(name, what) { known[what] = undefined; if (at === 'tools') draw(); known[what] = await invoke(name).catch(e => ({ error: say(e) + '.' })); if (at === 'tools') draw() }
+async function look(name, what) { known[what] = undefined; if (at === 'help') draw(); known[what] = await invoke(name).catch(e => ({ error: say(e) + '.' })); if (at === 'help') draw() }
 
 const FIX = {
   unblock: ['Remove the marks', () => repair('unblock')], driver: ["Open NVIDIA's page", () => ask('open_page', { what: 'driver' })],
@@ -423,10 +459,10 @@ const FIX = {
 async function repair(what) { const said = await ask('fix', { what }); if (said) { toast(said); await look('check_pc', 'pc') } }
 function checkTool() {
   const all = known.pc
-  return [el('h2', null, 'Check this PC'), p('For a game that closes at once. It looks at Windows, the package\'s files, your graphics cards and their settings. Looking changes nothing; each fix is a button of its own.'),
+  return [p('For a game that closes at once. It looks at Windows, the package\'s files, your graphics cards and their settings. Looking changes nothing; each fix is a button of its own.'),
     !all ? p('Looking…') : all.error ? p(all.error) : el('ul.found', null, all.map(f => el(`li.${f.mark}`, null, el(`i.${f.mark}`), f.text, f.fix && button(FIX[f.fix][0], FIX[f.fix][1])))),
     all && !all.error && !all.some(f => f.mark === 'bad') && p('Nothing wrong was found. If the game still closes, make a report.'),
-    el('div.tools', null, button('Look again', () => look('check_pc', 'pc')), button('NVIDIA setting', () => tool('NVIDIA setting')), button('Report a problem', () => tool('Report a problem')))]
+    el('div.tools', null, button('Look again', () => look('check_pc', 'pc')), button('NVIDIA setting', () => to('NVIDIA setting')), button('Report a problem', () => to('Report a problem')))]
 }
 function nvidiaTool() {
   const s = known.nvidia
@@ -438,28 +474,28 @@ function nvidiaTool() {
     if (now) toast(!remove ? 'The setting is in.' : now.state === 'set' ? 'There was nothing to put back: it was not set from here.' : 'The old value is back.')
     await look('nvidia_status', 'nvidia')
   }
-  return [el('h2', null, 'NVIDIA setting'), p(NVIDIA), p('It is looked at before every start, and you are asked if it is missing.'),
+  return [p(NVIDIA), p('It is looked at before every start, and you are asked if it is missing.'),
     p(el('strong', null, !s ? 'Asking the driver…' : s.error || word[s.state]), s?.why && s.state !== 'none' ? ' ' + s.why : ''),
     s && !s.error && s.state !== 'none' && el('div.tools', null, s.state !== 'set' && button('Set it', () => write(false), true), s.state !== 'missing' && button('Take it out', () => write(true)), button('Look again', () => look('nvidia_status', 'nvidia'))),
     s?.state === 'unknown' || s?.state === 'missing' ? p('If it does not stay: turn off automatic game optimization in the NVIDIA App.') : null]
 }
 function shaderTool() {
   const o = known.shaders
-  return [el('h2', null, 'Shaders'),
+  return [
     status.running
       ? p(el('strong', null, status.left > 50 ? `${status.left.toLocaleString('en')} still to build. ` : status.left === null ? 'The game is starting. ' : 'Nothing left to build. '),
         status.left > 50 ? (status.minutes ? `About ${status.minutes} min left. ` : 'The time left is known in a minute. ') + 'Stay in the menu until then, or the world stays black.' : '')
       : p(el('strong', null, { ready: 'Next start: ready. ', maybe: 'Next start: maybe a build. ', cold: 'Next start: builds all shaders. ' }[o?.shaders] || 'Looking… '), o?.why || o?.error || ''),
     o?.switches?.length > 0 && p('Switches that change the shaders, in use now: ' + o.switches.join(', ') + '. Another value of one builds them all again.'),
-    el('div.tools', null, button('Waiting at the start', () => { cat = 'Start'; find = ''; go('settings') }), button('The switches', () => { cat = SWITCHES; find = ''; go('settings') }), button('Look again', () => look('shader_outlook', 'shaders'))),
+    el('div.tools', null, button('Waiting at the start', () => to('At the start')), button('The switches', () => to(SWITCHES)), button('Look again', () => look('shader_outlook', 'shaders'))),
     el('h2', null, 'Where they are kept'), p(S.cache || 'Not chosen yet.'),
     el('div.tools', null, button(S.cache ? 'Move, or use another folder' : 'Choose the folder', () => moveCache(false), true), S.cache && button('To the package folder', () => moveCache(true)), S.cache && button('Open', () => ask('open', { what: 'cache' }))),
     p('A folder that already holds a cache can be picked too: it is then used as it is. Close the game first.')]
 }
 function shareTool() {
-  return [el('h2', null, 'Share settings'), p('Your settings and keys as one file, for a friend or another PC. Your screen size and switches made for one card are left out, and so are saves.'),
+  return [p('Your settings and keys as one file, for a friend or another PC. Your screen size and switches made for one card are left out, and so are saves.'),
     el('div.tools', null, button('Save to a file', async () => { if (!await save()) return; const f = await ask('settings_export'); if (f) toast(`Saved as ${f}.`) }, true), button('Use a file', useFile)),
-    p('Using a file shows first what it would change. The files as they were go to Files, under Copies.')]
+    p('Using a file shows first what it would change. The files as they were are kept: Files, Copies.')]
 }
 async function useFile() {
   const f = await ask('import_pick')
@@ -474,7 +510,7 @@ async function useFile() {
 function wideTool() {
   const w = S.wide
   const on = v => launch({ wide: v })
-  return [el('h2', null, 'Ultrawide mod'), p('VI-Ultrawide, made by outcome, fills ultrawide screens. It is experimental here, is not part of this package, and sets the size itself. Most ultrawide screens do well without it: pick your size on the Play page.'),
+  return [p('VI-Ultrawide, made by outcome, fills ultrawide screens. It is experimental here, is not part of this package, and sets the size itself. Most ultrawide screens do well without it: pick your size on the Play page.'),
     p(el('strong', null, !w.there ? 'Not downloaded. ' : S.launch.wide ? 'On at the next start. ' : 'Downloaded, off. '), 'If the game closes at the start with it on, turn it off.'),
     w.other && p('Another dxgi.dll is in the bin folder. It is left alone, and the mod cannot be used beside it.'),
     el('div.tools', null, w.there
@@ -499,7 +535,7 @@ function reportTool() {
       !S.can_send && p('This package has no address for reports. Save the zip and add it to an ', el('button.link', { onclick: () => ask('open_page', { what: 'issues' }) }, 'issue on GitHub'), '.')]
   }
   const make = async w => { const made = await ask('report_make', { words: w }); if (made) { known.report = made; draw() } }
-  return [el('h2', null, 'Report a problem'), p('Your words and the logs go into one zip. You see it before anything is sent.'),
+  return [p('Your words and the logs go into one zip. You see it before anything is sent.'),
     el('label.ask', { for: 'r1' }, 'What happened?', el('small', null, 'What you saw or what broke, and any error message. At least 15 words.')), area('what', 'r1'),
     el('label.ask', { for: 'r2' }, 'What were you doing right before it, and where?', el('small', null, 'As: driving in the city at night, after changing a setting. At least 8 words.')), area('doing', 'r2'),
     el('label.ask', null, 'How often?'), el('div.seg', null, ['every time', 'often', 'once so far'].map(o => el('button', { 'aria-pressed': String(o === words.often), onclick: () => { words.often = o; draw() } }, nice(o)))),
@@ -513,44 +549,50 @@ async function sendReport() {
   draw()
   await question('Sent', `Thank you. If you are asked for it, the report's number is ${r.id}.`, 'All right')
 }
+/** The pages of Help & tools: what draws each, and what it looks up when it is opened. */
 const TOOLS = {
+  Guide: [guidePage],
   'Check this PC': [checkTool, () => look('check_pc', 'pc')],
   'NVIDIA setting': [nvidiaTool, () => look('nvidia_status', 'nvidia')],
+  'Last run': [logPage, () => { logText = null; loadLog() }],
+  'Report a problem': [reportTool],
+  Files: [filesPage],
   Shaders: [shaderTool, () => look('shader_outlook', 'shaders')],
   'Share settings': [shareTool],
-  'Ultrawide mod': [wideTool],
-  'Report a problem': [reportTool]
+  'Ultrawide mod': [wideTool]
 }
-function toolsPage() {
-  return el('section.sheet', null, el('h1', null, 'Tools'), el('div.split', { style: 'margin-top:14px' },
-    el('div.cats', null, Object.keys(TOOLS).map(name => el('button', { 'aria-current': String(name === inTool), onclick: () => tool(name) }, name))),
-    el('div.panel', null, TOOLS[inTool][0]())))
+const HELP = [['Start here', ['Guide']], ['Something is wrong', ['Check this PC', 'NVIDIA setting', 'Last run', 'Report a problem']], ['This package', ['Files', 'Shaders', 'Share settings', 'Ultrawide mod']]]
+function helpPage() {
+  return el('section.sheet', null, split(
+    el('nav.rail', { 'aria-label': 'Help & tools' }, HELP.map(([group, names]) => [el('h2', null, group),
+      names.map(name => el('button', { 'aria-current': String(name === inTool), onclick: () => to(name) }, el('span', null, name)))])),
+    inTool === 'Last run' ? logPage() : el('div.scroll.panel', null, TOOLS[inTool][0]())))
 }
 
-// ---- Help ----
-function helpPage() {
-  const to = (text, f) => el('button.link', { onclick: f }, text)
+// ---- Guide ----
+function guidePage() {
+  const link = (text, f) => el('button.link', { onclick: typeof f === 'string' ? () => to(f) : f }, text)
   const row = (name, ...what) => [el('dt', null, name), el('dd', null, ...what)]
-  return el('section.sheet', null, el('h1', null, 'Help'), el('div.panel', null,
+  return [
     el('h2', null, 'The first start'),
     p('Choose the game\'s folder, then where the shader cache goes, and press Play. The game holds at its menu while it builds its shaders: about 30 minutes the first time, seconds later. Stay in the menu until then.'),
     el('h2', null, 'In the game'),
     el('dl.sum', null, row('F10', 'Settings and keys'), row('F9', 'Frame rate and memory'), row('F2', 'Frees the mouse'), row('F6', 'First person')),
     el('h2', null, 'If something is wrong'),
     el('dl.sum', null,
-      row('It closes at once', to('Check this PC', () => tool('Check this PC')), ', then ', to('the NVIDIA setting', () => tool('NVIDIA setting')), '.'),
-      row('After an update', 'Try the safe start on the ', to('Play page', () => go('play')), '. It leaves out bin\\extra-env.txt, every default switch and the ultrawide mod. If that helps, turn the switches back on one at a time.'),
+      row('It closes at once', link('Check this PC', 'Check this PC'), ', then ', link('the NVIDIA setting', 'NVIDIA setting'), '.'),
+      row('After an update', 'Try the safe start on the ', link('Play page', () => go({ at: 'play' })), '. It leaves out bin\\extra-env.txt, every default switch and the ultrawide mod. If that helps, turn the switches back on one at a time.'),
       row('Out of memory', 'Close big programs, and make the Windows page file bigger (32768 MB).'),
-      row('Stutters', 'Pick a lighter ', to('preset', () => go('presets')), ', or lower the texture detail.'),
-      row('Still wrong', to('Make a report', () => tool('Report a problem')), '. You see it before it is sent.')),
+      row('Stutters', 'Pick a lighter ', link('preset', PRESETS), ', or lower the texture detail.'),
+      row('Still wrong', link('Make a report', 'Report a problem'), '. You see it before it is sent.')),
     el('h2', null, 'Where things are'),
     el('dl.sum', null,
-      row('Game folder', to('Files', () => go('files'))), row('Shader cache', to('Tools, Shaders', () => tool('Shaders'))),
-      row('Fixes', 'Every line of bin\\extra-env.txt is under ', to('Settings, Switches', () => { cat = SWITCHES; find = ''; go('settings') }), '.'),
-      row('Last run', to('Log', () => go('log')), ' sums it up: frame rate, memory, errors.'),
-      row('Your saves', 'The start copies them first; the last 5 copies are in ', to('save-backups', () => ask('open', { what: 'backups' })), '. The launcher never writes them.')),
+      row('Game folder', link('Files', 'Files')), row('Shader cache', link('Shaders', 'Shaders')),
+      row('Fixes', 'Every line of bin\\extra-env.txt is under ', link('Settings, Fixes, Switches', SWITCHES), '.'),
+      row('How it went', link('Last run', 'Last run'), ' sums it up: frame rate, memory, errors.'),
+      row('Your saves', 'The start copies them first; the last 5 copies are in ', link('save-backups', () => ask('open', { what: 'backups' })), '. The launcher never writes them.')),
     el('h2', null, 'This launcher'),
-    p('It works on this PC only. It goes online for two things, each after a click that says so: the ultrawide mod and sending a report. The start script also asks GitHub once a day whether there is a newer version (LARP_NO_UPDATE_CHECK=1 turns that off). ', to('All versions', () => ask('open_page', { what: 'releases' })))))
+    p('It works on this PC only. It goes online for two things, each after a click that says so: the ultrawide mod and sending a report. The start script also asks GitHub once a day whether there is a newer version (LARP_NO_UPDATE_CHECK=1 turns that off). ', link('All versions', () => ask('open_page', { what: 'releases' })))]
 }
 
 // ---- Log ----
@@ -564,7 +606,7 @@ async function loadLog() {
   if (!logNames.includes(logName)) logName = 'play.log'
   lastRun = await invoke('last_run', { which: logName }).catch(() => null)
   logText = await invoke('read_log', { which: logName, whole: false }).then(l => l.text, e => say(e) + '.')
-  if (at !== 'log') return
+  if (at !== 'help' || inTool !== 'Last run' || find) return
   draw()
   const p = document.querySelector('pre')
   p.scrollTop = p.scrollHeight
@@ -573,7 +615,7 @@ function logPage() {
   const lines = (logText || '').split('\n').filter(l => !onlyBad || /\b(WARN|ERROR)\b|panicked/.test(l))
   const kind = l => /\bERROR\b|panicked/.test(l) ? 'span.e' : /\bWARN\b/.test(l) ? 'span.w' : 'span'
   const filter = (t, v) => el('button', { 'aria-pressed': String(onlyBad === v), onclick: () => { onlyBad = v; draw() } }, t)
-  return el('section.sheet', null, el('h1', null, 'Log'),
+  return [
     el('p.lead', null, 'How a run went, and the end of its log. Your Windows user name and PC name are taken out here and in what you copy.'),
     el('div.tools', null,
       el('select', { 'aria-label': 'Which run', onchange: e => { logName = e.target.value; logText = null; loadLog() } }, logNames.map(n => el('option', { value: n, selected: n === logName }, runName(n)))),
@@ -581,10 +623,9 @@ function logPage() {
       el('button.plain', { onclick: async () => { const f = await ask('clean_log', { which: logName }); if (f) toast(`Whole log saved as ${f}, without names.`) } }, 'Save whole log'),
       el('button.plain', { onclick: () => ask('open', { what: 'logs' }) }, 'Open folder'),
       el('button.plain', { onclick: loadLog }, 'Refresh'),
-      el('button.plain', { onclick: () => tool('Report a problem') }, 'Report a problem'),
       el('div.seg', null, filter('All', false), filter('Warnings and errors', true))),
     lastRun && el('dl.sum', null, lastRun.map(([name, text, bad]) => [el('dt', null, name), el(bad ? 'dd.bad' : 'dd', null, text)])),
-    el('pre', { tabindex: 0 }, logText === null ? 'Reading…' : lines.length ? lines.map(l => el(kind(l), null, l + '\n')) : 'No warnings or errors in this part of the log.'))
+    el('pre', { tabindex: 0 }, logText === null ? 'Reading…' : lines.length ? lines.map(l => el(kind(l), null, l + '\n')) : 'No warnings or errors in this part of the log.')]
 }
 function runName(n) {
   const [, y, m, d, h, i] = n.match(/(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)/) || []
@@ -611,7 +652,7 @@ function filesPage() {
   const link = (t, f) => el('button.link', { onclick: f }, t)
   const place = (name, path, what, more) => el('div.place', null, el('span', null, name), el('span', { title: path || '' }, path || 'Not chosen yet'),
     el('div', null, more, what && link('Open', () => ask('open', { what }))))
-  return el('section.sheet', null, el('h1', null, 'Files'), el('div.scroll', null,
+  return [
     el('h2', null, 'Folders'),
     place('Package', S.root, 'package', link('Change', choosePackage)),
     place('Game', S.game, S.game && 'game', [link(S.game ? 'Change' : 'Choose', () => chooseGame(false)), link('Pick its program', () => chooseGame(true))]),
@@ -625,7 +666,7 @@ function filesPage() {
     el('table', null, S.runtimes.map(r => el('tr', null, el('td', null, r.kind + ' ' + r.name),
       r.there ? el(r.unused ? 'td.no' : 'td', null, r.version || 'There') : el(r.unused ? 'td.no' : 'td.miss', null, 'Missing'),
       el('td.no', null, r.unused ? 'Not used: ' + r.unused : r.file)))),
-    S.last_start.length > 0 && [el('h2', null, 'What the last start found'), el('ul.last', null, S.last_start.map(l => el('li', null, l)))]))
+    S.last_start.length > 0 && [el('h2', null, 'What the last start found'), el('ul.last', null, S.last_start.map(l => el('li', null, l)))]]
 }
 
 function welcome() {
@@ -637,33 +678,134 @@ function welcome() {
 }
 
 // ---- The window ----
+const scrollers = '.scroll, .rail, pre'
 function draw() {
-  const list = document.getElementById('list')
-  const cats = () => document.querySelector('.cats') || {}
-  const held = list && { of: list.dataset.of, top: list.scrollTop, cats: cats().scrollTop }
-  const panel = document.querySelector('.panel')?.scrollTop
-  const pages = { play: playPage, settings: settingsPage, presets: presetsPage, keys: keysPage, tools: toolsPage, log: logPage, files: filesPage, help: helpPage }
-  page.replaceChildren(S.root ? pages[at]() : welcome())
-  const now = document.getElementById('list')
-  if (now && held) {
-    cats().scrollTop = held.cats || 0
-    if (held.of === now.dataset.of) now.scrollTop = held.top
-  }
-  const again = document.querySelector('.panel')
-  if (again && panel) again.scrollTop = panel
-  document.body.classList.toggle('wide', !!S.root && at !== 'play')
-  document.getElementById('tabs').replaceChildren(...(S.root ? PAGES : []).map(([id, kanji, name]) =>
-    el('button', { role: 'tab', 'aria-selected': String(id === at), onclick: () => go(id) }, el('b', { 'aria-hidden': 'true' }, kanji), name)))
+  const tops = new Map([...page.querySelectorAll(scrollers)].map(e => [e.className, e.scrollTop]))
+  const of = () => page.querySelector('.pane')?.dataset.of
+  const was = of()
+  page.replaceChildren(!S.root ? welcome() : find ? resultsPage() : { play: playPage, settings: settingsPage, help: helpPage }[at]())
+  if (was && was === of()) for (const e of page.querySelectorAll(scrollers)) if (tops.has(e.className)) e.scrollTop = tops.get(e.className)
+  document.body.classList.toggle('wide', !!S.root && (at !== 'play' || !!find))
+  document.getElementById('tabs').replaceChildren(...(S.root ? PLACES : []).map(([id, kanji, name]) =>
+    el('button', { 'aria-current': String(id === at && !find), onclick: () => go({ at: id }) }, el('b', { 'aria-hidden': 'true' }, kanji), name)))
+  document.getElementById('finder').hidden = !S.root
+  const back = document.getElementById('return')
+  back.hidden = !S.root
+  back.disabled = !been.length && !find
+  slash?.follow()
 }
-function go(id) {
-  if (id === at) return
-  at = id
-  if (id === 'log') { logText = null; loadLog() }
+const where = () => ({ at, cat, inTool })
+const pageName = w => w.at === 'play' ? 'Play' : w.at === 'settings' ? w.cat : w.inTool
+/** All pages in one row: what is further on comes in from the left edge, what was before from the right. */
+const place = w => PLACES.findIndex(([id]) => id === w.at) * 1000 + (w.at === 'settings' ? settingPages().findIndex(p => p.name === w.cat) : w.at === 'help' ? HELP.flatMap(g => g[1]).indexOf(w.inTool) : 0)
+
+/** Opens the page of that name, wherever it is. */
+function to(name) { go(name in TOOLS ? { at: 'help', inTool: name } : { at: 'settings', cat: name }) }
+function go(next, back) {
+  const was = where()
+  const now = { ...was, ...next }
+  const same = pageName(now) === pageName(was) && now.at === was.at
+  if (same && !find) return
+  if (!back && !same) { been.push(was); if (been.length > 50) been.shift() }
+  // What changes: the whole page, the sheet under the places, or the page beside the rail.
+  const group = w => settingPages().find(p => p.name === w.cat)?.place
+  const part = find || now.at !== was.at || [was, now].some(w => w.at === 'settings' && w.cat === PRESETS) ? ':scope > *' : now.at === 'settings' && group(now) !== group(was) ? '.split' : '.pane'
+  const forward = place(now) > place(was)
+  const old = page.querySelector(part)
+  const rect = old?.getBoundingClientRect()
+  const tops = old && [...old.querySelectorAll(scrollers)].map(e => [e, e.scrollTop])
+  find = document.getElementById('find').value = ''
+  at = now.at; cat = now.cat; inTool = now.inTool
+  const running = slash?.early(part, forward)
+  if (!running) { slash?.end(); slash = null }
   draw()
-  if (id === 'tools') TOOLS[inTool][1]?.()
-  const cut = document.getElementById('cut')
-  cut.classList.remove('go'); void cut.offsetWidth; cut.classList.add('go')
+  if (!running && old) { wipe(part, old, rect, forward); for (const [e, top] of tops) e.scrollTop = top }
+  if (at === 'help') TOOLS[inTool][1]?.()
 }
+function goBack() {
+  if (find) { search(''); return }
+  const last = been.pop()
+  if (last) go(last, true)
+}
+function search(text) {
+  find = text.trim()
+  const field = document.getElementById('find')
+  if (!text) field.value = ''
+  slash?.end(); slash = null
+  draw()
+}
+
+/**
+ * The page change: a blade goes across, the new page behind it and the old one before it, and lands on the
+ * sheet's red edge, to which it is parallel. What the blade has passed can be clicked, and going elsewhere never waits for it. As in the menu over the game.
+ */
+const still = matchMedia('(prefers-reduced-motion: reduce)')
+const WIPE = { duration: 240, easing: 'cubic-bezier(.33, 1, .68, 1)' }
+let slash = null
+function wipe(part, old, rect, forward) {
+  const fresh = () => page.querySelector(part)
+  if (!fresh()) return
+  if (still.matches) { fresh().animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, easing: 'ease-out' }); return }
+  const box = page.getBoundingClientRect()
+  const { left, top, height } = rect
+  const edge = innerWidth * .09 // how far the sheet's edge falls to the left on its way down
+  const lean = edge / box.height * height
+  const thick = 26
+  const full = part.startsWith(':') && (old.matches('.broad') || fresh().matches('.broad'))
+  const sheet = page.querySelector('.sheet') || (old.matches('.sheet') ? old : null)
+  // The blade's foot on this part's lower side, at its start and its end.
+  const from = left - lean - thick
+  const till = full || !sheet ? innerWidth : box.width * (innerWidth <= 1120 ? .88 : .8) - edge + (box.bottom - rect.bottom) / box.height * edge
+  const [a, b] = forward ? [from, till] : [till, from]
+  // One side of the blade: left of it, or right.
+  const side = (foot, right) => { const x = foot - left, far = right ? 9999 : -9999; return `polygon(${far}px 0, ${x + lean}px 0, ${x}px ${height}px, ${far}px ${height}px)` }
+  const clip = right => [{ clipPath: side(a, right) }, { clipPath: side(b, right) }]
+  for (const e of [old, ...old.querySelectorAll('[id]')]) e.removeAttribute('id')
+  const layer = el('div.leaving', { inert: true, 'aria-hidden': 'true', style: `left:${left}px;top:${top}px;width:${rect.width}px;height:${height}px` }, old)
+  const blade = el('div.slash', { 'aria-hidden': 'true', style: `top:${top}px;height:${height}px;left:${left}px` }, el(forward ? 'i' : 'i.back'))
+  document.body.append(layer, blade)
+  const tilt = x => ({ transform: `translateX(${x - left + lean / 2 - thick / 2}px) skewX(${-Math.atan(lean / height)}rad)` })
+  const runs = [old.animate(clip(forward), { ...WIPE, fill: 'forwards' }), blade.firstChild.animate([tilt(a), tilt(b)], { ...WIPE, fill: 'forwards' })]
+  let shown = null
+  const me = {
+    /** The page may be drawn anew on the way: what is there now is what comes in. */
+    follow() {
+      const e = fresh()
+      if (!e) return
+      const t = runs[1].currentTime
+      shown?.cancel()
+      shown = e.animate(clip(!forward), WIPE)
+      if (t) shown.currentTime = t
+    },
+    /** In its first half another page is simply put behind the blade, which goes on. */
+    early: (p, way) => p === part && way === forward && runs[1].currentTime < WIPE.duration / 2,
+    /** Is the new page to be seen at this point already? */
+    passed(x, y) {
+      const foot = a + (b - a) * (runs[1].effect.getComputedTiming().progress ?? 1)
+      const at = foot + lean * (1 - (y - top) / height)
+      return y >= top && (forward ? x < at : x > at + thick)
+    },
+    end() { layer.remove(); blade.remove(); shown?.cancel() }
+  }
+  slash = me
+  me.follow()
+  runs[1].finished.then(() => { if (slash === me) { me.end(); slash = null } }, () => {})
+}
+// The browser finds what is under the pointer as if the blade had not moved yet. A press behind it therefore
+// ends the wipe, and is handed on to what is to be seen there.
+document.addEventListener('pointerdown', down => {
+  if (!slash?.passed(down.clientX, down.clientY)) return
+  slash.end(); slash = null
+  const under = e => document.elementFromPoint(e.clientX, e.clientY)?.closest('button, a, select, input, textarea')
+  const meant = under(down)
+  if (!meant || meant.contains(down.target)) return
+  document.addEventListener('pointerup', up => {
+    if (under(up) !== meant) return
+    meant.focus()
+    if (meant.matches('select')) meant.showPicker()
+    else meant.click()
+  }, { once: true })
+}, true)
 let polling = null
 async function poll() {
   clearTimeout(polling)
@@ -685,9 +827,9 @@ async function took(s) {
     await invoke('cache_seen')
     await load()
     toast(say(job.said) + (/[.]$/.test(job.said) ? '' : '.'), !job.good)
-    if (at === 'tools') TOOLS[inTool][1]?.()
+    if (at === 'help') TOOLS[inTool][1]?.()
   } else if (ended) await load()
-  else if (changed && (at === 'play' || at === 'presets' || (at === 'tools' && inTool === 'Shaders')) && !page.querySelector('select:focus')) draw()
+  else if (changed && (at === 'play' || (at === 'settings' && cat === PRESETS) || (at === 'help' && inTool === 'Shaders')) && !page.querySelector('select:focus')) draw()
 }
 function showJob(job) {
   const box = document.getElementById('job')
@@ -718,15 +860,26 @@ document.getElementById('window').addEventListener('click', e => {
   if (what === 'close' && status.job?.going) { toast('The shader cache is being moved. Wait for it, or press Stop first.', true); return }
   if (what) window.__TAURI__.window.getCurrentWindow()[what]()
 })
+const field = document.getElementById('find')
+field.addEventListener('input', () => search(field.value))
+document.getElementById('return').addEventListener('click', goBack)
+// The mouse's back button.
+document.addEventListener('mouseup', e => { if (e.button === 3 && !document.getElementById('ask').open) { e.preventDefault(); goBack() } })
 document.addEventListener('keydown', e => {
-  if (document.getElementById('ask').open) return
+  if (document.getElementById('ask').open || !S?.root) return
   if (e.ctrlKey && e.key === 's') { e.preventDefault(); save() }
-  if (e.ctrlKey && e.key === 'f' && S?.root) { e.preventDefault(); go('settings'); document.getElementById('search').focus() }
+  if (e.ctrlKey && e.key === 'f') { e.preventDefault(); field.focus(); field.select() }
+  if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); goBack() }
+  if (e.key === 'Escape') { if (find) { e.preventDefault(); search('') } else if (document.activeElement === field) field.blur() }
 })
 document.addEventListener('contextmenu', e => e.preventDefault())
 
 load().then(() => {
-  if (S.root && PAGES.some(([id]) => id === S.page)) go(S.page)
+  const first = SHORT[S.page] || S.page
+  if (S.root && PLACES.some(([id]) => id === first)) at = first
+  else if (S.root && first in TOOLS) [at, inTool] = ['help', first]
+  else if (S.root && settingPages().some(p => p.name === first)) [at, cat] = ['settings', first]
+  if (at !== 'play') { draw(); if (at === 'help') TOOLS[inTool][1]?.() }
   picture().catch(() => {})
   poll()
 })

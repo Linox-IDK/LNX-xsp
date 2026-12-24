@@ -3,16 +3,18 @@
 //! arrows, Enter, Escape, Tab and the page keys (`crate::modules::gameinput`
 //! gives the buttons held at each of its polls), or by the mouse. The options
 //! are shown by what a player looks for (`larp_game::settings::groups`), as in
-//! the launcher; in the file each stays in its own section. While it is open, and
+//! the launcher: a few places along the top, each with its categories down the
+//! side, or by a word typed after F. In the file each option stays in its own
+//! section. While it is open, and
 //! until everything is let go after it closes, the title is given no pad
 //! or keyboard input. Drawn by `larp_gpu::overlay`.
 
 use std::time::{Duration, Instant};
 
 use crate::modules::gameinput::mnk;
-use larp_game::settings::groups::Group;
+use larp_game::settings::groups::{Group, MOST_USED, Place};
 use larp_game::settings::{Page, When};
-use larp_gpu::overlay::{self, Face, Ink, Item, LEAN, Panel, cut, measure, tr, tr_value, wrap};
+use larp_gpu::overlay::{self, Face, Ink, Item, LEAN, Panel, Wipe, cut, measure, tr, tr_value, wrap};
 
 use super::{Pick, QUEUED, State, save, state};
 
@@ -35,42 +37,80 @@ const REPEAT_AFTER: Duration = Duration::from_millis(350);
 const REPEAT_EVERY: Duration = Duration::from_millis(90);
 
 /// Options shown at once; the list scrolls past them.
-const VISIBLE: usize = 11;
+const VISIBLE: usize = 10;
 
-/// The tabs, one under the other: the categories, and the keys after the
-/// controls.
-const TABS: [Tab; Group::ALL.len() + 1] = {
-    let mut tabs = [Tab::Keybinds; Group::ALL.len() + 1];
-    let (mut from, mut to) = (0, 0);
+/// The pages in the order they are gone through: the most used options, the
+/// categories, and the keys after the controls; what a search finds is last,
+/// and gone to by itself.
+const TABS: [Tab; Group::ALL.len() + 3] = {
+    let mut tabs = [Tab::Search; Group::ALL.len() + 3];
+    tabs[0] = Tab::Most;
+    let (mut from, mut to) = (0, 1);
     while from < Group::ALL.len() {
         tabs[to] = Tab::Options(Group::ALL[from]);
-        to += if matches!(Group::ALL[from], Group::Controls) { 2 } else { 1 };
+        to += 1;
+        if matches!(Group::ALL[from], Group::Controls) {
+            tabs[to] = Tab::Keybinds;
+            to += 1;
+        }
         from += 1;
     }
     tabs
 };
+const SEARCH: usize = TABS.len() - 1;
+/// As long as a search may be.
+const FIND_MOST: usize = 24;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Tab {
+    Most,
     Options(Group),
     Keybinds,
+    Search,
 }
 
 impl Tab {
     fn name(self) -> &'static str {
         match self {
+            Tab::Most => "Most used",
             Tab::Options(group) => group.name(),
             Tab::Keybinds => "Keybinds",
+            Tab::Search => "Search",
+        }
+    }
+
+    fn about(self) -> &'static str {
+        match self {
+            Tab::Most => "What most players change. Each one is in its own category too.",
+            Tab::Options(group) => group.about(),
+            Tab::Keybinds => "Keyboard and mouse",
+            Tab::Search => "Type what you look for: shadow, DLSS, memory.",
+        }
+    }
+
+    fn place(self) -> Option<Place> {
+        match self {
+            Tab::Most => Some(Place::Basics),
+            Tab::Options(group) => Some(group.place()),
+            Tab::Keybinds => Some(Place::Controls),
+            Tab::Search => None,
         }
     }
 }
 
-/// What a click means ([`Panel::hot`]): the header's buttons, then a tab or a
-/// row of the list by its place, and the value being changed.
+/// The pages of a place.
+fn pages_of(place: Place) -> impl Iterator<Item = usize> {
+    (0..TABS.len()).filter(move |&i| TABS[i].place() == Some(place))
+}
+
+/// What a click means ([`Panel::hot`]): the header's buttons, the value being
+/// changed, the search, then a place, a category or a row of the list by its number.
 const HIT_RESTART: u32 = 0;
 const HIT_QUIT: u32 = 1;
 const HIT_LESS: u32 = 2;
 const HIT_MORE: u32 = 3;
+const HIT_FIND: u32 = 4;
+const HIT_PLACE: u32 = 50;
 const HIT_TAB: u32 = 100;
 const HIT_ROW: u32 = 200;
 
@@ -101,7 +141,14 @@ pub(super) struct Menu {
     quit: bool,
     /// GIMZZY: digits typed into the field of view, and the digit keys held at the last poll.
     typed: String,
-    typed_held: u16,
+    typed_held: Vec<u8>,
+    /// The category each place was left at, by its page; 0 for none yet.
+    left_at: [usize; Place::ALL.len()],
+    /// What is searched for, and the page the search was begun on.
+    find: String,
+    before: usize,
+    /// The next panel comes in behind the blade: whether the page is further on, and whether the place is another.
+    wipe: Option<(bool, bool)>,
 }
 
 /// Taking a key: first everything is let go (the Enter that asked), then the first key down is
@@ -151,40 +198,89 @@ pub fn capture(down: impl FnOnce() -> Vec<u8>) -> bool {
     true
 }
 
-/// The share of a poll of the number keys (`down`, virtual keys held): while the field of view
-/// is being changed, digits and Backspace type its percent. Enter then sets what is shown.
+/// The share of a poll of the keys (`down`, virtual keys held): F begins a search, whose words
+/// are then typed; and while the field of view is being changed, digits and Backspace type its
+/// percent. Enter then sets what is shown.
 pub fn typed(down: &[u8]) {
-    let held = down.iter().fold(0u16, |all, &vk| match vk {
-        0x30..=0x39 => all | 1 << (vk - 0x30),
-        0x60..=0x69 => all | 1 << (vk - 0x60),
-        0x08 => all | 1 << 10,
-        _ => all,
-    });
     let mut guard = state();
     let Some(s) = guard.as_mut() else { return };
-    let pressed = held & !s.menu.typed_held;
-    s.menu.typed_held = held;
-    if pressed == 0 || !s.menu.open || s.menu.edit.is_none() {
+    let pressed: Vec<u8> = down.iter().copied().filter(|vk| !s.menu.typed_held.contains(vk)).collect();
+    s.menu.typed_held = down.to_vec();
+    if pressed.is_empty() || !s.menu.open || s.menu.capture.is_some() {
         return;
     }
+    let did = if s.menu.edit.is_some() {
+        type_percent(s, &pressed)
+    } else if s.menu.page == SEARCH {
+        type_word(s, &pressed)
+    } else if pressed.contains(&b'F') {
+        find(s);
+        true
+    } else {
+        false
+    };
+    if did {
+        show(s);
+    }
+}
+
+/// Goes to the search; what was searched for last is still there.
+fn find(s: &mut State) {
+    if s.menu.page != SEARCH {
+        s.menu.before = s.menu.page;
+        turn(s, SEARCH, true);
+    }
+    s.menu.restart = None;
+}
+
+fn type_word(s: &mut State, pressed: &[u8]) -> bool {
+    let was = s.menu.find.clone();
+    for &vk in pressed {
+        match vk {
+            0x08 => {
+                s.menu.find.pop();
+            }
+            b' ' | b'0'..=b'9' | b'A'..=b'Z' if s.menu.find.len() < FIND_MOST => s.menu.find.push(char::from(vk.to_ascii_lowercase())),
+            0x60..=0x69 if s.menu.find.len() < FIND_MOST => s.menu.find.push(char::from(vk - 0x60 + b'0')),
+            _ => {}
+        }
+    }
+    if s.menu.find == was {
+        return false;
+    }
+    (s.menu.cursor[SEARCH], s.menu.top[SEARCH]) = (0, 0);
+    s.menu.restart = None;
+    s.menu.note = None;
+    true
+}
+
+fn type_percent(s: &mut State, pressed: &[u8]) -> bool {
     let page = s.menu.page;
     let list = on_page(s, page);
-    let Some(&o) = list.get(s.menu.cursor[page].min(list.len().saturating_sub(1))) else { return };
+    let Some(&o) = list.get(s.menu.cursor[page].min(list.len().saturating_sub(1))) else { return false };
     if s.opts[o].def.target != larp_game::settings::Target::Fov {
-        return;
+        return false;
     }
-    for key in 0..=10u8 {
-        if pressed & 1 << key == 0 {
-            continue;
-        }
-        if key == 10 {
-            s.menu.typed.pop();
-        } else {
-            if s.menu.typed.len() >= 3 {
-                s.menu.typed.clear();
+    let mut did = false;
+    for &vk in pressed {
+        let digit = match vk {
+            b'0'..=b'9' => vk,
+            0x60..=0x69 => vk - 0x60 + b'0',
+            0x08 => {
+                s.menu.typed.pop();
+                did = true;
+                continue;
             }
-            s.menu.typed.push(char::from(b'0' + key));
+            _ => continue,
+        };
+        if s.menu.typed.len() >= 3 {
+            s.menu.typed.clear();
         }
+        s.menu.typed.push(char::from(digit));
+        did = true;
+    }
+    if !did {
+        return false;
     }
     if let Ok(n) = s.menu.typed.parse::<u32>() {
         let set = f64::from(n.clamp(10, 300)) / 100.0;
@@ -193,7 +289,7 @@ pub fn typed(down: &[u8]) {
     } else {
         s.menu.note = Some(tr("Type a number from 10 to 300.").to_owned());
     }
-    show(s);
+    true
 }
 
 /// Escape and F10 cancel, Delete unbinds, anything else becomes the action's one key.
@@ -239,10 +335,6 @@ fn act_on_keybinds(s: &mut State, act: u32) {
         s.menu.cursor[page] = (at + n - 1) % n;
     } else if act & DOWN != 0 && n > 0 {
         s.menu.cursor[page] = (at + 1) % n;
-    } else if act & (LEFT | PREV_PAGE) != 0 {
-        s.menu.page = (page + TABS.len() - 1) % TABS.len();
-    } else if act & (RIGHT | NEXT_PAGE) != 0 {
-        s.menu.page = (page + 1) % TABS.len();
     } else if act & CONFIRM != 0 && n > 0 {
         if at < mnk::ACTIONS.len() {
             s.menu.capture = Some(Capture { action: at, stage: Stage::Release });
@@ -270,11 +362,121 @@ fn keep_in_view(s: &mut State) {
     }
 }
 
-/// The options of tab `page`, by index into the state's: not one given
+/// Goes to `page`, with the blade if asked.
+fn turn(s: &mut State, page: usize, wiped: bool) {
+    let from = s.menu.page;
+    if page == from {
+        return;
+    }
+    s.menu.page = page;
+    s.menu.edit = None;
+    s.menu.note = None;
+    if let Some(place) = TABS[page].place() {
+        s.menu.left_at[place as usize] = page;
+    }
+    s.menu.wipe = wiped.then_some((page > from, TABS[page].place() != TABS[from].place()));
+}
+
+/// The page a place opens on: the category it was left at.
+fn door(s: &State, place: Place) -> usize {
+    let at = s.menu.left_at[place as usize];
+    if TABS[at].place() == Some(place) { at } else { pages_of(place).next().unwrap_or(0) }
+}
+
+/// Left and Right go through all the categories, the shoulders, Tab and the page keys through the
+/// places. Without the blade while a key repeats: there it would only be in the way.
+fn act_on_pages(s: &mut State, act: u32, repeats: bool) -> bool {
+    let page = s.menu.page;
+    if act & (PREV_PAGE | NEXT_PAGE) != 0 {
+        let n = Place::ALL.len();
+        let from = TABS[if page == SEARCH { s.menu.before } else { page }].place().map_or(0, |p| p as usize);
+        let to = match (page == SEARCH, act & NEXT_PAGE != 0) {
+            // Out of the search to where it was begun.
+            (true, _) => from,
+            (_, true) => (from + 1) % n,
+            (_, false) => (from + n - 1) % n,
+        };
+        let to = door(s, Place::ALL[to]);
+        turn(s, to, !repeats);
+        return true;
+    }
+    if act & (LEFT | RIGHT) != 0 && act & (UP | DOWN) == 0 {
+        if page != SEARCH {
+            let to = if act & RIGHT != 0 { (page + 1) % SEARCH } else { (page + SEARCH - 1) % SEARCH };
+            turn(s, to, !repeats);
+        }
+        return true;
+    }
+    if act & BACK != 0 && page == SEARCH {
+        let to = s.menu.before;
+        turn(s, to, true);
+        return true;
+    }
+    false
+}
+
+/// The options of page `page`, by index into the state's: not one given
 /// at the launch alone.
 fn on_page(s: &State, page: usize) -> Vec<usize> {
-    let Tab::Options(group) = TABS[page] else { return Vec::new() };
-    (0..s.opts.len()).filter(|&i| Group::of(s.opts[i].def) == group && !s.opts[i].def.at_launch()).collect()
+    let shown = |i: &usize| !s.opts[*i].def.at_launch();
+    match TABS[page] {
+        Tab::Most => MOST_USED.iter().filter_map(|k| s.opts.iter().position(|o| o.def.key == *k)).filter(shown).collect(),
+        Tab::Options(group) => {
+            let mut list: Vec<usize> = (0..s.opts.len()).filter(|&i| Group::of(s.opts[i].def) == group).filter(shown).collect();
+            list.sort_by_key(|&i| Group::rank(s.opts[i].def));
+            list
+        }
+        Tab::Keybinds => Vec::new(),
+        Tab::Search => found(s),
+    }
+}
+
+/// What the search finds: first where the words are in the name or the category, English or as
+/// shown, then where only the explanation has them.
+fn found(s: &State) -> Vec<usize> {
+    let find = plain(&s.menu.find);
+    let words: Vec<&str> = find.split_whitespace().collect();
+    if words.is_empty() {
+        return Vec::new();
+    }
+    let has = |text: String| {
+        let text = plain(&text);
+        words.iter().all(|w| text.contains(w))
+    };
+    let (mut first, mut then) = (Vec::new(), Vec::new());
+    for (i, o) in s.opts.iter().enumerate().filter(|(_, o)| !o.def.at_launch()) {
+        let (def, group) = (o.def, Group::of(o.def));
+        if has([def.label, tr(def.label), def.key, group.name(), tr(group.name())].join(" ")) {
+            first.push(i);
+        } else if has([def.label, def.about, tr(def.about)].join(" ")) {
+            then.push(i);
+        }
+    }
+    let order = |i: &usize| (Group::ALL.iter().position(|g| *g == Group::of(s.opts[*i].def)), Group::rank(s.opts[*i].def));
+    first.sort_by_key(order);
+    then.sort_by_key(order);
+    first.extend(then);
+    first
+}
+
+/// Small letters without their accents: what a plain keyboard types.
+fn plain(text: &str) -> String {
+    text.chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            '\u{e0}'..='\u{e5}' | '\u{103}' => 'a',
+            '\u{e7}' => 'c',
+            '\u{e8}'..='\u{eb}' => 'e',
+            '\u{ec}'..='\u{ef}' => 'i',
+            '\u{f1}' => 'n',
+            '\u{f2}'..='\u{f6}' => 'o',
+            '\u{f9}'..='\u{fc}' => 'u',
+            '\u{219}' | '\u{15f}' => 's',
+            '\u{21b}' | '\u{163}' => 't',
+            '_' | '-' => ' ',
+            c => c,
+        })
+        .collect()
 }
 
 /// Where `pick` stands in an option's picks: the default first.
@@ -311,6 +513,7 @@ pub fn input(held: u32, anything: bool) -> bool {
         } else {
             s.menu.open = true;
             s.menu.swallow = false;
+            s.menu.wipe = None;
             show(s);
         }
         return true;
@@ -354,7 +557,12 @@ fn close(s: &mut State) {
     s.menu.restart = None;
     s.menu.repeat = None;
     s.menu.note = None;
+    s.menu.wipe = None;
     s.menu.swallow = true;
+    if s.menu.page == SEARCH {
+        // Opened again, the menu is where it was before the search.
+        s.menu.page = s.menu.before;
+    }
     overlay::hide();
 }
 
@@ -370,7 +578,7 @@ fn press_header(quit: bool) {
 }
 
 /// A click on what the menu numbered `on`: a header button asks at the first and does it at the
-/// second; a tab is opened; a row takes the cursor, and one that has it is entered, as by Enter;
+/// second; a place or a category is opened; a row takes the cursor, and one that has it is entered, as by Enter;
 /// the ends of a value being changed step it.
 pub fn click(on: u32) {
     let mut guard = state();
@@ -412,11 +620,12 @@ pub fn click(on: u32) {
                 s.menu.cursor[page] = row;
             }
         }
+        HIT_FIND => find(s),
         _ => {
-            s.menu.page = ((on - HIT_TAB) as usize).min(TABS.len() - 1);
             s.menu.restart = None;
             s.menu.edit = None;
-            s.menu.note = None;
+            let to = if on >= HIT_TAB { (on - HIT_TAB) as usize } else { door(s, Place::ALL[((on - HIT_PLACE) as usize).min(Place::ALL.len() - 1)]) };
+            turn(s, to.min(SEARCH), true);
         }
     }
     show(s);
@@ -462,6 +671,9 @@ fn act_on(s: &mut State, act: u32, repeat_for: Duration) {
     if act_on_restart(s, act) {
         return;
     }
+    if s.menu.edit.is_none() && act_on_pages(s, act, repeat_for > Duration::ZERO) {
+        return;
+    }
     if keybinds_shown(s) {
         act_on_keybinds(s, act);
         return;
@@ -469,7 +681,12 @@ fn act_on(s: &mut State, act: u32, repeat_for: Duration) {
     let page = s.menu.page;
     let list = on_page(s, page);
     let at = s.menu.cursor[page].min(list.len().saturating_sub(1));
-    let Some(&o) = list.get(at) else { return };
+    let Some(&o) = list.get(at) else {
+        if act & BACK != 0 {
+            close(s);
+        }
+        return;
+    };
     s.menu.note = None;
     if let Some(e) = s.menu.edit {
         let n = s.opts[o].def.choices.len() + 1;
@@ -498,10 +715,6 @@ fn act_on(s: &mut State, act: u32, repeat_for: Duration) {
         s.menu.cursor[page] = (at + list.len() - 1) % list.len();
     } else if act & DOWN != 0 {
         s.menu.cursor[page] = (at + 1) % list.len();
-    } else if act & (LEFT | PREV_PAGE) != 0 {
-        s.menu.page = (page + TABS.len() - 1) % TABS.len();
-    } else if act & (RIGHT | NEXT_PAGE) != 0 {
-        s.menu.page = (page + 1) % TABS.len();
     } else if act & CONFIRM != 0 {
         match s.opts[o].def.env.filter(|_| s.opts[o].env.is_some()) {
             Some(var) => {
@@ -610,23 +823,33 @@ fn is_newer(a: &str, b: &str) -> bool {
     false
 }
 
-/// The panel's size, and its parts: the header, the tabs, the sheet with the
-/// list and what the option under the cursor does, and the picture right of
-/// the sheet's slanted edge.
+/// The panel's size, and its parts: the header, the places with the search
+/// beside them, the sheet with the place's categories, the list and what the
+/// option under the cursor does, and the picture right of the sheet's slanted
+/// edge.
 const WIDTH: f32 = 1240.0;
 const HEIGHT: f32 = 720.0;
 const HEADER: f32 = 56.0;
 /// The sheet's edge at its top and at the panel's foot.
 const EDGE: [f32; 2] = [1196.0, 1196.0 - (HEIGHT - HEADER) * LEAN];
+/// The places' row, and the search at its right end.
+const PLACES: [f32; 2] = [HEADER + 6.0, HEADER + 40.0];
+const PLACE_SIZE: f32 = 16.0;
+const FIND: [f32; 2] = [946.0, 1176.0];
+/// A place's categories: each its name, and what is in it.
 const TABS_AT: [f32; 2] = [28.0, 238.0];
-const TAB_TALL: f32 = 38.0;
-const TABS_FROM: f32 = 78.0;
+const TABS_FROM: f32 = 122.0;
+const TAB_SIZE: f32 = 13.0;
+const TAB_ROW: f32 = 16.5;
+/// Where the page changes: under the places, right of the categories.
+const SHEET_FROM: f32 = 106.0;
 /// The list: its left and right, and where the values and the last column are.
 const LIST: [f32; 2] = [262.0, 1052.0];
 const LABEL_AT: f32 = LIST[0] + 18.0;
 const VALUE: [f32; 2] = [632.0, 912.0];
 const WHEN_TO: f32 = LIST[1] - 14.0;
-const LIST_FROM: f32 = 128.0;
+const NAME_AT: f32 = 132.0;
+const LIST_FROM: f32 = 164.0;
 const ROW: f32 = 32.0;
 /// What the option does, under the list.
 const ABOUT_FROM: f32 = LIST_FROM + VISIBLE as f32 * ROW + 14.0;
@@ -639,8 +862,15 @@ const ABOUT_ROWS: usize = 7;
 const LABEL_SIZE: f32 = 17.0;
 
 /// The panel for the menu as it stands, shown from the next present.
-fn show(s: &State) {
-    overlay::show(draw(s));
+fn show(s: &mut State) {
+    let mut p = draw(s);
+    p.wipe = wipe_of(s.menu.wipe.take());
+    overlay::show(p);
+}
+
+/// The blade lands on the sheet's own edge. Another place has other categories: it comes in with them.
+fn wipe_of(change: Option<(bool, bool)>) -> Option<Wipe> {
+    change.map(|(forward, place)| Wipe { top: SHEET_FROM, left: if place { 0.0 } else { LIST[0] - 14.0 }, right: EDGE[1], forward })
 }
 
 fn draw(s: &State) -> Panel {
@@ -649,30 +879,79 @@ fn draw(s: &State) -> Panel {
     ground(&mut p);
     p.ground = p.items.len();
     header(&mut p, s);
-    for (i, tab) in TABS.iter().enumerate() {
-        let (top, on) = (TABS_FROM + i as f32 * TAB_TALL, i == s.menu.page);
-        let y = top + TAB_TALL / 2.0;
-        if on {
-            let at = [TABS_AT[0], top + 2.0, TABS_AT[1], top + TAB_TALL - 2.0];
-            p.items.push(Item::Slab { at, lean: [0.0; 2], paint: [(Ink::Accent, 1.0), (Ink::Accent, 0.0)] });
-            p.fill([at[0], at[1], at[0] + 4.0, at[3]], Ink::White);
-        }
-        let (face, ink) = if on { (Face::Strong, Ink::OnAccent) } else { (Face::Body, Ink::Dim) };
-        p.text(TABS_AT[0] + 18.0, y, tr(tab.name()), face, LABEL_SIZE, ink);
-        p.hot.push(([TABS_AT[0], top, TABS_AT[1], top + TAB_TALL], HIT_TAB + i as u32));
-    }
+    places(&mut p, s);
+    categories(&mut p, s);
     let page = s.menu.page;
     let rows = if keybinds_shown(s) { keybind_rows() } else { on_page(s, page).len() };
-    p.text(LIST[0], 92.0, tr(TABS[page].name()).to_uppercase(), Face::Name, 25.0, Ink::White);
+    p.text(LIST[0], NAME_AT, tr(TABS[page].name()).to_uppercase(), Face::Name, 25.0, Ink::White);
     if rows > 0 {
         let at = s.menu.cursor[page].min(rows - 1);
-        p.right(LIST[1], 92.0, format!("{} / {rows}", at + 1), Face::Body, 15.0, Ink::Dim);
+        p.right(LIST[1], NAME_AT, format!("{} / {rows}", at + 1), Face::Body, 15.0, Ink::Dim);
     }
-    p.fill([LIST[0], 114.0, LIST[1], 116.0], Ink::Accent);
+    p.fill([LIST[0], NAME_AT + 20.0, LIST[1], NAME_AT + 22.0], Ink::Accent);
     scroll_mark(&mut p, s.menu.top[page], rows);
     p.fill([LIST[0], ABOUT_FROM - 8.0, LIST[1] - 20.0, ABOUT_FROM - 7.0], Ink::Shade(30));
     if keybinds_shown(s) { keybinds(&mut p, s) } else { options(&mut p, s) }
     p
+}
+
+/// The places, the one shown on a blade, and the search.
+fn places(p: &mut Panel, s: &State) {
+    let [top, bottom] = PLACES;
+    let y = (top + bottom) / 2.0;
+    let mut x = 14.0;
+    for (i, place) in Place::ALL.into_iter().enumerate() {
+        let on = TABS[s.menu.page].place() == Some(place);
+        let name = tr(place.name());
+        let right = x + place_wide(name);
+        if on {
+            p.blade([x, top, right, bottom], Ink::Accent);
+        }
+        p.text(x + 16.0, y, place.kanji(), Face::Kanji, 14.0, if on { Ink::OnAccent } else { Ink::Muted });
+        p.text(x + 38.0, y, name, Face::Strong, PLACE_SIZE, if on { Ink::OnAccent } else { Ink::Silver });
+        p.hot.push(([x, top, right, bottom], HIT_PLACE + i as u32));
+        x = right;
+    }
+    let searching = s.menu.page == SEARCH;
+    let (key, room) = (FIND[0], FIND[1] - FIND[0] - 30.0);
+    p.blade([key, y - 10.0, key + 24.0, y + 10.0], if searching { Ink::Accent } else { Ink::Shade(34) });
+    p.middle(key + 12.0, y, "F", Face::Strong, 13.0, if searching { Ink::OnAccent } else { Ink::Silver });
+    if searching {
+        p.text(key + 32.0, y, format!("{}|", s.menu.find), Face::Strong, PLACE_SIZE, Ink::White);
+    } else {
+        p.text(key + 32.0, y, cut(tr("Find a setting"), Face::Body, 15.0, room), Face::Body, 15.0, Ink::Dim);
+    }
+    p.fill([key + 30.0, bottom - 3.0, FIND[1], bottom - 1.0], if searching { Ink::Accent } else { Ink::Shade(34) });
+    p.hot.push(([key, top, FIND[1], bottom], HIT_FIND));
+}
+
+/// How wide a place's blade is around its name.
+fn place_wide(name: &str) -> f32 {
+    38.0 + measure(name, Face::Strong, PLACE_SIZE, 0.0) + 22.0
+}
+
+/// The categories of the place shown.
+fn categories(p: &mut Panel, s: &State) {
+    let page = s.menu.page;
+    let list: Vec<usize> = TABS[page].place().map_or_else(|| vec![SEARCH], |place| pages_of(place).collect());
+    let mut top = TABS_FROM;
+    for i in list {
+        let (tab, on) = (TABS[i], i == page);
+        let lines = wrap(tr(tab.about()), Face::Body, TAB_SIZE, TABS_AT[1] - TABS_AT[0] - 30.0);
+        let bottom = top + 34.0 + lines.len() as f32 * TAB_ROW;
+        if on {
+            let at = [TABS_AT[0], top, TABS_AT[1], bottom];
+            p.items.push(Item::Slab { at, lean: [0.0; 2], paint: [(Ink::Accent, 0.55), (Ink::Accent, 0.0)] });
+            p.fill([at[0], at[1], at[0] + 4.0, at[3]], Ink::Accent);
+        }
+        let face = if on { Face::Strong } else { Face::Body };
+        p.text(TABS_AT[0] + 18.0, top + 16.0, tr(tab.name()), face, LABEL_SIZE, if on { Ink::White } else { Ink::Silver });
+        for (n, line) in lines.iter().enumerate() {
+            p.text(TABS_AT[0] + 18.0, top + 35.0 + n as f32 * TAB_ROW, line, Face::Body, TAB_SIZE, if on { Ink::Silver } else { Ink::Dim });
+        }
+        p.hot.push(([TABS_AT[0], top, TABS_AT[1], bottom], HIT_TAB + i as u32));
+        top = bottom + 8.0;
+    }
 }
 
 /// The background, and the sheet the text is on.
@@ -781,7 +1060,7 @@ fn about(p: &mut Panel, name: &str, lines: &[(String, Ink)], hints: &str) {
         }
     }
     // The keys: "Enter change     Esc close" as it comes, each pair apart.
-    let mut x = LIST[0];
+    let mut x = TABS_AT[0];
     for pair in hints.split("     ") {
         p.blade([x, HEIGHT - 23.0, x + 8.0, HEIGHT - 13.0], Ink::Accent);
         p.text(x + 14.0, HEIGHT - 18.0, pair, Face::Body, 14.0, Ink::Dim);
@@ -789,10 +1068,11 @@ fn about(p: &mut Panel, name: &str, lines: &[(String, Ink)], hints: &str) {
     }
 }
 
-const HINTS: &str = "Up/Down move     Left/Right tab     Enter change     Esc close";
+const HINTS: &str = "Up/Down move     Left/Right category     Tab, LB/RB section     Enter change     F find     Esc close";
+const HINTS_FINDING: &str = "Type a word     Up/Down move     Enter change     Esc back";
 const HINTS_CHANGING: &str = "Left/Right choose     Enter set     Esc cancel";
 
-/// The tab of the options of a category.
+/// A page of options.
 fn options(p: &mut Panel, s: &State) {
     let page = s.menu.page;
     let list = on_page(s, page);
@@ -823,14 +1103,29 @@ fn options(p: &mut Panel, s: &State) {
             p.right(WHEN_TO, y, cut(tr(when), Face::Body, 14.0, WHEN_TO - VALUE[1] - 6.0), Face::Body, 14.0, ink);
         }
     }
-    let hints = tr(if s.menu.edit.is_some() { HINTS_CHANGING } else { HINTS });
+    let hints = tr(if s.menu.edit.is_some() { HINTS_CHANGING } else if page == SEARCH { HINTS_FINDING } else { HINTS });
     if s.menu.restart.is_some() {
         let (name, text) = if s.menu.quit { ("Quit game", QUIT) } else { ("Restart now", RESTART) };
         about(p, tr(name), &[(tr(text).to_owned(), Ink::Silver)], hints);
         return;
     }
-    let Some(&o) = list.get(at) else { return };
+    let Some(&o) = list.get(at) else {
+        let (name, text) = if s.menu.find.trim().is_empty() {
+            ("Find a setting", "Type a word: it is looked for in every setting's name and explanation.")
+        } else {
+            ("Nothing found", "No setting matches. Try one word, such as shadow or DLSS.")
+        };
+        about(p, tr(name), &[(tr(text).to_owned(), Ink::Silver)], hints);
+        return;
+    };
     let opt = &s.opts[o];
+    // Where it belongs, on the pages that take from all of them.
+    if matches!(TABS[page], Tab::Most | Tab::Search) && s.menu.edit.is_none() {
+        let group = Group::of(opt.def);
+        let (place, name) = (tr(group.place().name()), tr(group.name()));
+        let path = if place == name { name.to_owned() } else { format!("{place}  \u{203a}  {name}") };
+        p.right(LIST[1] - 20.0, ABOUT_FROM + 8.0, path, Face::Body, 14.0, Ink::Dim);
+    }
     // A scale's place, beside the name.
     let steps = opt.def.choices.len();
     if steps > 40
@@ -956,15 +1251,88 @@ mod tab_tests {
     }
 
     #[test]
-    fn every_option_is_on_one_tab() {
-        let s = menu(0);
-        let mut seen: Vec<usize> = (0..TABS.len()).flat_map(|page| on_page(&s, page)).collect();
+    fn every_option_is_in_one_category_that_is_gone_to() {
+        let mut s = menu(0);
+        let mut seen: Vec<usize> = (1..SEARCH).flat_map(|page| on_page(&s, page)).collect();
         seen.sort_unstable();
         let all: Vec<usize> = (0..s.opts.len()).filter(|&i| !s.opts[i].def.at_launch()).collect();
         assert_eq!(seen, all);
+        // Right goes through every page and comes round; Left goes back the same way.
+        let pages = |s: &mut State, key: u32| -> Vec<usize> {
+            (0..SEARCH)
+                .map(|_| {
+                    act_on(s, key, Duration::ZERO);
+                    s.menu.page
+                })
+                .collect()
+        };
+        assert_eq!(pages(&mut s, RIGHT), (1..SEARCH).chain([0]).collect::<Vec<_>>());
+        assert_eq!(pages(&mut s, LEFT), (0..SEARCH).rev().collect::<Vec<_>>());
+        // And each is a click away from its place.
+        for page in 0..SEARCH {
+            s.menu.page = pages_of(TABS[page].place().unwrap()).next().unwrap();
+            assert!(draw(&s).hot.iter().any(|h| h.1 == HIT_TAB + page as u32), "{page}");
+        }
+        for (i, place) in Place::ALL.into_iter().enumerate() {
+            assert_eq!(place as usize, i);
+            assert!(draw(&s).hot.iter().any(|h| h.1 == HIT_PLACE + i as u32));
+        }
         assert_eq!(TABS.iter().filter(|t| **t == Tab::Keybinds).count(), 1);
         assert_eq!(TABS.iter().position(|t| *t == Tab::Keybinds), TABS.iter().position(|t| *t == Tab::Options(Group::Controls)).map(|i| i + 1));
-        assert!(TABS_FROM + TABS.len() as f32 * TAB_TALL <= HEIGHT);
+    }
+
+    #[test]
+    fn the_places_are_gone_through_and_keep_their_category() {
+        let mut s = menu(0);
+        act_on(&mut s, NEXT_PAGE, Duration::ZERO);
+        act_on(&mut s, RIGHT, Duration::ZERO);
+        let upscaling = TABS.iter().position(|t| *t == Tab::Options(Group::Upscaling)).unwrap();
+        assert_eq!(s.menu.page, upscaling);
+        assert_eq!(s.menu.wipe, Some((true, false)));
+        act_on(&mut s, NEXT_PAGE, Duration::ZERO);
+        assert_eq!(TABS[s.menu.page].place(), Some(Place::Detail));
+        assert_eq!(s.menu.wipe, Some((true, true)));
+        act_on(&mut s, PREV_PAGE, Duration::ZERO);
+        assert_eq!((s.menu.page, s.menu.wipe), (upscaling, Some((false, true))));
+        // A key held goes on without the blade.
+        act_on(&mut s, RIGHT, Duration::from_millis(400));
+        assert_eq!(s.menu.wipe, None);
+        // The value being changed has Left and Right for itself.
+        s.menu.edit = Some(0);
+        let page = s.menu.page;
+        act_on(&mut s, RIGHT, Duration::ZERO);
+        assert_eq!((s.menu.page, s.menu.edit), (page, Some(1)));
+    }
+
+    #[test]
+    fn a_word_finds_its_settings_and_escape_goes_back() {
+        let mut s = menu(4);
+        find(&mut s);
+        assert!(on_page(&s, SEARCH).is_empty());
+        assert!(texts(&draw(&s)).iter().any(|t| t.starts_with("Type a word:")));
+        assert!(type_word(&mut s, b"SHADOW") && s.menu.find == "shadow");
+        let keys = |s: &State| on_page(s, SEARCH).iter().map(|&o| s.opts[o].def.key).collect::<Vec<_>>();
+        assert!(keys(&s).contains(&"directional_shadow_quality"));
+        // Names first: not one that only speaks of shadows.
+        assert!(Group::of(s.opts[on_page(&s, SEARCH)[0]].def) == Group::Shadows);
+        // Enter changes what is found, right there.
+        act_on(&mut s, CONFIRM, Duration::ZERO);
+        assert!(s.menu.edit.is_some());
+        act_on(&mut s, BACK, Duration::ZERO);
+        assert_eq!((s.menu.page, s.menu.edit), (SEARCH, None));
+        s.menu.find = "zzz".into();
+        assert!(on_page(&s, SEARCH).is_empty());
+        assert!(texts(&draw(&s)).contains(&"Nothing found"));
+        act_on(&mut s, BACK, Duration::ZERO);
+        assert_eq!(s.menu.page, 4);
+        assert_eq!(plain("Dur\u{e9}e_\u{218}i-\u{c0}"), "duree si a");
+    }
+
+    #[test]
+    fn the_most_used_say_where_they_belong() {
+        let s = menu(0);
+        assert!(on_page(&s, 0).len() >= 10);
+        assert!(texts(&draw(&s)).contains(&"Picture  \u{203a}  Upscaling"));
     }
 
     #[test]
@@ -1001,11 +1369,19 @@ mod tab_tests {
                 let w = wide(tr(tab.name()), Face::Strong, LABEL_SIZE);
                 assert!(w <= TABS_AT[1] - TABS_AT[0] - 22.0, "language {lang}: tab {} is {w} wide", tab.name());
             }
+            for place in Place::ALL {
+                let tall: f32 = pages_of(place)
+                    .map(|i| 42.0 + wrap(tr(TABS[i].about()), Face::Body, TAB_SIZE, TABS_AT[1] - TABS_AT[0] - 30.0).len() as f32 * TAB_ROW)
+                    .sum();
+                assert!(TABS_FROM + tall < HEIGHT - 34.0, "language {lang}: {place:?} is {tall} tall");
+            }
+            let places: f32 = Place::ALL.iter().map(|p| 60.0 + wide(tr(p.name()), Face::Strong, PLACE_SIZE)).sum();
+            assert!(14.0 + places < FIND[0] - 8.0, "language {lang}: the places are {places} wide");
             let buttons: f32 = ["Click again to restart", "Quit game"].iter().map(|b| wide(tr(b), Face::Strong, 15.0) + 50.0).sum();
             assert!(buttons < 700.0, "language {lang}: buttons {buttons}");
-            for hints in [HINTS, HINTS_CHANGING] {
+            for hints in [HINTS, HINTS_CHANGING, HINTS_FINDING] {
                 let w: f32 = tr(hints).split("     ").map(|pair| wide(pair, Face::Body, 14.0) + 38.0).sum();
-                assert!(LIST[0] + w < EDGE[1], "language {lang}: {hints}: {w}");
+                assert!(TABS_AT[0] + w < EDGE[1], "language {lang}: {hints}: {w}");
             }
             for def in SETTINGS {
                 let w = wide(tr(def.label), Face::Strong, LABEL_SIZE);
@@ -1031,26 +1407,40 @@ mod tab_tests {
     #[test]
     fn shots() {
         let Some(to) = std::env::var_os("LNX_PANEL_SHOTS").map(std::path::PathBuf::from) else { return };
-        let save = |name: &str, s: &State, scale| overlay::save_bitmap(&draw(s), scale, &to.join(format!("{name}.bmp")));
-        let mut s = menu(1);
+        let to_file = |name: &str| to.join(format!("{name}.bmp"));
+        let save = |name: &str, s: &State, scale| overlay::save_bitmap(&draw(s), scale, &to_file(name));
+        let page = |tab| TABS.iter().position(|t| *t == tab).unwrap();
+        let mut s = menu(0);
         save("f10", &s, 1.0);
         s.menu.edit = Some(2);
         save("f10-changing", &s, 1.0);
         s.menu.edit = None;
         s.menu.restart = Some(true);
         save("f10-restart", &s, 1.0);
-        let mut s = menu(0);
-        let fov = on_page(&s, 0).iter().position(|&o| s.opts[o].def.key == "fov").unwrap();
-        s.menu.cursor[0] = fov;
+        let screen = page(Tab::Options(Group::Display));
+        let mut s = menu(screen);
+        s.menu.cursor[screen] = on_page(&s, screen).iter().position(|&o| s.opts[o].def.key == "fov").unwrap();
         s.menu.edit = Some(101);
         keep_in_view(&mut s);
         save("f10-scale", &s, 2.0 / 3.0);
-        save("f10-keys", &menu(TABS.iter().position(|t| *t == Tab::Keybinds).unwrap()), 1.0);
-        save("f10-shadows", &menu(6), 1.0);
+        save("f10-keys", &menu(page(Tab::Keybinds)), 1.0);
+        let (upscaling, shadows) = (page(Tab::Options(Group::Upscaling)), page(Tab::Options(Group::Shadows)));
+        save("f10-upscaling", &menu(upscaling), 1.0);
+        save("f10-shadows", &menu(shadows), 1.0);
+        let mut s = menu(SEARCH);
+        s.menu.find = "shadow".into();
+        save("f10-find", &s, 1.0);
+        for (name, from, to) in [("place", upscaling, shadows), ("category", shadows, shadows + 1), ("back", shadows, upscaling)] {
+            let (old, mut new) = (draw(&menu(from)), draw(&menu(to)));
+            new.wipe = wipe_of(Some((to > from, TABS[to].place() != TABS[from].place())));
+            for t in [0.1, 0.25, 0.5] {
+                overlay::save_wipe(&old, &new, 1.0, t, &to_file(&format!("wipe-{name}-{}", (t * 100.0) as u32)));
+            }
+        }
         // Over the picture named in this folder's `background.txt`.
         if std::env::var_os("LARP_DATA_DIR").is_some() {
             overlay::set_theme(0, 7);
-            save("f10-picture", &menu(6), 1.0);
+            save("f10-picture", &menu(shadows), 1.0);
         }
         for scale in [4.0 / 3.0, 2.0] {
             // The second time its ground is kept, as at a press in the game.

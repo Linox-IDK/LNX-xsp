@@ -15,7 +15,7 @@ fn pair(line: &str) -> Option<(&str, &str)> {
 }
 
 pub fn export(settings: &str, bindings: &str) -> String {
-    let mut out = String::from("; settings to share: open them in the launcher, Tools > Share settings\n[larp-settings]\nformat = larp-settings\nversion = 1\n\n[settings]\n");
+    let mut out = String::from("; settings to share: open them in the launcher, Help & tools > Share settings\n[larp-settings]\nformat = larp-settings\nversion = 1\n\n[settings]\n");
     for (k, v) in settings.lines().filter_map(pair).filter(|(k, v)| !EXCLUDED.contains(k) && *v != "default") {
         out += &format!("{k} = {v}\n");
     }

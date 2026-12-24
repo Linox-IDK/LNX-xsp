@@ -1,5 +1,5 @@
 ﻿# LNX-xsp: switches read at each start (one NAME=value a line; a # line is a note).
-# A safe start ignores this file. The launcher edits it under Settings, Switches. Delete a line (or put # in front) to turn that fix off.
+# A safe start ignores this file. The launcher edits it under Settings, Fixes, Switches. Delete a line (or put # in front) to turn that fix off.
 # The 1.0.5 fixes (worker recording, tiled shadows, residency, queue lock, dynamic VRAM,
 # newest save, place line 72) are built in: no line needed.
 
