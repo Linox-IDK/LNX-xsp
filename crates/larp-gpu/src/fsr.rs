@@ -58,25 +58,25 @@ type Message = unsafe extern "C" fn(kind: u32, text: *const u16);
 /// them).
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct DispatchUpscale {
-    header: Header,
-    command_list: *mut c_void,
+pub(crate) struct DispatchUpscale {
+    pub(crate) header: Header,
+    pub(crate) command_list: *mut c_void,
     /// Colour, depth, motion vectors, exposure, reactive, transparency and
     /// composition, output.
-    resources: [ffx::Resource; 7],
-    jitter: [f32; 2],
-    vectors_scale: [f32; 2],
-    render: [u32; 2],
-    upscale: [u32; 2],
-    sharpen: u8,
-    sharpness: f32,
-    frame_ms: f32,
-    pre_exposure: f32,
-    reset: u8,
-    planes: [f32; 2],
-    fov: f32,
-    meters: f32,
-    flags: u32,
+    pub(crate) resources: [ffx::Resource; 7],
+    pub(crate) jitter: [f32; 2],
+    pub(crate) vectors_scale: [f32; 2],
+    pub(crate) render: [u32; 2],
+    pub(crate) upscale: [u32; 2],
+    pub(crate) sharpen: u8,
+    pub(crate) sharpness: f32,
+    pub(crate) frame_ms: f32,
+    pub(crate) pre_exposure: f32,
+    pub(crate) reset: u8,
+    pub(crate) planes: [f32; 2],
+    pub(crate) fov: f32,
+    pub(crate) meters: f32,
+    pub(crate) flags: u32,
 }
 
 const _: () = {
@@ -88,10 +88,10 @@ const _: () = {
     assert!(std::mem::size_of::<DispatchUpscale>() == 0x1B0);
 };
 
-const OUTPUT: usize = 6;
+pub(crate) const OUTPUT: usize = 6;
 /// The inputs the dispatch cannot do without: colour, depth, motion
 /// vectors.
-const REQUIRED: [usize; 3] = [0, 1, 2];
+pub(crate) const REQUIRED: [usize; 3] = [0, 1, 2];
 
 /// `FFX_UPSCALE_ENABLE_*` create flags the frame generation is told.
 const DISPLAY_RESOLUTION_MV: u32 = 1 << 1;
@@ -327,6 +327,24 @@ fn once_failed(what: &str, result: u32) {
     }
 }
 
+/// The state an upscaler reads the `i`th resource in, or writes it.
+fn needs(i: usize) -> u32 {
+    if i == OUTPUT { ffx::STATE_UNORDERED_ACCESS } else { ffx::STATE_COMPUTE_READ }
+}
+
+/// The resources of `title` that `used` takes and that are stated without
+/// what [`needs`] says: which, and the legacy states from and to.
+pub(crate) fn to_move(title: &DispatchUpscale, used: impl Fn(usize) -> bool) -> Vec<(usize, u32, u32)> {
+    let there = |i: usize| {
+        let named = title.resources[i].resource as This;
+        !named.is_null() && crate::resource::host_side(named).is_some()
+    };
+    (0..title.resources.len())
+        .filter(|&i| used(i) && there(i) && title.resources[i].state & needs(i) == 0)
+        .map(|i| (i, legacy_state(title.resources[i].state), legacy_state(needs(i))))
+        .collect()
+}
+
 /// `ffxDispatch` on an FSR context: the title's description recorded by the
 /// runtime into the title's host list where the dispatch stands, with the
 /// host list and host resources in place of the title's (each described as
@@ -354,12 +372,7 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
         let named = title.resources.map(|r| r.resource as This);
         // Each resource stated as the title states it, where that holds
         // the runtime's use; else moved for the dispatch (module comment).
-        let needs = |i: usize| if i == OUTPUT { ffx::STATE_UNORDERED_ACCESS } else { ffx::STATE_COMPUTE_READ };
-        let moved: Vec<(usize, u32, u32)> = (0..7)
-            .filter(|&i| !named[i].is_null() && crate::resource::host_side(named[i]).is_some())
-            .filter(|&i| title.resources[i].state & needs(i) == 0)
-            .map(|i| (i, legacy_state(title.resources[i].state), legacy_state(needs(i))))
-            .collect();
+        let moved = to_move(&title, |_| true);
         for &(i, from, to) in &moved {
             crate::barriers::title_transition(list, named[i] as usize, u32::MAX, from, to);
         }
