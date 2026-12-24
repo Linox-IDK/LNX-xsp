@@ -60,7 +60,7 @@ unsafe extern "C" {
     ) -> HRESULT;
     fn larp_d3d12ma_bytes(heaps: *mut c_void, all: *mut u64, taken: *mut u64);
     fn larp_d3d12ma_blocks(heaps: *mut c_void, count: *mut u64, bytes: *mut u64);
-    fn lnx_d3d12ma_block_fills(heaps: *mut c_void, taken: *mut u64, blocks: *mut *mut c_void, cap: u32) -> u32;
+    fn lnx_d3d12ma_block_fills(heaps: *mut c_void, taken: *mut u64, blocks: *mut *mut c_void, pools: *mut u32, cap: u32) -> u32;
     fn lnx_d3d12ma_heap_of(texture: *mut c_void) -> *mut c_void;
     fn lnx_d3d12ma_set_draining(heaps: *const *mut c_void, n: u32);
     fn lnx_d3d12ma_draining_skips() -> u64;
@@ -86,6 +86,32 @@ pub(crate) mod make;
 /// `LARP_TEX_SPARES=report|1`: empty heaps kept as spares (a bound, given
 /// back while the card is over its target).
 mod spares;
+
+#[cfg(test)]
+mod fit_tests;
+
+/// The shim's `grow` for a texture that is placed only where a heap in use
+/// has room for it: no heap is made, and an empty one is not taken.
+const FIT_ONLY: i32 = 2;
+
+thread_local! {
+    static FITTING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `make`, whose textures ([`texture`]) are placed only where a heap in
+/// use has room, for a move (`crate::lnxvram`): one refused is no failure and
+/// is not counted as one.
+pub(crate) fn fitting<R>(make: impl FnOnce() -> R) -> R {
+    FITTING.set(true);
+    let made = make();
+    FITTING.set(false);
+    made
+}
+
+/// Whether this thread is in [`fitting`].
+pub(crate) fn is_fitting() -> bool {
+    FITTING.get()
+}
 
 /// Host textures the allocator or the host refused (`texture` gave none),
 /// since the start: a must-be-zero of `LARP_CARD_RESERVE_MB`.
@@ -222,7 +248,7 @@ pub(crate) fn texture(
     let (mut bytes, mut how, mut saved) = (0u64, 0u32, 0u64);
     // `LARP_TEX_MAKE`: the make timed in its parts (`make::placed`).
     let timing = make::report_on().then(std::time::Instant::now);
-    let grow = crate::cardmem::may_grow(block());
+    let grow = if is_fitting() { FIT_ONLY } else { crate::cardmem::may_grow(block()).into() };
     let mut timed = [0u64; 5];
     // SAFETY: the allocator and the device are live; `desc` is a whole
     // description the caller holds; the out pointers are ours (`timed`
@@ -234,7 +260,7 @@ pub(crate) fn texture(
                 host.device.as_raw(),
                 desc,
                 state.0,
-                grow.into(),
+                grow,
                 &mut texture,
                 &mut bytes,
                 &mut how,
@@ -247,7 +273,7 @@ pub(crate) fn texture(
                 host.device.as_raw(),
                 desc,
                 state.0,
-                grow.into(),
+                grow,
                 &mut texture,
                 &mut bytes,
                 &mut how,
@@ -257,6 +283,9 @@ pub(crate) fn texture(
     };
     if let Some(from) = timing {
         make::placed(from, timed, bytes, how, made.is_ok() && !texture.is_null());
+    }
+    if is_fitting() && (made.is_err() || texture.is_null()) {
+        return None;
     }
     if made.is_err() || texture.is_null() {
         REFUSED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -307,14 +336,23 @@ pub(crate) fn bytes() -> Option<[u64; 2]> {
 /// first texture. The id is the heap's address: only compared, never used.
 /// A pass over the heaps under the pools' read locks: for a pass, not a frame.
 pub(crate) fn block_fills() -> Option<Vec<(usize, u64)>> {
+    Some(pool_fills()?.into_iter().map(|(id, taken, _)| (id, taken)).collect())
+}
+
+/// [`block_fills`] with each heap's pool (a number: a texture is only ever
+/// placed in the heaps of one).
+pub(crate) fn pool_fills() -> Option<Vec<(usize, u64, u32)>> {
+    Some(fills_of(ALLOCATOR.get()?.as_ref()?.0))
+}
+
+fn fills_of(heaps: *mut c_void) -> Vec<(usize, u64, u32)> {
     const CAP: usize = 1024;
-    let allocator = ALLOCATOR.get()?.as_ref()?;
     let mut taken = vec![0u64; CAP];
     let mut ids = vec![std::ptr::null_mut::<c_void>(); CAP];
-    // SAFETY: the allocator is live for the run; both arrays hold the cap's values.
-    let n = unsafe { lnx_d3d12ma_block_fills(allocator.0, taken.as_mut_ptr(), ids.as_mut_ptr(), CAP as u32) };
-    let n = (n as usize).min(CAP);
-    Some(ids[..n].iter().zip(&taken[..n]).map(|(&id, &t)| (id as usize, t)).collect())
+    let mut pools = vec![0u32; CAP];
+    // SAFETY: a live allocator of the shim's; the arrays hold the cap's values.
+    let n = unsafe { lnx_d3d12ma_block_fills(heaps, taken.as_mut_ptr(), ids.as_mut_ptr(), pools.as_mut_ptr(), CAP as u32) };
+    (0..(n as usize).min(CAP)).map(|i| (ids[i] as usize, taken[i], pools[i])).collect()
 }
 
 /// LNX-xsp `LNX_VRAM`: the id of the pool heap `texture` is placed in (as
