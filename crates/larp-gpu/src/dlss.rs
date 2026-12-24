@@ -274,14 +274,23 @@ pub fn on() -> bool {
     upscaler() != OWN
 }
 
+/// The render size the settings ask for as a part of the output size, while
+/// an upscaler of ours is to answer.
+pub(crate) fn asked_scale() -> Option<f32> {
+    scale_of(asked_for())
+}
+
+fn scale_of(asked: u64) -> Option<f32> {
+    (wanted() && NOT_USED.get().is_none() && upscaler_of(asked) != OWN).then(|| f32::from_bits(asked as u32))
+}
+
 /// The title's frame reset is about to set its output and render size, the
 /// first thing it makes again: what is asked is taken from here on.
 pub fn resetting() {
     crate::slotfree::frame_reset();
     let asked = asked_for();
     // `LARP_MIP_BIAS` (`crate::mip_bias`): the scale while an upscaler of ours runs.
-    let active = wanted() && NOT_USED.get().is_none() && upscaler_of(asked) != OWN;
-    crate::mip_bias::set_scale(active.then(|| f32::from_bits(asked as u32)));
+    crate::mip_bias::set_scale(scale_of(asked));
     let was = TAKEN.swap(asked, Relaxed);
     if was != asked {
         tracing::info!(
