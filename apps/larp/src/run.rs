@@ -164,6 +164,9 @@ pub fn run(
     crate::subrender::recording_threads(&hash, image.base());
     // SAFETY: the title's image, mapped; no title code runs yet.
     unsafe { crate::subrender_order::install(image.base()) };
+    // A full recording queue waits for room (`LNX_RECORD_QUEUE=0`: loses the task).
+    // SAFETY: as above.
+    unsafe { crate::record_queue::install(image.base(), image.info().size_of_image as usize) };
     bvh_builder(&image, &hash)?;
     crate::hooks::constant_uploads(&hash, image.base());
     crate::hooks::capacities(&hash, image.base());
