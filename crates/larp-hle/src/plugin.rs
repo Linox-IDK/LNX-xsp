@@ -160,6 +160,7 @@ unsafe fn start(
         drop_picture,
         show_beside,
         hide_beside,
+        replace_picture,
     }));
     let mut plugin = api::Plugin::default();
     // SAFETY: the version is this one, so this is its signature.
@@ -358,6 +359,27 @@ extern "C" fn file_picture(path: api::Text) -> u32 {
     // SAFETY: the interface's: readable during the call.
     let path = unsafe { path.get() };
     kept(Art::read(Path::new(&*path)))
+}
+
+extern "C" fn replace_picture(store: api::Text, key: u64, path: api::Text) -> u32 {
+    // SAFETY: the interface's: readable during the call.
+    let (store, path) = unsafe { (store.get(), path.get()) };
+    let Some(file) = of_the_titles(&store) else {
+        return 0;
+    };
+    let Some(art) = Art::read(Path::new(&*path)) else {
+        return 0;
+    };
+    match overlay::StandIn::new(&file, key, &art) {
+        Ok(picture) => {
+            crate::modules::dstorage::stand_in::put(&store, picture);
+            1
+        }
+        Err(e) => {
+            tracing::warn!("plugin: texture {key:016x} is not replaced: {e}");
+            0
+        }
+    }
 }
 
 extern "C" fn drop_picture(number: u32) {

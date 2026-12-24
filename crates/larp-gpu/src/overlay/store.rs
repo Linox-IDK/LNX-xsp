@@ -35,6 +35,13 @@ struct Chunk {
     padding: u64,
 }
 
+/// Where a texture lies in the store's file, all by itself.
+pub(super) struct Place {
+    pub(super) desc: Desc,
+    pub(super) at: u64,
+    pub(super) packed: u64,
+}
+
 /// More than any store has, and larger than any chunk or picture to be shown.
 const MOST: usize = 1 << 22;
 const LARGEST: u64 = 64 << 20;
@@ -110,6 +117,25 @@ impl Store {
         }
         Ok(Image { width: desc.width, height: desc.height, pixels, // BC1's one clear colour is their black.
             cover: (bytes == 16).then_some(cover), credit: None, number: next_number() })
+    }
+
+    /// Where the texture called `key` is, if it is one size of BC7 blocks in
+    /// a zlib chunk with nothing else in it.
+    pub(super) fn place(&self, key: u64) -> Result<Place> {
+        let other = || wrong("not a texture that can have a stand-in");
+        let at = self.textures.binary_search_by_key(&key, |t| t.0).map_err(|_| Error::new(ErrorKind::NotFound, "no such texture"))?;
+        let (desc, begins) = described(self.textures[at].1).ok_or_else(other)?;
+        let size = Layout::new(&desc).map_err(|_| other())?.size;
+        let whole = desc.element_bytes == 16 && desc.mips == 1 && desc.width % 4 == 0 && desc.height % 4 == 0;
+        let chunk = self.chunks.binary_search_by_key(&begins, |c| c.range).map_err(|_| other())?;
+        let Some(&[c, next]) = self.chunks.get(chunk..chunk + 2) else {
+            return Err(other());
+        };
+        let packed = next.file.checked_sub(c.file + c.padding).ok_or_else(other)?;
+        if !whole || c.packing != 0x20 || next.range - c.range != size {
+            return Err(other());
+        }
+        Ok(Place { desc, at: c.file, packed })
     }
 
     /// `len` bytes of the unpacked range from `from`.
