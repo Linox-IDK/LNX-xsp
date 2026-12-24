@@ -143,6 +143,9 @@ pub fn run(
     // The driving camera's auto-centre (LARP_VEHICLE_AUTO_CENTER).
     // SAFETY: the mapped title image, and no title thread runs yet.
     unsafe { larp_hle::vehicle::install(&hash, image.base()) };
+    // `LNX_RAW_REFLECTIONS`: reflections cleaned by Ray Reconstruction alone.
+    // SAFETY: as above.
+    unsafe { larp_hle::rawreflect::install(&hash, image.base()) };
     larp_hle::hookguard::start();
     larp_loader::crash_lines_from(larp_hle::hookguard::crash_lines);
     larp_hle::modules::kernel::report_host_aborts();

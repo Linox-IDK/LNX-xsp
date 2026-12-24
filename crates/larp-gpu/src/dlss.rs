@@ -1670,6 +1670,7 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
         state.after_foreign(list);
         // The list's run needs the feature: released only after it.
         list.hold(Box::new(feature));
+        RR_ANSWERED.store(rr && succeeded(result), Relaxed);
         if succeeded(result) {
             EVALUATED.fetch_add(1, Relaxed);
             RECONSTRUCTED.fetch_add(u64::from(rr), Relaxed);
@@ -1723,6 +1724,19 @@ static RR_FELL_BACK: Mutex<Option<&'static str>> = Mutex::new(None);
 static RR_BROKEN: AtomicBool = AtomicBool::new(false);
 /// Since the last report: evaluations by ray reconstruction.
 static RECONSTRUCTED: AtomicU64 = AtomicU64::new(0);
+
+/// The last dispatch was ray reconstruction's, and it worked.
+static RR_ANSWERED: AtomicBool = AtomicBool::new(false);
+
+/// Ray reconstruction is what the title was answered with, and did its last
+/// dispatch: `larp_hle::rawreflect` leaves the reflections' noise to it.
+pub fn reconstructing() -> bool {
+    rr_cleans(TAKEN.load(Relaxed), RR_ANSWERED.load(Relaxed))
+}
+
+fn rr_cleans(taken: u64, answered: bool) -> bool {
+    taken != NOT_TAKEN && upscaler_of(taken) == DLSS_RR && answered
+}
 
 /// Notes why this dispatch is not ray reconstruction's; a line when that
 /// changes.
@@ -1856,7 +1870,7 @@ mod nan_guard_tests {
 
 #[cfg(test)]
 mod history_tests {
-    use super::{HISTORY_KEPT, history_is_old};
+    use super::*;
     use std::time::Duration;
 
     /// A feature's history is built on from frame to frame and through a
@@ -1870,5 +1884,15 @@ mod history_tests {
         assert!(!history_is_old(Some(HISTORY_KEPT)));
         assert!(history_is_old(Some(HISTORY_KEPT + Duration::from_millis(1))));
         assert!(history_is_old(Some(Duration::from_secs(30))));
+    }
+
+    #[test]
+    fn raw_reflections_need_ray_reconstruction_to_answer() {
+        let took = |u: u32| u64::from(0.67f32.to_bits()) | u64::from(u) << UPSCALER_SHIFT;
+        assert!(rr_cleans(took(DLSS_RR), true));
+        assert!(!rr_cleans(took(DLSS_RR), false), "Super Resolution stood in");
+        assert!(!rr_cleans(took(DLSS), true), "the menu took another one; the last dispatch was before that");
+        assert!(!rr_cleans(took(OWN), true));
+        assert!(!rr_cleans(NOT_TAKEN, true));
     }
 }
