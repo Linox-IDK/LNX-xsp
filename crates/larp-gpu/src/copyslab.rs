@@ -80,6 +80,8 @@
 //! Must be zero (`1`): a waiter whose answer does not hold its asked range.
 //! A wait longer than 200 ms gives up and makes (counted; should be 0).
 
+mod stock;
+
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
@@ -314,8 +316,12 @@ enum C {
     CardCommittedAhead,
     CardServedFrame,
     CardServedAhead,
+    CardServedLarger,
     CardHeapsMade,
     CardHeapBytes,
+    CardHeapsFull,
+    CardHeapsGone,
+    CardHeapGoneBytes,
     CardFills,
     CardFillBytes,
     CardReturned,
@@ -356,6 +362,8 @@ struct Piece {
     /// The PC slabs' mapping; null for a card piece (not mapped).
     data: *mut u8,
     id: u32,
+    /// The heap a card piece lies in, by its number.
+    heap: u32,
     /// A card piece never handed out: its heap was made zeroed. A piece
     /// handed out before holds what its last copy left.
     fresh: bool,
@@ -368,6 +376,13 @@ struct Class {
     free: Vec<Piece>,
     dirty: Vec<Piece>,
     parked: Vec<Piece>,
+}
+
+struct CardClass {
+    free: stock::Stock<Piece>,
+    parked: Vec<Piece>,
+    /// Since when (ns of [`now_ns`]) a heap of it is spare.
+    spare_since: Option<u64>,
 }
 
 struct Slabs {
@@ -388,7 +403,10 @@ struct Slabs {
     /// copy asked for one (the worker grows only those) and whether its
     /// first heap is made (a miss before is the class's start, not counted
     /// must-be-zero).
-    card_classes: Vec<Mutex<Class>>,
+    card_classes: Vec<Mutex<CardClass>>,
+    /// The card's heaps, by number: they go when they are spare
+    /// ([`trim_card`]).
+    card_heaps: Mutex<HashMap<u32, (ID3D12Heap, u64)>>,
     card_bytes: AtomicU64,
     card_wanted: [AtomicBool; CLASSES],
     card_ready: [AtomicBool; CLASSES],
@@ -429,8 +447,9 @@ fn slabs() -> Option<&'static Slabs> {
             wake_lock: Mutex::new(false),
             ready: AtomicBool::new(false),
             card_classes: (0..CLASSES)
-                .map(|_| Mutex::new(Class { free: Vec::new(), dirty: Vec::new(), parked: Vec::new() }))
+                .map(|_| Mutex::new(CardClass { free: stock::Stock::new(), parked: Vec::new(), spare_since: None }))
                 .collect(),
+            card_heaps: Mutex::new(HashMap::new()),
             card_bytes: AtomicU64::new(0),
             card_wanted: [const { AtomicBool::new(false) }; CLASSES],
             card_ready: [const { AtomicBool::new(false) }; CLASSES],
@@ -532,7 +551,7 @@ fn make_heap(s: &Slabs, i: usize) -> bool {
             break;
         }
         let id = s.next_id.fetch_add(1, Relaxed) as u32;
-        pieces.push(Piece { resource: r, data: data.cast(), id, fresh: true });
+        pieces.push(Piece { resource: r, data: data.cast(), id, heap: 0, fresh: true });
     }
     if pieces.is_empty() {
         return false;
@@ -606,12 +625,21 @@ fn worker() {
     s.card_wanted[0].store(true, Relaxed);
     for _ in 0..2 {
         s.card_making[0].store(true, Relaxed);
-        let made = make_card_heap(s, 0);
+        let made = make_card_heap(s, 0, card_pieces_per_heap(0), true);
         s.card_making[0].store(false, Relaxed);
         if !made {
             break;
         }
         s.card_ready[0].store(true, Relaxed);
+    }
+    // With tight alignment most small copies are of the small classes: the
+    // first of a load find a heap of each too.
+    if tight() {
+        for i in BIG..CLASSES {
+            s.card_wanted[i].store(true, Relaxed);
+            let made = make_card_heap(s, i, card_pieces_per_heap(i), true);
+            s.card_ready[i].store(made, Relaxed);
+        }
     }
     tracing::info!(
         "LARP_COPY_SLABS: standing heaps made at start: {:.1} MB in {} heaps",
@@ -735,16 +763,21 @@ fn card_turn(s: &Slabs) {
         if !s.card_wanted[i].load(Relaxed) {
             continue;
         }
-        if i != 0 && s.card_asks[i].load(Relaxed) < CARD_RARE_ASKS {
+        if rare(s, i) {
             continue;
         }
+        let per = card_pieces_per_heap(i);
         for _ in 0..CARD_HEAPS_A_TURN {
             let stock = s.card_classes[i].lock().unwrap_or_else(|e| e.into_inner()).free.len() as u64;
-            if stock >= card_pieces_per_heap(i) / 2 {
+            if stock >= per / 2 {
                 break;
             }
+            let room = crate::cardmem::may_grow(per * class_bytes(i));
+            let growth = stock::growth(i, per, room, when_full());
+            s.card_refused.store(growth.is_none(), Relaxed);
+            let Some(growth) = growth.filter(|g| stock < g.below) else { break };
             s.card_making[i].store(true, Relaxed);
-            let made = make_card_heap(s, i);
+            let made = make_card_heap(s, i, growth.pieces, room);
             s.card_making[i].store(false, Relaxed);
             if !made {
                 break;
@@ -754,27 +787,92 @@ fn card_turn(s: &Slabs) {
         // Answered: made, or bound / target said no (counted at the miss).
         s.card_low_since[i].store(0, Relaxed);
     }
+    trim_card(s);
 }
 
-/// A card heap of class `i` and its pieces (placed buffers that shaders
-/// may write, as `Host::uav_buffer`'s), made on the worker: only under the
-/// card bound and while the card's use stays under its target with it
-/// (`cardmem::may_grow`), so it never pushes the kept textures out; past
-/// either, copies are committed as today. A heap made without
-/// `CREATE_NOT_ZEROED` starts zeroed: its pieces are fresh.
-fn make_card_heap(s: &Slabs, i: usize) -> bool {
+/// A class not asked often enough for a heap of its own yet.
+fn rare(s: &Slabs, i: usize) -> bool {
+    (1..BIG).contains(&i) && s.card_asks[i].load(Relaxed) < CARD_RARE_ASKS
+}
+
+/// `LNX_SLAB_WHEN_FULL` (on unless `0`): the common classes grow at the
+/// card's target too, a little at a time ([`stock::growth`]).
+fn when_full() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = !std::env::var("LNX_SLAB_WHEN_FULL").is_ok_and(|v| v.trim() == "0");
+        tracing::info!(on, "copy slabs: small copies are cut from slabs at the card's target too (LNX_SLAB_WHEN_FULL)");
+        on
+    })
+}
+
+/// `LNX_SLAB_TRIM` (on unless `0`): spare card heaps go ([`trim_card`]).
+fn trims() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = !std::env::var("LNX_SLAB_TRIM").is_ok_and(|v| v.trim() == "0");
+        tracing::info!(on, "copy slabs: a card heap with no piece in use goes back near the card's target (LNX_SLAB_TRIM)");
+        on
+    })
+}
+
+/// The card is near its target while it has less room than this.
+const TRIM_NEAR: u64 = 256 << 20;
+/// A heap goes once it has been spare for this long, one a class at a time.
+const TRIM_AFTER_NS: u64 = 5_000_000_000;
+
+/// Near the card's target, a class whose stock stays well over the line it
+/// grows at (three quarters of a heap, against a half) gives its last heap
+/// back once none of the heap's pieces is in use. The pieces in the stock
+/// came back behind the submissions that used them ([`Back`]) and nothing
+/// else refers to them.
+fn trim_card(s: &Slabs) {
+    if !trims() || crate::cardmem::may_grow(TRIM_NEAR) {
+        return;
+    }
+    let now = now_ns();
+    for i in 0..CLASSES {
+        let (heap, pieces) = {
+            let mut c = s.card_classes[i].lock().unwrap_or_else(|e| e.into_inner());
+            let Some(heap) = c.free.spare((card_pieces_per_heap(i) * 3 / 4) as usize) else {
+                c.spare_since = None;
+                continue;
+            };
+            if now.saturating_sub(*c.spare_since.get_or_insert(now)) < TRIM_AFTER_NS {
+                continue;
+            }
+            c.spare_since = None;
+            (heap, c.free.remove(heap))
+        };
+        drop(pieces);
+        let gone = s.card_heaps.lock().unwrap_or_else(|e| e.into_inner()).remove(&heap);
+        if let Some((heap, size)) = gone {
+            drop(heap);
+            s.card_bytes.fetch_sub(size, Relaxed);
+            add(C::CardHeapsGone, 1);
+            add(C::CardHeapGoneBytes, size);
+        }
+    }
+}
+
+/// A card heap of class `i` of `n` pieces (placed buffers that shaders
+/// may write, as `Host::uav_buffer`'s), made on the worker, only under the
+/// card bound. `room`: the card's use stays under its target with it
+/// (`cardmem::may_grow`), so it never pushes the kept textures out; else it
+/// is one of the little ones [`stock::growth`] allows, for copies that are
+/// made either way. A heap made without `CREATE_NOT_ZEROED` starts zeroed:
+/// its pieces are fresh.
+fn make_card_heap(s: &Slabs, i: usize, n: u64, room: bool) -> bool {
     let Some(host) = crate::host::host() else { return false };
     let piece = class_bytes(i);
-    let n = card_pieces_per_heap(i);
     let size = piece * n;
     if s.card_bytes.load(Relaxed) + size > card_bound() {
         return false;
     }
-    if !crate::cardmem::may_grow(size) {
+    if room && !crate::cardmem::may_grow(size) {
         s.card_refused.store(true, Relaxed);
         return false;
     }
-    s.card_refused.store(false, Relaxed);
     let desc = D3D12_HEAP_DESC {
         SizeInBytes: size,
         Properties: D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() },
@@ -792,10 +890,13 @@ fn make_card_heap(s: &Slabs, i: usize) -> bool {
     };
     crate::host::name(&heap, || format!("copy slabs, card, class {} KiB", piece >> 10));
     crate::hostmem::heap(crate::hostmem::Pool::Copies, &heap);
-    s.heaps.lock().unwrap_or_else(|e| e.into_inner()).push(heap.clone());
+    static NUMBER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+    let number = NUMBER.fetch_add(1, Relaxed);
+    s.card_heaps.lock().unwrap_or_else(|e| e.into_inner()).insert(number, (heap.clone(), size));
     s.card_bytes.fetch_add(size, Relaxed);
     add(C::CardHeapsMade, 1);
     add(C::CardHeapBytes, size);
+    add(C::CardHeapsFull, u64::from(!room));
     // Pieces go to the stock in batches as they are placed (F8: a heap of
     // 256 placed pieces took the worker past 250 ms at the load while the
     // class's stock was dry).
@@ -812,7 +913,10 @@ fn make_card_heap(s: &Slabs, i: usize) -> bool {
                 live.resize(want, false);
             }
         }
-        s.card_classes[i].lock().unwrap_or_else(|e| e.into_inner()).free.append(pieces);
+        let mut class = s.card_classes[i].lock().unwrap_or_else(|e| e.into_inner());
+        for p in pieces.drain(..) {
+            class.free.made(p.heap, p.id, p);
+        }
     };
     for k in 0..n {
         let rd = D3D12_RESOURCE_DESC {
@@ -831,7 +935,7 @@ fn make_card_heap(s: &Slabs, i: usize) -> bool {
         let placed = unsafe { host.device.CreatePlacedResource(&heap, k * piece, &rd, D3D12_RESOURCE_STATE_COMMON, None, &mut r) };
         let Some(r) = placed.ok().and(r) else { break };
         let id = s.next_id.fetch_add(1, Relaxed) as u32;
-        pieces.push(Piece { resource: r, data: std::ptr::null_mut(), id, fresh: true });
+        pieces.push(Piece { resource: r, data: std::ptr::null_mut(), id, heap: number, fresh: true });
         any = true;
         if pieces.len() >= PUBLISH_BATCH {
             publish(&mut pieces);
@@ -854,23 +958,36 @@ pub(crate) fn take_card(size: u64) -> Option<Slab> {
     if !live() {
         return None;
     }
-    let i = class_of(size)?;
+    let asked = class_of(size)?;
     let s = slabs()?;
+    // The class of the piece found; the one asked for when there is none.
+    let mut i = asked;
     s.card_wanted[i].store(true, Relaxed);
     s.card_asks[i].fetch_add(1, Relaxed);
     let frame = crate::hoststall::frame_thread();
     let ahead = crate::hoststall::ahead_worker();
+    let mut classes = stock::served_by(asked);
+    let mut from = classes.next();
     let piece = loop {
-        let p = s.card_classes[i].lock().unwrap_or_else(|e| e.into_inner()).free.pop();
-        let Some(p) = p else { break None };
+        let Some(class) = from else { break None };
+        let p = s.card_classes[class].lock().unwrap_or_else(|e| e.into_inner()).free.take();
+        let Some(p) = p else {
+            from = classes.next();
+            continue;
+        };
         if crate::host::references(&p.resource) != 1 {
             add(C::StillReferenced, 1);
             said_once(C::StillReferenced, "a copy slab still referenced when handed out (left out of the stock)");
             std::mem::forget(p);
             continue;
         }
+        i = class;
         break Some(p);
     };
+    if i != asked {
+        add(C::CardServedLarger, 1);
+        card_low(s, asked);
+    }
     let Some(piece) = piece else {
         // Why it is committed, one reason each.
         add(C::CardCommitted, 1);
@@ -885,7 +1002,7 @@ pub(crate) fn take_card(size: u64) -> Option<Slab> {
             add(C::CardOverBound, 1);
         } else if s.card_refused.load(Relaxed) {
             add(C::CardBudget, 1);
-        } else if i != 0 && s.card_asks[i].load(Relaxed) < CARD_RARE_ASKS {
+        } else if rare(s, i) {
             add(C::CardRare, 1);
         } else if low_since != 0
             && now_ns().saturating_sub(low_since) > CARD_LATE_NS
@@ -962,7 +1079,7 @@ fn card_live_line(what: &str, c: &[u64; CN]) {
         .sum::<f64>()
         / 1048576.0;
     tracing::info!(
-        "copy slabs, card kinds (LARP_COPY_SLABS={}) {what}: served from card slabs {} ({:.1} % of the card-kind makes under 1 MiB; on frame threads {}, on the buffer-ahead worker {}; fresh pieces {}), committed as today {} (on frame threads {}, on the buffer-ahead worker {}; why: over the card bound {}, the card's target refused a heap {}, a rare class not asked {CARD_RARE_ASKS} times yet {}, stock ran dry before the worker's next heap {}); fills of reused pieces queued {} ({:.1} MB); copies gone {}, back to the stock {}; card heaps made {} ({:.1} MB); card slabs hold now {:.1} MB of {} MB (in stock {free} pieces, {free_mb:.1} MB: the card memory they hold beyond today's committed copies), parked {parked}; MUST BE ZERO: stock ran dry with the worker 250 ms+ late on its low stock (under bound and target) {}, reused piece with no fill {}",
+        "copy slabs, card kinds (LARP_COPY_SLABS={}) {what}: served from card slabs {} ({:.1} % of the card-kind makes under 1 MiB; on frame threads {}, on the buffer-ahead worker {}; fresh pieces {}), committed as today {} (on frame threads {}, on the buffer-ahead worker {}; why: over the card bound {}, the card's target refused a heap {}, a rare class not asked {CARD_RARE_ASKS} times yet {}, stock ran dry before the worker's next heap {}); fills of reused pieces queued {} ({:.1} MB); copies gone {}, back to the stock {}; served from a larger class {}; card heaps made {} ({:.1} MB; at the card's target {}), given back {} ({:.1} MB); card slabs hold now {:.1} MB of {} MB (in stock {free} pieces, {free_mb:.1} MB: the card memory they hold beyond today's committed copies), parked {parked}; MUST BE ZERO: stock ran dry with the worker 250 ms+ late on its low stock (under bound and target) {}, reused piece with no fill {}",
         if mode() == 2 { "verify" } else { "1" },
         g(C::CardServed),
         g(C::CardServed) as f64 * 100.0 / (g(C::CardServed) + g(C::CardCommitted)).max(1) as f64,
@@ -980,8 +1097,12 @@ fn card_live_line(what: &str, c: &[u64; CN]) {
         g(C::CardFillBytes) as f64 / 1048576.0,
         g(C::CardReturned),
         g(C::CardGivenBack),
+        g(C::CardServedLarger),
         g(C::CardHeapsMade),
         g(C::CardHeapBytes) as f64 / 1048576.0,
+        g(C::CardHeapsFull),
+        g(C::CardHeapsGone),
+        g(C::CardHeapGoneBytes) as f64 / 1048576.0,
         s.card_bytes.load(Relaxed) as f64 / 1048576.0,
         card_bound() >> 20,
         g(C::CardMissStock),
@@ -1008,11 +1129,13 @@ impl Drop for Back {
             add(C::BackEarly, 1);
             said_once(C::BackEarly, "a copy slab came back before the submissions it waited for finished");
         }
-        let classes = if self.on_card { &s.card_classes } else { &s.classes };
-        let mut c = classes[self.class].lock().unwrap_or_else(|e| e.into_inner());
         if crate::host::references(&p.resource) != 1 {
             add(C::Parked, 1);
-            c.parked.push(p);
+            if self.on_card {
+                s.card_classes[self.class].lock().unwrap_or_else(|e| e.into_inner()).parked.push(p);
+            } else {
+                s.classes[self.class].lock().unwrap_or_else(|e| e.into_inner()).parked.push(p);
+            }
             return;
         }
         {
@@ -1027,11 +1150,12 @@ impl Drop for Back {
         }
         if self.on_card {
             add(C::CardGivenBack, 1);
+            let mut c = s.card_classes[self.class].lock().unwrap_or_else(|e| e.into_inner());
             p.fresh = false;
-            c.free.push(p);
+            c.free.put(p.heap, p.id, p);
         } else {
             add(C::GivenBack, 1);
-            c.dirty.push(p);
+            s.classes[self.class].lock().unwrap_or_else(|e| e.into_inner()).dirty.push(p);
         }
     }
 }
