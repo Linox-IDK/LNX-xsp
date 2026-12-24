@@ -30,7 +30,7 @@ pub(crate) fn program_name(container: &[u8]) -> Option<&str> {
 }
 
 /// A program name without its group (`group:`) and its hash suffix (`_445ed429`).
-fn bare(name: &str) -> &str {
+pub(crate) fn bare(name: &str) -> &str {
     let name = name.rsplit(':').next().unwrap_or(name);
     match name.rsplit_once('_') {
         Some((head, tail)) if tail.len() == 8 && tail.bytes().all(|b| b.is_ascii_hexdigit()) => head,
@@ -56,10 +56,10 @@ pub(crate) fn in_chain(name: &str) -> bool {
         || n == "CS_Visibility"
 }
 
-/// Whether a `stage` shader with `container` is part of the culling chain
+/// Whether a `stage` shader named `name` is part of the culling chain
 /// (compute and pixel programs only, as DILIH).
-pub(crate) fn of_container(stage: &str, container: &[u8]) -> bool {
-    matches!(stage, "compute" | "pixel") && program_name(container).is_some_and(in_chain)
+pub(crate) fn of_name(stage: &str, name: Option<&str>) -> bool {
+    matches!(stage, "compute" | "pixel") && name.is_some_and(in_chain)
 }
 
 /// `LARP_CULL_FIRST` (on; `=0` off).
@@ -106,7 +106,8 @@ mod tests {
         for n in ["CS_LodBlend", "CS_RaytracingResolve", "PS_Visibility2", "CS_Tonemap_0123abcd"] {
             assert!(!in_chain(n), "{n}");
         }
-        assert!(of_container("compute", b"a:CS_Tree_BatchCull_0123abcd_Wrapped"));
-        assert!(!of_container("vertex", b"a:CS_Tree_BatchCull_0123abcd_Wrapped"));
+        let name = program_name(b"a:CS_Tree_BatchCull_0123abcd_Wrapped");
+        assert!(of_name("compute", name));
+        assert!(!of_name("vertex", name));
     }
 }

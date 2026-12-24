@@ -74,6 +74,7 @@ pub mod tableslots;
 pub mod bvh;
 pub mod dlss;
 pub mod dlssfg;
+pub mod fartrees;
 pub mod framewarp;
 mod dlssnr;
 mod gbuffer;

@@ -223,6 +223,8 @@ pub fn run(
     crate::effects::install(image.base(), image.info().size_of_image as usize);
     // Hair shadowed by its own programs in the sun (`LNX_HAIR_SHADOWS=0`: not).
     crate::hair::install(image.base(), image.info().size_of_image as usize);
+    // Far trees' pictures loaded at the detail they are read at (`LNX_FAR_TREES=0`: not).
+    crate::fartrees::install(image.base(), image.info().size_of_image as usize);
     // The user's own plugin, `mods\Acheron.dll` (none there, or `LNX_MOD_MENU=0`: nothing done). See docs/plugins.md.
     // SAFETY: the image is mapped at its base and no title code runs yet.
     unsafe { larp_hle::plugin::install(&hash, image.base(), image.info().size_of_image as usize) };
