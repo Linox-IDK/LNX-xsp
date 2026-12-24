@@ -10,6 +10,9 @@
 //! at +0x4E0 and its video part at +0x628. Offsets here are of the
 //! block, as read in the title's code.
 
+pub mod file;
+pub mod groups;
+
 /// The size of a settings block.
 pub const BLOCK_SIZE: usize = 0x6F8;
 
@@ -358,6 +361,60 @@ const fn untested(
     when: When,
 ) -> Setting {
     Setting { key, page, label, about, target: field(at, kind), choices, when, env: None }
+}
+
+/// An option's value: one of its choices, or `None`, the title's own (the
+/// layer's, for one of the layer's options).
+pub type Pick = Option<usize>;
+
+/// `def`, with every step of an HDR level among its choices; any other option as it is. The copy is
+/// kept for the life of the program: call it once an option.
+pub fn setting_with_hdr_steps(def: &'static Setting) -> &'static Setting {
+    let (start, end) = match def.key {
+        "hdr_paper_white" => (80, 2000),
+        "hdr_peak" => (200, 2000),
+        "hdr_full_frame" => (100, 2000),
+        "hdr_black_floor" => (0, 1000),
+        _ => return def,
+    };
+    let black_floor = def.key == "hdr_black_floor";
+    let is_switch = matches!(def.target, Target::Switch(..));
+    let choices: Vec<Choice> = (start..=end).enumerate().map(|(index, nits)| {
+        let text = if black_floor { format!("{:.4}", f64::from(nits) / 10_000.0) } else { nits.to_string() };
+        Choice {
+            text: Box::leak(text.into_boxed_str()),
+            value: if is_switch { index as f64 } else { f64::from(nits) },
+        }
+    }).collect();
+    let mut def = *def;
+    if let Target::Switch(var, _, default) = def.target {
+        let values: Vec<&'static str> = choices.iter().map(|choice| choice.text).collect();
+        def.target = Target::Switch(var, Box::leak(values.into_boxed_slice()), default);
+    }
+    def.choices = Box::leak(choices.into_boxed_slice());
+    Box::leak(Box::new(def))
+}
+
+/// The choice of `s` whose text is `value` (any case) or whose number it
+/// is; `Some(None)` for `default`, `None` if it is neither.
+pub fn parse(s: &Setting, value: &str) -> Option<Pick> {
+    if value.eq_ignore_ascii_case("default") {
+        return Some(None);
+    }
+    // GIMZZY: the Xbox icons were called `off` before V4.5.
+    let value = if s.key == "key_icons" && value.eq_ignore_ascii_case("off") { "xbox" } else { value };
+    if let Some(i) = s
+        .choices
+        .iter()
+        .position(|c| c.text.eq_ignore_ascii_case(value))
+    {
+        return Some(Some(i));
+    }
+    let n = value.parse::<f64>().ok()?;
+    s.choices
+        .iter()
+        .position(|c| (c.value - n).abs() < 1e-4)
+        .map(Some)
 }
 
 /// Every option: those of the file and the menu in their order there, and

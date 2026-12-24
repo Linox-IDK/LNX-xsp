@@ -1,19 +1,25 @@
 //! The settings file: an ini of `key = value` lines under `[section]`
 //! headers, with `;` or `#` comments. Kept as its lines, so that a value
 //! changed from the menu replaces its one line and every comment stays.
+//!
+//! Shared by the menu over the game (`larp_hle::settings`) and the launcher
+//! (`launcher/app`), so that both read and write the file the same way.
 
-use larp_game::settings::{Page, SETTINGS, Setting, When};
+use std::path::Path;
 
-pub(super) struct File {
+use super::{Page, SETTINGS, Setting, When};
+
+/// The settings file, as its lines.
+pub struct File {
     lines: Vec<String>,
 }
 
 /// One `key = value` line: its number (from 1), the key and the value,
 /// trimmed, without an inline comment.
-pub(super) struct Entry<'a> {
-    pub(super) line: usize,
-    pub(super) key: &'a str,
-    pub(super) value: &'a str,
+pub struct Entry<'a> {
+    pub line: usize,
+    pub key: &'a str,
+    pub value: &'a str,
 }
 
 /// A line's key and value, if it is a `key = value` line.
@@ -36,7 +42,7 @@ fn inline_comment(line: &str) -> Option<&str> {
 }
 
 /// The section a page's options are in.
-pub(super) fn section(page: Page) -> &'static str {
+pub fn section(page: Page) -> &'static str {
     match page {
         Page::Controls => "controls",
         Page::Extras => "extras",
@@ -57,7 +63,7 @@ pub(super) fn section(page: Page) -> &'static str {
 }
 
 impl File {
-    pub(super) fn parse(text: &str) -> File {
+    pub fn parse(text: &str) -> File {
         // A byte order mark (an editor's "UTF-8 with BOM") would otherwise
         // stay on the first line and hide its key, as `controls.ini` skips it.
         File {
@@ -66,7 +72,7 @@ impl File {
     }
 
     /// Lines that are not entries, comments, blank or a section header.
-    pub(super) fn strays(&self) -> impl Iterator<Item = usize> + '_ {
+    pub fn strays(&self) -> impl Iterator<Item = usize> + '_ {
         self.lines.iter().enumerate().filter_map(|(i, l)| {
             let t = l.trim();
             let plain = t.is_empty()
@@ -76,7 +82,7 @@ impl File {
         })
     }
 
-    pub(super) fn entries(&self) -> impl Iterator<Item = Entry<'_>> {
+    pub fn entries(&self) -> impl Iterator<Item = Entry<'_>> {
         self.lines.iter().enumerate().filter_map(|(i, l)| {
             entry(l).map(|(key, value)| Entry {
                 line: i + 1,
@@ -90,7 +96,7 @@ impl File {
     /// not have goes at the end of its section, a section it does not have
     /// at the end of the file. The replaced line's inline comment stays
     /// after the new value.
-    pub(super) fn set(&mut self, key: &str, value: &str, page: Page) {
+    pub fn set(&mut self, key: &str, value: &str, page: Page) {
         let line = format!("{key} = {value}");
         if let Some(i) = self
             .lines
@@ -125,15 +131,22 @@ impl File {
         }
     }
 
-    pub(super) fn text(&self) -> String {
+    pub fn text(&self) -> String {
         let mut text = self.lines.join("\n");
         text.push('\n');
         text
     }
 }
 
+/// Writes the file's text, through a new file put in its place.
+pub fn save(path: &Path, text: &str) -> std::io::Result<()> {
+    let new = path.with_extension("ini.new");
+    std::fs::write(&new, text)?;
+    std::fs::rename(&new, path)
+}
+
 /// The values an option takes, for its comment and for a warning.
-pub(super) fn values(setting: &Setting) -> String {
+pub fn values(setting: &Setting) -> String {
     let numbers: Vec<Option<i64>> = setting
         .choices
         .iter()
@@ -160,7 +173,7 @@ pub(super) fn values(setting: &Setting) -> String {
 }
 
 /// When a change takes effect, as the file's comments and the menu say it.
-pub(super) fn when(when: When) -> String {
+pub fn when(when: When) -> String {
     match when {
         When::Now => "Takes effect at once.".into(),
         When::Reset => "Takes effect at once: the title makes its renderer's resources again.".into(),
@@ -170,7 +183,7 @@ pub(super) fn when(when: When) -> String {
 
 /// The file as it is written when there is none: every option at its
 /// default, which leaves the title's own values.
-pub(super) fn default_text() -> String {
+pub fn default_text() -> String {
     let mut out = String::from(
         "; The compatibility layer's settings for this title: the title's graphics settings, which the
 ; console build has no menu for, and the layer's own options.
