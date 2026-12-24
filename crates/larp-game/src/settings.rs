@@ -1383,7 +1383,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "fix_mip_bias",
         page: Page::Upscaling,
         label: "Sharper textures with upscaler",
-        about: "Texture level bias from the upscaler's render scale (from Vodka); soft is the milder one. Not tested in game yet. Takes effect at the next start.",
+        about: "Reads textures at the detail of the output size, not of the smaller size DLSS/FSR draws at. Soft matches the output; full is one step sharper and can shimmer. Uses a little more video memory. Shaders are not built again. Takes effect at the next start.",
         target: Target::Switch("LARP_MIP_BIAS", &["off", "auto-soft", "auto"], "extra-env.txt"),
         choices: &[c("off", 0.0), c("soft", 1.0), c("full", 2.0)],
         when: When::Now,
