@@ -195,7 +195,7 @@ function playPage() {
       S.launch.wide && fact('Ultrawide', 'The mod is on. ', el('button.link', { onclick: () => to('Ultrawide mod') }, 'Change')),
       S.driver && fact('Driver', S.driver + ' ', el('button.link', { onclick: () => ask('open_page', { what: 'driver' }) }, "Open NVIDIA's page")),
       !busy && !S.game_problem && fact('Trouble?', S.safe && [el('button.link', { onclick: () => start('safe') }, 'Safe start'), ', '], el('button.link', { onclick: () => start('detailed') }, 'start with a detailed log'), ', ', el('button.link', { onclick: () => to('Check this PC') }, 'check this PC')),
-      !busy && status.run.code && fact('Last run', el('button.link', { onclick: () => to('Last run') }, 'Read the log'))))
+      !busy && !!status.run.code && fact('Last run', el('button.link', { onclick: () => to('Last run') }, 'Read the log'))))
 }
 const tooBig = size => { const [w, h] = size.split('x'); const d = window.devicePixelRatio; return w > Math.round(screen.width * d) + 1 || h > Math.round(screen.height * d) + 1 }
 async function chooseGame(program) { if (await ask('choose_game', { program })) await load() }
