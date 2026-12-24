@@ -11,6 +11,7 @@
 - `launcher/package.ps1` puts a Windows package together.
 
 ### Fixed
+- A full queue of recording work waits for room instead of losing an entry, which froze the game until its watchdog closed it about 30 s later (`LNX_RECORD_QUEUE=0` for the old way). The log says how full the queue gets.
 - After a graphics driver crash (lost device), the next start deletes the compiled pipelines written in the 3 minutes before it and builds them again, so that a bad one cannot crash every start (`LNX_CRASH_CLEAN=0` keeps them). Nothing else in the cache is touched, and never the saves.
 
 ### Changed
