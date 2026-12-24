@@ -21,12 +21,18 @@ pub(crate) enum Wait {
     /// card's fence, but also when a pool of its own runs out: never a
     /// cause by itself.
     Poll,
+    /// The title's main thread waiting for one of its own job graphs.
+    Join,
+    /// Reflex holding the title's main thread before a tick, on purpose:
+    /// never a cause, but time the title had to spare.
+    Reflex,
 }
 
-pub(crate) const WAITS: usize = 6;
+pub(crate) const WAITS: usize = 8;
 
 /// The names in the file, by [`Wait`].
-pub(crate) const WAIT_KEYS: [&str; WAITS] = ["shader_ms", "alloc_ms", "disk_ms", "card_ms", "display_ms", "poll_ms"];
+pub(crate) const WAIT_KEYS: [&str; WAITS] = 
+    ["shader_ms", "alloc_ms", "disk_ms", "card_ms", "display_ms", "poll_ms", "jobs_ms", "reflex_ms"];
 
 /// A frame's most likely cause.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -40,6 +46,9 @@ pub(crate) enum Cause {
     Disk,
     Card,
     Display,
+    /// The title's main thread waited for its own jobs, in this frame or
+    /// the one before (a tick is presented a frame later).
+    Jobs,
     /// Nothing measured covers it, and the card stood with nothing to do:
     /// the time went on the processor's side.
     UnknownCpu,
@@ -47,13 +56,14 @@ pub(crate) enum Cause {
     Unknown,
 }
 
-pub(crate) const CAUSES: [Cause; 8] = [
+pub(crate) const CAUSES: [Cause; 9] = [
     Cause::Shader,
     Cause::Paging,
     Cause::Memory,
     Cause::Disk,
     Cause::Card,
     Cause::Display,
+    Cause::Jobs,
     Cause::UnknownCpu,
     Cause::Unknown,
 ];
@@ -61,7 +71,7 @@ pub(crate) const CAUSES: [Cause; 8] = [
 impl Cause {
     /// Its name in the file.
     pub(crate) fn key(self) -> &'static str {
-        ["shader", "paging", "allocation", "disk", "card", "display", "unknown_cpu", "unknown"][self as usize]
+        ["shader", "paging", "allocation", "disk", "card", "display", "game_jobs", "unknown_cpu", "unknown"][self as usize]
     }
 
     /// Its words in the summary.
@@ -73,6 +83,7 @@ impl Cause {
             "the game was waiting for a file to be read",
             "the graphics card was still busy",
             "the picture was waiting to be shown",
+            "the game was waiting for its own background work on the processor",
             "cause unknown (the graphics card had nothing to do, so it is on the processor's side)",
             "cause unknown",
         ][self as usize]
@@ -86,6 +97,8 @@ pub(crate) struct Frame {
     /// Present to present.
     pub ms: f64,
     pub waits: [f64; WAITS],
+    /// [`Wait::Join`] of the frame before.
+    pub joined_before: f64,
     /// The card had nothing of ours queued.
     pub idle: f64,
     /// Moved between the card's and the PC's memory by the system.
@@ -134,8 +147,8 @@ pub(crate) struct Event {
 /// Frames looked at before any is called long.
 const WARM: u32 = 60;
 /// A frame is long from this many times the usual, and this much past it.
-const LONG_TIMES: f64 = 1.5;
-const LONG_PAST_MS: f64 = 8.0;
+pub(super) const LONG_TIMES: f64 = 1.5;
+pub(super) const LONG_PAST_MS: f64 = 8.0;
 pub(crate) const STOP_MS: f64 = 2000.0;
 pub(crate) const STRETCH: u32 = 8;
 /// The share of a long frame's extra time a cause has to cover.
@@ -174,6 +187,7 @@ pub(crate) fn cause(f: &Frame, usual: &Frame) -> Cause {
         Some(Cause::Card) | None if paging => Cause::Paging,
         Some(c) => c,
         None if card_worked => Cause::Card,
+        None if grew(Wait::Join) + (f.joined_before - usual.waits[Wait::Join as usize]).max(0.0) >= need => Cause::Jobs,
         None if f.idle - usual.idle >= need => Cause::UnknownCpu,
         None => Cause::Unknown,
     }
@@ -183,7 +197,7 @@ impl Judge {
     pub(crate) const fn new() -> Judge {
         Judge {
             seen: 0,
-            usual: Frame { number: 0, ms: 0.0, waits: [0.0; WAITS], idle: 0.0, moved_mb: 0.0, over_mb: 0.0 },
+            usual: Frame { number: 0, ms: 0.0, waits: [0.0; WAITS], joined_before: 0.0, idle: 0.0, moved_mb: 0.0, over_mb: 0.0 },
             run: None,
         }
     }
@@ -318,6 +332,7 @@ pub(crate) fn json(e: &Event, at_s: f64) -> String {
     for (key, ms) in WAIT_KEYS.iter().zip(f.waits) {
         s += &format!(",\"{key}\":{ms:.1}");
     }
+    s += &format!(",\"jobs_before_ms\":{:.1}", f.joined_before);
     s += &format!(",\"card_idle_ms\":{:.1},\"moved_mb\":{:.0},\"over_budget_mb\":{:.0}}}", f.idle, f.moved_mb, f.over_mb);
     s
 }
@@ -405,6 +420,16 @@ mod tests {
     }
 
     #[test]
+    fn the_titles_own_jobs_are_named_also_from_the_frame_before() {
+        let mut j = used_to(with(35.0, Wait::Join, 5.0));
+        let late = with(75.0, Wait::Join, 30.0);
+        assert_eq!(one(&mut j, late).cause, Cause::Jobs);
+        assert_eq!(one(&mut j, Frame { joined_before: 30.0, idle: 25.0, ..with(75.0, Wait::Join, 5.0) }).cause, Cause::Jobs);
+        assert_eq!(one(&mut j, Frame { joined_before: 5.0, ..with(75.0, Wait::Join, 5.0) }).cause, Cause::Unknown);
+        assert_eq!(one(&mut j, with(75.0, Wait::Reflex, 70.0)).cause, Cause::Unknown, "held on purpose");
+    }
+
+    #[test]
     fn paging_needs_memory_moved_while_over_the_budget() {
         let mut j = used_to(frame(20.0));
         let slow = with(60.0, Wait::Card, 35.0);
@@ -475,7 +500,7 @@ mod tests {
             json(&e, 12.345),
             "{\"type\":\"hitch\",\"at_s\":12.35,\"frame\":7,\"ms\":61.5,\"typical_ms\":20.0,\"frames\":2,\"extra_ms\":55.0,\
              \"cause\":\"shader\",\"shader_ms\":40.0,\"alloc_ms\":0.0,\"disk_ms\":0.0,\"card_ms\":0.0,\"display_ms\":0.0,\
-             \"poll_ms\":0.0,\"card_idle_ms\":1.2,\"moved_mb\":3,\"over_budget_mb\":12}"
+             \"poll_ms\":0.0,\"jobs_ms\":0.0,\"reflex_ms\":0.0,\"jobs_before_ms\":0.0,\"card_idle_ms\":1.2,\"moved_mb\":3,\"over_budget_mb\":12}"
         );
         let mut t = Totals::new();
         t.add(&e);

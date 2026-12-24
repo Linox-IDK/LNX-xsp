@@ -46,6 +46,9 @@
 //! relaxed load; on, a wait the title makes notes four words in a slot of
 //! its thread's own.
 
+mod sample;
+pub(crate) use sample::Sampler;
+
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
@@ -1190,8 +1193,14 @@ impl ThreadInfo {
     /// How long since the thread last began to wait, from the system's tick
     /// (KUSER_SHARED_DATA's tick count and multiplier).
     fn waited_text(&self) -> String {
+        self.waited_ms().map_or_else(|| "?".into(), |ms| format!("{ms} ms ago"))
+    }
+
+    /// [`ThreadInfo::waited_text`] in milliseconds, in steps of the tick
+    /// (about 16); `None`: not known.
+    fn waited_ms(&self) -> Option<u64> {
         if self.wait_tick == 0 {
-            return "?".into();
+            return None;
         }
         // SAFETY: KUSER_SHARED_DATA is mapped read-only at 0x7ffe0000 in
         // every process: TickCountMultiplier at +4, TickCount at +0x320.
@@ -1200,7 +1209,7 @@ impl ThreadInfo {
         };
         let ticks = now.wrapping_sub(self.wait_tick);
         let ms = (u64::from(ticks) * u64::from(multiplier)) >> 24;
-        if multiplier == 0 || ms > 86_400_000 { "?".into() } else { format!("{ms} ms ago") }
+        (multiplier != 0 && ms <= 86_400_000).then_some(ms)
     }
 }
 

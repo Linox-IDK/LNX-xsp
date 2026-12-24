@@ -840,6 +840,7 @@ pub fn tick_begin() {
             // `LARP_REFLEX_SLEEP=skip`: a diagnosis arm; the markers stay.
             SKIPPED.fetch_add(1, Relaxed);
         } else {
+            let _held = crate::stutters::reflex_sleep(); // `LNX_STUTTERS`
             let slept_ok = match api {
                 Backend::Streamline => crate::streamline::reflex_sleep(frame),
                 Backend::Skodar => crate::skodar::reflex_sleep(frame) == 0,
