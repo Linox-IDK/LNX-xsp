@@ -23,6 +23,11 @@ pub(crate) fn put(store: &str, picture: StandIn) {
     ANY.store(true, Ordering::Release);
 }
 
+#[cfg(test)]
+pub(crate) fn count() -> usize {
+    ALL.read().unwrap_or_else(|e| e.into_inner()).len()
+}
+
 fn plain(path: &str) -> String {
     path.replace('/', "\\").to_ascii_lowercase()
 }
