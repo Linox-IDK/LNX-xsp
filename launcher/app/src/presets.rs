@@ -46,6 +46,14 @@ pub fn presets(card: &Card) -> Vec<Preset> {
     let coarser = if vram <= 4608 { "2 levels down" } else if small { "1 level down" } else { "full" };
     vec![
         make(
+            "low",
+            "Low-end PC",
+            "軽",
+            "For weak or old cards. Lowest detail, blurrier textures, half the render size.",
+            Some(true),
+            ["low", up, "performance", "off", maker, reflex, "off", "2 levels down", "off"],
+        ),
+        make(
             "performance",
             "Performance",
             "疾",
@@ -71,9 +79,9 @@ pub fn presets(card: &Card) -> Vec<Preset> {
         ),
         make(
             "pro",
-            "Pro",
+            "PS5 Pro",
             "豪",
-            "Like a mid-generation console upgrade: Series X, ultra detail and full ray tracing. For cards with 12 GB or more.",
+            "In the spirit of the PS5 Pro: Series X, ultra detail and full ray tracing. For cards with 12 GB or more.",
             Some(false),
             ["ultra", if f.dlss() { "dlss-rr" } else { up }, "quality", "off", maker, reflex, "full", "full", "default"],
         ),
@@ -129,6 +137,17 @@ mod tests {
         assert!(!pro.suggested, "never picked for the player");
         let amd = presets(&card(Family::Amd, 16000));
         assert_eq!(value(amd.iter().find(|p| p.id == "pro").unwrap(), "upscaler"), "fsr");
+    }
+
+    #[test]
+    fn the_low_end_preset_is_the_lightest() {
+        let all = presets(&card(Family::Rtx, 6144));
+        let low = all.iter().find(|p| p.id == "low").expect("a low-end preset");
+        assert_eq!(value(low, "graphics"), "low");
+        assert_eq!(value(low, "texture_detail"), "2 levels down");
+        assert_eq!(value(low, "ray_tracing"), "off");
+        assert_eq!(value(low, "frame_generation"), "off");
+        assert_eq!(all[0].id, "low", "listed first");
     }
 
     #[test]
