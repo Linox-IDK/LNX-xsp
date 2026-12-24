@@ -104,8 +104,8 @@ const DONE_FROM_RUNNER: u64 = 0x0006_3f4a;
 /// Child-job runners (job +0): `Job_RunTaskAndContinue` (job+0x18 = task T,
 /// T+0xa8 graph, T+0xb0 node) and `Job_RunJobAndRelease` (job+0x100 = the
 /// node it is attached to) (re\notes\unified-catalogue\18-worker-jobs.md).
-const RUN_TASK_AND_CONTINUE: u64 = 0x0257_0310;
-const RUN_JOB_AND_RELEASE: u64 = 0x0256_fa70;
+pub(crate) const RUN_TASK_AND_CONTINUE: u64 = 0x0257_0310;
+pub(crate) const RUN_JOB_AND_RELEASE: u64 = 0x0256_fa70;
 
 /// Graphs held in globals (image offset of the pointer, label).
 const GRAPHS: [(usize, &str); 8] = [
@@ -186,7 +186,7 @@ fn cpu() -> u64 {
 
 /// # Safety
 /// `at` is readable for a `T`.
-unsafe fn load<T: Copy>(at: u64) -> T {
+pub(crate) unsafe fn load<T: Copy>(at: u64) -> T {
     // SAFETY: by the contract.
     unsafe { (at as *const T).read_unaligned() }
 }
@@ -323,7 +323,8 @@ unsafe extern "C-unwind" fn node_run(node: u64) -> u64 {
     let storage = (node + 0xf) & !0xf;
     let t0 = tsc();
     // SAFETY: the call the replaced code makes.
-    let r = unsafe { call(storage, node) };
+    let run = || unsafe { call(storage, node) };
+    let r = if crate::jobtime::on() { crate::jobtime::timed(f, pool(), run) } else { run() };
     let t1 = tsc();
     let _ = LAST_NODE.try_with(|c| c.set((f, t0, t1, graph)));
     if EACH.load(Relaxed)
@@ -356,7 +357,13 @@ unsafe extern "C-unwind" fn job_run(job: u64, worker: u64) -> u64 {
     });
     let outer = CUR_JOB.try_with(|c| c.replace((job, tsc()))).unwrap_or((0, 0));
     // SAFETY: the call the replaced code makes.
-    let r = unsafe { call(job) };
+    let run = || unsafe { call(job) };
+    let r = if crate::jobtime::on() {
+        // SAFETY: the job this worker runs next.
+        crate::jobtime::timed(unsafe { crate::jobtime::function_of(job) }, pool(), run)
+    } else {
+        run()
+    };
     let _ = CUR_JOB.try_with(|c| c.set(outer));
     r
 }
@@ -1046,7 +1053,8 @@ pub unsafe fn install(blake3_hex: &str, base: usize) {
     };
     // `LARP_JOIN_WAKE` (joinwake.rs) shares the join's entry hook.
     let wake = crate::joinwake::requested();
-    if !nodes && wake == crate::joinwake::Mode::Off {
+    let job_time = crate::jobtime::asked();
+    if !nodes && !job_time && wake == crate::joinwake::Mode::Off {
         return;
     }
     if !blake3_hex.eq_ignore_ascii_case(KNOWN_BLAKE3) {
@@ -1087,6 +1095,27 @@ pub unsafe fn install(blake3_hex: &str, base: usize) {
         } else {
             crate::joinwake::setup(base, wake);
         }
+        // `LNX_JOB_TIME` shares the node's and the job's call.
+        let job_time = job_time && crate::joinwake::active();
+        if crate::jobtime::asked() && !job_time {
+            tracing::warn!("job time (LNX_JOB_TIME): needs LARP_JOIN_WAKE; nothing placed for it");
+        }
+        if !nodes && !job_time {
+            return;
+        }
+        let (code, prolog) = node_stub(node_run as unsafe extern "C-unwind" fn(u64) -> u64 as usize as u64);
+        let node = place_stub(base, NODE_SITE, &NODE_BYTES, &NODE_AFTER, &code, prolog);
+        if let Err(e) = &node {
+            refused("the node call in Job_RunTaskGraphNode", NODE_SITE, e);
+        }
+        let (code, prolog) = job_stub(job_run as unsafe extern "C-unwind" fn(u64, u64) -> u64 as usize as u64);
+        match place_stub(base, JOB_SITE, &JOB_BYTES, &JOB_AFTER, &code, prolog) {
+            Ok(()) => JOB_HOOK.store(true, Relaxed),
+            Err(e) => refused("the job call in Thread_JobWorker", JOB_SITE, &e),
+        }
+        if job_time && JOB_HOOK.load(Relaxed) {
+            crate::jobtime::start(base);
+        }
         if !nodes {
             return;
         }
@@ -1104,16 +1133,6 @@ pub unsafe fn install(blake3_hex: &str, base: usize) {
         if let Err(e) = callhook::hook_entry(base + NODE_DONE, &NODE_DONE_PROLOGUE, done_entered) {
             refused("TaskGraph_NodeDone entry", NODE_DONE, &e.to_string());
             return;
-        }
-        let (code, prolog) = node_stub(node_run as unsafe extern "C-unwind" fn(u64) -> u64 as usize as u64);
-        let node = place_stub(base, NODE_SITE, &NODE_BYTES, &NODE_AFTER, &code, prolog);
-        if let Err(e) = &node {
-            refused("the node call in Job_RunTaskGraphNode", NODE_SITE, e);
-        }
-        let (code, prolog) = job_stub(job_run as unsafe extern "C-unwind" fn(u64, u64) -> u64 as usize as u64);
-        match place_stub(base, JOB_SITE, &JOB_BYTES, &JOB_AFTER, &code, prolog) {
-            Ok(()) => JOB_HOOK.store(true, Relaxed),
-            Err(e) => refused("the job call in Thread_JobWorker", JOB_SITE, &e),
         }
         if let Err(e) = callhook::hook_entry(base + LAUNCH, &LAUNCH_PROLOGUE, launch_entered) {
             refused("TaskGraph_Launch entry", LAUNCH, &e.to_string());

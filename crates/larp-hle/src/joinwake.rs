@@ -431,6 +431,7 @@ pub(crate) fn entered(graph: u64, ret_off: u64, count: u32, nodes: u32, t: u64) 
     // `LNX_STUTTERS`: the wait, once if one opened inside another.
     if OPEN.try_with(|o| o.replace((graph, t, woke)).0).unwrap_or(1) == 0 {
         larp_gpu::stutters::title_join(Some(graph));
+        crate::jobtime::join_begins(ret_off, t);
     }
 }
 
@@ -445,6 +446,7 @@ unsafe extern "C" fn ended(regs: *mut Regs) {
     let _ = OPEN.try_with(|o| o.set((0, 0, 0)));
     let t = crate::graphnodes::tsc();
     larp_gpu::stutters::title_join(None);
+    crate::jobtime::join_ends(t);
     crate::hookguard::guard("join wake (LARP_JOIN_WAKE) at a join's end", || {
         let d = t.saturating_sub(open.1);
         let over = d >= MARK_MS.load(Relaxed) * ticks_ms();

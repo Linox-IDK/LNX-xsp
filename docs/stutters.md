@@ -69,11 +69,21 @@ not blamed on it.
 
 ## Who was at work (`LNX_STUTTERS_WHO=1`)
 
-Off unless set. While the main thread has waited 10 ms for its jobs, and once a
-frame has become a long one, a thread of the layer's looks at what every thread
+Off unless set. While the main thread has waited 16 ms for its jobs (and again each 30 ms more), and
+once a frame has become a long one, a thread of the layer's looks at what every thread
 does and writes it to `stutters.stacks.txt` beside the file (the run before:
 `stutters.stacks.before.txt`). Each look says how many threads ran, how many
 stood ready with no processor free (many: the processor is full), and the stack of
 each; threads that do the same are one line. `title:` places are offsets in the
-game's program or its libraries. At most 40 looks a minute and 400 a run; each
+game's program or its libraries. At most a look a second (12 in a row after a quiet time) and 400 a run; each
 holds a thread for some tens of microseconds, one at a time.
+
+## Which jobs (`LNX_JOB_TIME=1`)
+
+Off unless set; needs `LARP_JOIN_WAKE` (on by default). For each wait of the main
+thread for its jobs of 16 ms or more, the log gets a `job time` line: how busy the
+game's job workers were, which of the game's functions took their time (how often, how
+long, how much of it on a processor), and what still ran at the end. A line every
+5 s has the usual load to compare with. "On a processor" well under 100 % means the
+job waited or the processor was full; pools near 100 % in work means more jobs than
+workers; one function still in work alone at the end means one long job.
