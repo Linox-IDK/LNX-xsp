@@ -634,6 +634,7 @@ const ABOUT_WIDTH: f32 = 746.0;
 const ABOUT_SIZE: f32 = 15.0;
 const ABOUT_ROW: f32 = 19.5;
 /// Lines an option may take under its name: there is room for two more, a note and how it stands.
+#[cfg(test)]
 const ABOUT_ROWS: usize = 7;
 const LABEL_SIZE: f32 = 17.0;
 

@@ -22,6 +22,7 @@ pub enum Face {
     Kanji,
 }
 
+#[cfg(test)]
 const FACES: [Face; 4] = [Face::Body, Face::Strong, Face::Name, Face::Kanji];
 
 impl Face {
@@ -45,6 +46,7 @@ pub(super) const FINE: usize = 4;
 /// `up` in pixels above it.
 pub(super) struct Glyph {
     pub width: u32,
+    #[cfg_attr(not(test), allow(dead_code))]
     pub height: u32,
     pub left: i32,
     pub up: i32,
