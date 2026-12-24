@@ -248,9 +248,16 @@ pub enum LegacyMul {
 }
 
 /// [`LegacyMul`] for the program being emitted on this thread: the setting, and exact for the
-/// water's own programs (`by_hash::WATER_SIM`).
+/// water's own programs (`by_hash::WATER_SIM`) and, in place of `near`, for those that read their
+/// infinities (`by_hash::LOADED_INFINITIES`).
 pub fn legacy_mul() -> LegacyMul {
-    if by_hash::current_water() == by_hash::Water::Plain { legacy_mul_asked() } else { LegacyMul::Exact }
+    legacy_mul_of(legacy_mul_asked())
+}
+
+/// [`legacy_mul`] with the setting at `asked`.
+fn legacy_mul_of(asked: LegacyMul) -> LegacyMul {
+    let near = asked == LegacyMul::Near && by_hash::current_loaded_infinities();
+    if near || by_hash::current_water() != by_hash::Water::Plain { LegacyMul::Exact } else { asked }
 }
 
 /// [`LegacyMul`]'s setting, read once.
