@@ -10,6 +10,7 @@ mod copyback;
 mod defaults;
 mod display_mode;
 mod effects;
+mod hair;
 mod heap_events;
 mod hooks;
 mod inspect;
