@@ -95,7 +95,7 @@ const MOVED: &[(Group, &[&str])] = &[
     (
         Group::Memory,
         &[
-            "texture_detail", "texture_cache", "memory_saver", "save_vram", "heap_ahead", "kept_mips", "memory_preset",
+            "texture_detail", "texture_cache", "memory_saver", "save_vram", "vram_fit", "heap_ahead", "kept_mips", "memory_preset",
             "fix_residency_tiers", "fix_dynamic_vram", "fix_kept_tiers", "fix_stream_follow", "fix_tex_pack",
         ],
     ),

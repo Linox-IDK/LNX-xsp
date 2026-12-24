@@ -1633,6 +1633,11 @@ pub(crate) fn host() -> Option<&'static Host> {
     .as_ref()
 }
 
+/// The host GPU if it is there already: never makes it.
+pub(crate) fn made() -> Option<&'static Host> {
+    HOST.get().and_then(Option::as_ref)
+}
+
 fn create() -> windows::core::Result<Host> {
     // Before the device: vkd3d-proton reads its options when it is made.
     crate::pipeline::prepare_host();

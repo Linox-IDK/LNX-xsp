@@ -1,5 +1,6 @@
 // LNX-xsp: our own video memory manager. SPDX-License-Identifier: GPL-3.0-or-later
-//! `LNX_VRAM_GENTLE=1` (with `LNX_VRAM=1`; off by default): compaction in
+//! `LNX_VRAM_GENTLE=1` (with `LNX_VRAM=1`; unset it goes with
+//! `LNX_VRAM_FIT`, [`super::fit`]): compaction in
 //! small steps, from the layer's target on, in place of the pass a second.
 //!
 //! Why: with `LNX_VRAM_CALM=1` the passes begin 32 MB under the system's
@@ -53,7 +54,14 @@ const TURN: Duration = Duration::from_millis(4);
 
 pub(crate) fn on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| super::mode() == super::Mode::On && std::env::var("LNX_VRAM_GENTLE").is_ok_and(|v| matches!(v.trim(), "1" | "on")))
+    *ON.get_or_init(|| {
+        super::mode() == super::Mode::On
+            && match std::env::var("LNX_VRAM_GENTLE").as_deref().map(str::trim) {
+                Ok("1" | "on") => true,
+                Ok(v) if !v.is_empty() => false,
+                _ => super::fit::on(),
+            }
+    })
 }
 
 /// A heap of the streamed textures' pools.

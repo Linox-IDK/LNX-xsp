@@ -694,6 +694,16 @@ pub const SETTINGS: &[Setting] = &[
         env: None,
     },
     Setting {
+        key: "vram_fit",
+        page: Page::Fixes,
+        label: "Fit video memory",
+        about: "Keeps the game closer to what Windows gives it of the card's memory (LNX_VRAM_FIT): empty space first, then distant textures get a little softer, never the nearest. Auto: on for cards under 10 GB. Takes effect at the next start.",
+        target: Target::Switch("LNX_VRAM_FIT", &["", "0", "1"], "auto"),
+        choices: &[c("auto", 0.0), c("off", 1.0), c("on", 2.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
         key: "frame_warp",
         page: Page::Extras,
         label: "Frame warp (Reflex 2)",
