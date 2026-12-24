@@ -187,6 +187,9 @@ fn run() {
             }
         }
         read += stretch as u64;
+        if read >= 64 << 20 {
+            crate::heaptidy::ask();
+        }
         if read >= 64 << 20 || read > 0 && !said {
             said = true;
             let [[c, cp], [d, dp]] = [held(Kind::Container), held(Kind::Dxil)].map(|h| h.map(|b| b >> 20));

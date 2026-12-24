@@ -122,6 +122,7 @@ pub(crate) fn second() {
         crate::heaptrack::start();
         crate::ramreport::start();
         crate::shaderpack::start();
+        crate::heaptidy::start();
     });
 }
 

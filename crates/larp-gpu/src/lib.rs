@@ -40,6 +40,7 @@ mod vramwho;
 // `LARP_RAM_ACCOUNT=report|walk`, `LARP_DRIVER_CACHE_TRIM=report|1`,
 // `LARP_RAM_KEEP_FREE_MB=report`, `LARP_RAM_TRIM=report|1` (off when unset).
 mod ramacct;
+mod heaptidy;
 mod ramreport;
 mod shaderpack;
 mod drivercache;
