@@ -59,7 +59,7 @@ struct Constants {
 
 const WORDS: u32 = (size_of::<Constants>() / 4) as u32;
 
-fn projection(from: &View, to: &View) -> Option<[f32; 16]> {
+pub(super) fn projection(from: &View, to: &View) -> Option<[f32; 16]> {
     let m = to_f32_16(&from.clip_to_clip_of(to));
     if !m.iter().all(|v| v.is_finite()) {
         return None;
@@ -293,4 +293,4 @@ impl Field {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

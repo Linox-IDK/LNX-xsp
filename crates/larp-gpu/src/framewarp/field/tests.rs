@@ -85,7 +85,7 @@ fn field_shader_compiles() {
     host::compile(SOURCE, s!("main"), s!("cs_5_1")).expect("distortion shader");
 }
 
-fn nvidia_device() -> windows::core::Result<ID3D12Device> {
+pub(in crate::framewarp) fn nvidia_device() -> windows::core::Result<ID3D12Device> {
     use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_12_0;
     use windows::Win32::Graphics::Dxgi::*;
 

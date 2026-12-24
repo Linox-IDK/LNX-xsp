@@ -699,6 +699,11 @@ pub fn prepare() -> Result<String, String> {
     let _zone = larp_tracy::zone!("upscaler: prepare");
     let host = crate::host::host().ok_or("no host D3D12 device")?;
     crate::vendor::nvidia_only()?;
+    prepare_on(&host.device)
+}
+
+/// [`prepare`] on this device (the tests' own, which has no host).
+pub(crate) fn prepare_on(device: &windows::Win32::Graphics::Direct3D12::ID3D12Device) -> Result<String, String> {
     let (module, core) = load_core()?;
     let init = export(module, c"NVSDK_NGX_D3D12_Init_ProjectID")?;
     let get_capability = export(module, c"NVSDK_NGX_D3D12_GetCapabilityParameters")?;
@@ -756,7 +761,7 @@ pub fn prepare() -> Result<String, String> {
             NGX_ENGINE_CUSTOM,
             c"1.0".as_ptr().cast(),
             data.as_ptr(),
-            host.device.as_raw(),
+            device.as_raw(),
             NGX_VERSION_API,
             info,
         )
