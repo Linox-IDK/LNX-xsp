@@ -568,6 +568,68 @@ pub(super) fn opt_passes_of(h: u64) -> Option<u32> {
     OPT_PASSES.iter().find(|e| e.0 == h).map(|e| e.1)
 }
 
+/// Programs that make the water's state and read it back the next frame, by their code's key
+/// ([`code_key`]; `by_hash/water_sim.rs`).
+///
+/// With `LARP_LEGACY_MUL=near` a legacy multiply loses the console's `0 x anything = 0` where
+/// an infinity reaches it through arithmetic or a texture (`lower::non_finite_makers` says so).
+/// In a picture that is a pixel for a frame; here it is stored, read back and spread. In the
+/// solver a cell run dry has momentum over a depth of 0, an infinity, times that depth again.
+/// These programs keep the rule. They are small, and most run a few times a frame.
+const WATER_SIM: &[u64] = include!("by_hash/water_sim.rs");
+
+/// How the [`WATER_SIM`] programs are translated: `LARP_WATER_EXACT`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(super) enum Water {
+    /// As every other program (`0`, and every program not named).
+    #[default]
+    Plain,
+    /// With the exact legacy rule (unset or `1`).
+    Exact,
+    /// With only the first seven clean-up passes too (`2`): to tell a fault of the translation
+    /// from one of the data.
+    Bare,
+}
+
+fn parse_water(value: Option<&str>) -> Water {
+    match value.map(str::trim) {
+        Some("0") => Water::Plain,
+        Some("2") => Water::Bare,
+        _ => Water::Exact,
+    }
+}
+
+/// What applies to the program with this code (as stored).
+fn water_of(code: &[u8]) -> Water {
+    static MODE: std::sync::OnceLock<Water> = std::sync::OnceLock::new();
+    let mode = *MODE.get_or_init(|| parse_water(std::env::var("LARP_WATER_EXACT").ok().as_deref()));
+    if mode != Water::Plain && WATER_SIM.contains(&code_key(code)) { mode } else { Water::Plain }
+}
+
+thread_local! {
+    /// [`water_of`] the program being emitted on this thread ([`enter_water`]).
+    static WATER: std::cell::Cell<Water> = const { std::cell::Cell::new(Water::Plain) };
+}
+
+/// Restores what held before [`enter_water`] when dropped.
+pub(super) struct EnteredWater(Water);
+
+impl Drop for EnteredWater {
+    fn drop(&mut self) {
+        WATER.set(self.0);
+    }
+}
+
+/// Makes the program with this code the current one on this thread until the result is dropped.
+pub(super) fn enter_water(code: &[u8]) -> EnteredWater {
+    EnteredWater(WATER.replace(water_of(code)))
+}
+
+/// What applies to the program being emitted on this thread.
+pub(super) fn current_water() -> Water {
+    WATER.get()
+}
+
 /// Whether the program in `c` is one of [`STRIPPED_GONE`].
 pub(super) fn stripped_gone(c: &Container) -> bool {
     stripped_gone_of(hash(c))
@@ -784,6 +846,20 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
         f.u32(passes);
         any = true;
     }
+    // [`WATER_SIM`] (tag 12), where it changes something
+    match program.as_ref().map(|p| water_of(&p.code)).unwrap_or_default() {
+        Water::Bare => {
+            f.u64(12);
+            f.u64(2);
+            any = true;
+        }
+        Water::Exact if super::legacy_mul_asked() != super::LegacyMul::Exact => {
+            f.u64(12);
+            f.u64(1);
+            any = true;
+        }
+        _ => {}
+    }
     if any { *f.0.finalize().as_bytes() } else { NO_RULES }
 }
 
@@ -869,7 +945,7 @@ mod no_vignette_tests {
     /// depend on the order.
     #[test]
     fn tables_name_each_program_once() {
-        let tables: [(&str, Vec<u64>); 14] = [
+        let tables: [(&str, Vec<u64>); 15] = [
             ("TABLE", TABLE.iter().map(|e| e.0).collect()),
             ("WHOLE", WHOLE.iter().map(|e| e.0).collect()),
             ("OWN_BARRIERS", OWN_BARRIERS.iter().map(|e| e.0).collect()),
@@ -884,6 +960,7 @@ mod no_vignette_tests {
             ("ROUNDED_POINT_SAMPLES", ROUNDED_POINT_SAMPLES.to_vec()),
             ("STRIPPED_GONE", STRIPPED_GONE.to_vec()),
             ("OPT_PASSES", OPT_PASSES.iter().map(|e| e.0).collect()),
+            ("WATER_SIM", WATER_SIM.to_vec()),
         ];
         for (name, table) in tables {
             let mut seen = std::collections::HashSet::new();
@@ -942,5 +1019,25 @@ mod water_fallback_tests {
         assert!(!water_fallback_load(WATER_RESOLVE, 0x112bc)); // depth-guided tap
         assert!(water_ray_view(Some(WATER_RADIANCE), 4, &[]).is_none());
         assert!(water_ray_view(Some(WATER_RAY_ID), 4, &[]).is_none());
+    }
+
+    /// `LARP_WATER_EXACT`: on unless `0`, and only the program being emitted is held to it.
+    #[test]
+    fn the_water_programs_keep_the_legacy_rule() {
+        assert_eq!([None, Some("1"), Some("0"), Some(" 2 ")].map(parse_water), [
+            Water::Exact,
+            Water::Exact,
+            Water::Plain,
+            Water::Bare
+        ]);
+        assert_eq!(water_of(b"no program of the water's"), Water::Plain);
+        let before = crate::emit::legacy_mul();
+        {
+            let _held = EnteredWater(WATER.replace(Water::Bare));
+            assert_eq!(crate::emit::legacy_mul(), crate::emit::LegacyMul::Exact);
+            assert_eq!(crate::emit::shader_opt() & !127, 0);
+        }
+        assert_eq!(current_water(), Water::Plain);
+        assert_eq!(crate::emit::legacy_mul(), before);
     }
 }
