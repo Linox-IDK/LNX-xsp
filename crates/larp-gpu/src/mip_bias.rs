@@ -14,9 +14,10 @@
 //!   Intel's XeSS / AMD FSR formula): -0.585, -1.0, -1.585.
 //! - a number (`-1.5`, `0.5`): that offset.
 //!
-//! The offset is added to the title's incoming `desc.MipLODBias` (so it stacks
-//! on top of any in-game `manual_mip_bias` or title upscaler bias already
-//! written into the descriptor) and the sum is clamped to the D3D12 range.
+//! The offset is added to the title's incoming `desc.MipLODBias` and the sum
+//! is clamped to the D3D12 range. The title may have written an upscaler bias
+//! of its own there; with `LNX_MIP_BIAS_EARLY=1` the automatic offsets only
+//! top that up.
 //! Kept as the title made them: comparison samplers, minimum and maximum
 //! reduction samplers, samplers whose LOD range is flat (no mip filter, or
 //! `min_lod >= max_lod`), and point samplers (point minification and
@@ -134,7 +135,7 @@ enum Verdict {
 
 /// `desc` with `offset` added to its bias, or as it was when it is one of the
 /// kinds kept.
-fn apply(mut desc: D3D12_SAMPLER_DESC, offset: f32) -> (D3D12_SAMPLER_DESC, Verdict) {
+fn apply(mut desc: D3D12_SAMPLER_DESC, offset: f32, top_up: bool) -> (D3D12_SAMPLER_DESC, Verdict) {
     let filter = desc.Filter.0;
     let reduction = (filter >> 7) & 3;
     let verdict = if reduction == 1 || desc.ComparisonFunc != D3D12_COMPARISON_FUNC_NEVER {
@@ -149,7 +150,7 @@ fn apply(mut desc: D3D12_SAMPLER_DESC, offset: f32) -> (D3D12_SAMPLER_DESC, Verd
         Verdict::Same
     } else {
         let bias = if desc.MipLODBias.is_nan() { 0.0 } else { desc.MipLODBias };
-        let new = (bias + offset).clamp(D3D12_MIP_LOD_BIAS_MIN, D3D12_MIP_LOD_BIAS_MAX);
+        let new = sum(bias, offset, top_up).clamp(D3D12_MIP_LOD_BIAS_MIN, D3D12_MIP_LOD_BIAS_MAX);
         if new == desc.MipLODBias {
             Verdict::Same
         } else {
@@ -158,6 +159,58 @@ fn apply(mut desc: D3D12_SAMPLER_DESC, offset: f32) -> (D3D12_SAMPLER_DESC, Verd
         }
     };
     (desc, verdict)
+}
+
+/// The bias of a sampler with `own` from the title and `offset` asked for. `top_up` (the
+/// automatic modes, asked for): the offset is what an upscaler wants, and the
+/// title can have put its own for that in the sampler (`crate::sampler::console`'s
+/// second bias), so the sum goes no lower than the lower of the two.
+fn sum(own: f32, offset: f32, top_up: bool) -> f32 {
+    let added = own + offset;
+    if top_up && offset < 0.0 { added.max(own.min(offset)) } else { added }
+}
+
+/// `LNX_MIP_BIAS_EARLY=1`: makes the automatic modes work. The title makes
+/// 86 of its 87 samplers about two seconds before its upscaler, when no scale
+/// is known, so their offset was 0. With it the scale is the settings' until
+/// the upscaler has told its own ([`scale`]), and a sampler the title gave a
+/// bias to is only topped up ([`sum`]). Off by default: it changes the picture.
+fn early() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var("LNX_MIP_BIAS_EARLY").is_ok_and(|v| v.trim() == "1");
+        tracing::info!(on, "mip bias: the settings' render scale until the upscaler tells its own (LNX_MIP_BIAS_EARLY)");
+        on
+    })
+}
+
+/// The scale to go by: the upscaler's (`told`), else, `early`, the settings'.
+fn scale(told: Option<f32>, asked: impl FnOnce() -> Option<f32>, early: bool) -> Option<f32> {
+    told.or_else(|| if early { asked() } else { None })
+}
+
+#[cfg(test)]
+mod sum_tests {
+    use super::{scale, sum};
+
+    #[test]
+    fn a_sampler_made_before_the_upscaler_takes_the_settings_scale() {
+        assert_eq!(scale(None, || Some(0.5), true), Some(0.5));
+        assert_eq!(scale(None, || Some(0.5), false), None, "switched off: as before");
+        assert_eq!(scale(Some(0.75), || Some(0.5), true), Some(0.75), "the upscaler's own first");
+        assert_eq!(scale(None, || None, true), None, "no upscaler asked for");
+    }
+
+    #[test]
+    fn an_automatic_offset_does_not_double_the_title_s_own() {
+        assert_eq!(sum(0.0, -1.0, true), -1.0);
+        assert_eq!(sum(0.5, -1.0, true), -0.5);
+        assert_eq!(sum(-1.0, -1.0, true), -1.0, "the title put the upscaler's bias in already");
+        assert_eq!(sum(-1.58, -1.0, true), -1.58);
+        assert_eq!(sum(-0.25, -1.0, true), -1.0, "topped up");
+        assert_eq!(sum(-1.0, -1.0, false), -2.0, "a number, or not asked for: added");
+        assert_eq!(sum(-1.0, 0.5, true), -0.5);
+    }
 }
 
 /// Bucket edges of the title's own biases (upper bounds, the last open).
@@ -225,8 +278,9 @@ pub(crate) fn adjust(desc: D3D12_SAMPLER_DESC) -> D3D12_SAMPLER_DESC {
     if mode == Mode::Off {
         return desc;
     }
-    let ratio = render_ratio();
-    let (out, verdict) = apply(desc, offset(mode, ratio));
+    let automatic = matches!(mode, Mode::Auto | Mode::AutoSoft) && early();
+    let ratio = scale(render_ratio(), crate::dlss::asked_scale, automatic);
+    let (out, verdict) = apply(desc, offset(mode, ratio), automatic);
     if SUMMARISED.load(Relaxed) {
         return out;
     }

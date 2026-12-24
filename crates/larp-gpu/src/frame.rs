@@ -16,6 +16,8 @@ use std::time::{Duration, Instant};
 
 use crate::object::{HRESULT, S_FALSE, S_OK, This};
 
+mod pacer;
+
 /// What a wait returns when its time is up first.
 const TIMEOUT: HRESULT = S_FALSE;
 /// The frame-origin event: the one that starts frames and makes tokens.
@@ -49,6 +51,46 @@ fn even_pacing() -> bool {
         }
         on
     })
+}
+
+/// The flip event: the title waits for it before each present.
+const FLIP: u32 = 2;
+
+/// `LNX_FRAME_PACING` ([`pacer`]) as the menu sets it: 0 not set, 1 off, 2 on.
+static PACING: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+static PACER: Mutex<pacer::Paced> = Mutex::new(pacer::Paced::new());
+
+/// Turns even frames under the cap on or off, at once; `None`: as
+/// `LNX_FRAME_PACING` says (off unless `1`).
+pub fn set_pacing(on: Option<bool>) {
+    PACING.store(on.map_or(0, |on| 1 + u8::from(on)), Ordering::Relaxed);
+}
+
+/// Frame generation shows frames at its own pace, so the pacer rests.
+fn pacing() -> bool {
+    static ENV: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let on = match PACING.load(Ordering::Relaxed) {
+        0 => *ENV.get_or_init(|| std::env::var("LNX_FRAME_PACING").is_ok_and(|v| v.trim() == "1")),
+        set => set == 2,
+    };
+    on && crate::dlssfg::generated_each() == 0
+}
+
+fn paced() -> std::sync::MutexGuard<'static, pacer::Paced> {
+    PACER.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Sleeps until `due`, its last millisecond awake: a sleep ends up to half a
+/// millisecond late.
+fn sleep_until(due: Instant) {
+    const AWAKE: Duration = Duration::from_millis(1);
+    let left = due.saturating_duration_since(Instant::now());
+    if left > AWAKE {
+        std::thread::sleep(left - AWAKE);
+    }
+    while Instant::now() < due {
+        std::hint::spin_loop();
+    }
 }
 
 fn clock() -> std::sync::MutexGuard<'static, Option<Clock>> {
@@ -163,7 +205,17 @@ pub(crate) extern "system" fn wait(
     // 730 ms frame (one run: "2.0 frame waits sleeping 16.8 ms"). Polls (a
     // time-out shorter than a tick) answer as before.
     let even = origin && even_pacing() && limit >= clock_interval();
-    if even {
+    // `LNX_FRAME_PACING`: a flip the pacer holds goes when it says.
+    let flip = kind == FLIP && limit >= clock_interval() && pacing();
+    let arrived = Instant::now();
+    let due = if flip { paced().arrived(arrived, clock_interval()) } else { None };
+    if let Some(due) = due {
+        wait = due.saturating_duration_since(arrived).min(limit);
+        // (The tick that passed, if one did.)
+        if tick > last(kind).load(Ordering::Relaxed) + 1 {
+            tick -= 1;
+        }
+    } else if even {
         // Even pacing (`LARP_EVEN_PACING=1`): a frame begins one interval after the last one
         // began, or at once if it is late, but never sooner. On the grid a late frame is
         // followed by one begun at once to catch up (presents 14 ms apart after 45 ms ones at a
@@ -182,8 +234,17 @@ pub(crate) extern "system" fn wait(
         std::thread::sleep(limit);
         TIMEOUT
     } else {
-        std::thread::sleep(wait);
+        if due.is_some() {
+            sleep_until(arrived + wait);
+        } else {
+            std::thread::sleep(wait);
+        }
         last(kind).fetch_max(tick, Ordering::Relaxed);
+        if flip {
+            paced().went(Instant::now(), clock_interval());
+        } else if kind == FLIP {
+            paced().off();
+        }
         if even {
             // The begin kept on the even schedule when on time (the sleep's few hundred
             // microseconds over do not add up), moved to now when late.
@@ -242,4 +303,36 @@ pub(crate) extern "system" fn statistics(
         unsafe { count.write(0) };
     }
     S_OK
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Times the title's own call with frames of 22 to 34 ms, as ready and paced.
+    #[test]
+    #[ignore = "takes 15 s and wants an idle PC"]
+    fn flips_go_evenly_on_this_pc() {
+        let run = |on| {
+            set_pacing(Some(on));
+            let mut seed = 1u32;
+            let mut went = Vec::new();
+            for _ in 0..260 {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                std::thread::sleep(Duration::from_micros(u64::from(22_000 + (seed >> 16) % 12_000)));
+                assert_eq!(wait(std::ptr::null_mut(), FLIP, 1000, std::ptr::null(), 0, std::ptr::null_mut()), S_OK);
+                went.push(Instant::now());
+            }
+            let long: Vec<f64> = went.windows(2).map(|w| (w[1] - w[0]).as_secs_f64() * 1000.0).skip(60).collect();
+            let mut change: Vec<f64> = long.windows(2).map(|w| (w[1] - w[0]).abs()).collect();
+            change.sort_by(f64::total_cmp);
+            let (middle, high) = (change[change.len() / 2], change[change.len() * 95 / 100]);
+            let fps = 1000.0 * long.len() as f64 / long.iter().sum::<f64>();
+            println!("pacing {on}: {fps:.1} fps, change between frames {middle:.2} ms, 95th percentile {high:.2}");
+            (fps, middle)
+        };
+        let (as_ready, paced) = (run(false), run(true));
+        set_pacing(None);
+        assert!(paced.1 < as_ready.1 * 0.5 && paced.0 > as_ready.0 * 0.85);
+    }
 }

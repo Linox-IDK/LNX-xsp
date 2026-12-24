@@ -65,6 +65,8 @@ pub const OWN: u32 = 0;
 pub const DLSS: u32 = 1;
 pub const FSR: u32 = 2;
 pub const DLSS_RR: u32 = 3;
+/// Intel XeSS ([`crate::xess`]), of a runtime the player adds; never the default.
+pub const XESS: u32 = 4;
 /// Asked for: the default ([`ask_upscaler`]).
 const DEFAULT: u32 = u32::MAX;
 
@@ -79,9 +81,9 @@ static TAKEN: AtomicU64 = AtomicU64::new(NOT_TAKEN);
 const NOT_TAKEN: u64 = u64::MAX;
 const UPSCALER_SHIFT: u32 = 32;
 
-/// Why DLSS, FSR and DLSS Ray Reconstruction, by their number less one,
-/// cannot answer in this run.
-static MISSING: [OnceLock<String>; 3] = [const { OnceLock::new() }; 3];
+/// Why DLSS, FSR, DLSS Ray Reconstruction and XeSS, by their number less
+/// one, cannot answer in this run.
+static MISSING: [OnceLock<String>; 4] = [const { OnceLock::new() }; 4];
 
 /// The title's request for its frame reset (`g_frame_reset_request`, a
 /// byte), as an address; 0 where the reset is not hooked, and what is asked
@@ -105,6 +107,7 @@ fn ready(upscaler: u32) -> bool {
     match upscaler {
         DLSS => NGX.get().is_some(),
         FSR => crate::fsr::ready(),
+        XESS => crate::xess::ready(),
         DLSS_RR => NGX.get().is_some_and(|ngx| ngx.rr),
         _ => true,
     }
@@ -115,6 +118,7 @@ fn name(upscaler: u32) -> &'static str {
         DLSS => "DLSS",
         FSR => "FSR",
         DLSS_RR => "DLSS Ray Reconstruction",
+        XESS => "XeSS",
         _ => "the title's own",
     }
 }
@@ -130,6 +134,7 @@ pub fn panel_label() -> Option<String> {
         DLSS => "DLSS",
         FSR => "FSR",
         DLSS_RR => "DLSS RR",
+        XESS => "XeSS",
         _ => return None,
     };
     let scale = f32::from_bits(taken as u32);
@@ -156,15 +161,15 @@ fn asked_for() -> u64 {
     u64::from(ASKED_SCALE.load(Relaxed)) | u64::from(asked_upscaler()) << UPSCALER_SHIFT
 }
 
-/// Asks for an upscaler: [`OWN`], [`DLSS`], [`FSR`] or [`DLSS_RR`]; `None` (or any other
+/// Asks for an upscaler: [`OWN`], [`DLSS`], [`FSR`], [`DLSS_RR`] or [`XESS`]; `None` (or any other
 /// number) for the default. From any thread, taken at the title's frame
 /// reset (module comment).
 pub fn ask_upscaler(which: Option<u32>) {
-    let which = which.filter(|w| matches!(*w, OWN | DLSS | FSR | DLSS_RR)).unwrap_or(DEFAULT);
+    let which = which.filter(|w| matches!(*w, OWN | DLSS | FSR | DLSS_RR | XESS)).unwrap_or(DEFAULT);
     ASKED_UPSCALER.store(which, Relaxed);
 }
 
-/// `upscaler` ([`DLSS`] or [`FSR`]) cannot answer in this run: why, for
+/// `upscaler` ([`DLSS`], [`FSR`] or [`XESS`]) cannot answer in this run: why, for
 /// [`status`].
 pub fn missing(upscaler: u32, why: &str) {
     if let Some(slot) = upscaler.checked_sub(1).and_then(|i| MISSING.get(i as usize)) {
@@ -210,7 +215,7 @@ pub fn status() -> String {
     }
     let mut said = Vec::new();
     let asked = ASKED_UPSCALER.load(Relaxed);
-    if matches!(asked, DLSS | FSR | DLSS_RR) && !ready(asked) {
+    if matches!(asked, DLSS | FSR | DLSS_RR | XESS) && !ready(asked) {
         // Ray reconstruction without DLSS: DLSS's reason.
         let why = MISSING[asked as usize - 1].get().or(MISSING[0].get()).map_or("not readied", String::as_str);
         said.push(format!("{} not there: {why}.", name(asked)));
@@ -226,6 +231,7 @@ pub fn status() -> String {
                 None => "DLSS Ray Reconstruction answers.".to_owned(),
             }),
             FSR => said.push(crate::fsr::version().map_or("FSR answers.".to_owned(), |v| format!("FSR {v} answers."))),
+            XESS => said.push("XeSS answers.".to_owned()),
             _ => {}
         },
     }
@@ -274,14 +280,23 @@ pub fn on() -> bool {
     upscaler() != OWN
 }
 
+/// The render size the settings ask for as a part of the output size, while
+/// an upscaler of ours is to answer.
+pub(crate) fn asked_scale() -> Option<f32> {
+    scale_of(asked_for())
+}
+
+fn scale_of(asked: u64) -> Option<f32> {
+    (wanted() && NOT_USED.get().is_none() && upscaler_of(asked) != OWN).then(|| f32::from_bits(asked as u32))
+}
+
 /// The title's frame reset is about to set its output and render size, the
 /// first thing it makes again: what is asked is taken from here on.
 pub fn resetting() {
     crate::slotfree::frame_reset();
     let asked = asked_for();
     // `LARP_MIP_BIAS` (`crate::mip_bias`): the scale while an upscaler of ours runs.
-    let active = wanted() && NOT_USED.get().is_none() && upscaler_of(asked) != OWN;
-    crate::mip_bias::set_scale(active.then(|| f32::from_bits(asked as u32)));
+    crate::mip_bias::set_scale(scale_of(asked));
     let was = TAKEN.swap(asked, Relaxed);
     if was != asked {
         tracing::info!(
@@ -887,7 +902,7 @@ const HISTORY_KEPT: std::time::Duration = std::time::Duration::from_secs(1);
 /// advance its dispatch count, so the first frame after them followed the
 /// last one before them by number, and DLSS was handed a history from
 /// before the break unless the title asked for a reset itself.
-fn history_is_old(since: Option<std::time::Duration>) -> bool {
+pub(crate) fn history_is_old(since: Option<std::time::Duration>) -> bool {
     since.is_some_and(|gap| gap > HISTORY_KEPT)
 }
 
@@ -923,6 +938,8 @@ struct Context {
     refused: Mutex<Option<([u32; 2], [u32; 2], bool, bool)>>,
     /// Made for FSR: the runtime's side ([`crate::fsr`]); none, for DLSS.
     fsr: Option<crate::fsr::Context>,
+    /// Made for XeSS.
+    xess: Option<crate::xess::Context>,
     /// Made for DLSS Ray Reconstruction: Super Resolution stands in for
     /// frames without guides or camera.
     rr: bool,
@@ -1061,6 +1078,7 @@ pub extern "system" fn create_context(context: *mut *mut c_void, desc: *const u8
         feature: Mutex::new(None),
         refused: Mutex::new(None),
         fsr,
+        xess: (upscaler == XESS).then(Default::default),
         rr: upscaler == DLSS_RR,
     };
     // The G-buffer is watched, and the guide decode pass made, only for ray
@@ -1419,7 +1437,8 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
     let reactive = if reactive_on() { resource(0xD8) } else { std::ptr::null_mut() };
     let reactive_state: u32 = read(desc, 0xD8 + 0x28);
     let mut jitter: [f32; 2] = [read(desc, 0x168), read(desc, 0x16C)];
-    if ctx.fsr.is_none() && NGX.get().is_some_and(|ngx| ngx.negate_jitter) {
+    let dlss = ctx.fsr.is_none() && ctx.xess.is_none();
+    if dlss && NGX.get().is_some_and(|ngx| ngx.negate_jitter) {
         jitter = [-jitter[0], -jitter[1]];
     }
     let scale: [f32; 2] = [read(desc, 0x170), read(desc, 0x174)];
@@ -1429,7 +1448,7 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
     let pre_exposure: f32 = read(desc, 0x194);
     let reset = read::<u8>(desc, 0x198) != 0;
     let dispatch_flags: u32 = read(desc, 0x1AC);
-    if dispatch_flags != 0 && ctx.fsr.is_none() {
+    if dispatch_flags != 0 && dlss {
         static SAID: AtomicBool = AtomicBool::new(false);
         if !SAID.swap(true, Relaxed) {
             tracing::warn!(flags = format_args!("{dispatch_flags:#x}"), "DLSS: a dispatch has FidelityFX flags DLSS has no input for (said once)");
@@ -1458,7 +1477,7 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
                 pre_exposure,
                 reset,
                 exposure_given = !exposure.is_null(),
-                upscaler = if ctx.fsr.is_some() { "FSR" } else { "DLSS" },
+                upscaler = if ctx.fsr.is_some() { "FSR" } else if dlss { "DLSS" } else { "XeSS" },
                 "upscaler: the title's first upscaler dispatch"
             );
         }
@@ -1476,6 +1495,9 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
     );
     if let Some(fsr) = &ctx.fsr {
         return crate::fsr::dispatch(fsr, ctx.flags, desc, title_list);
+    }
+    if let Some(xess) = &ctx.xess {
+        return crate::xess::dispatch(xess, ctx.flags, desc, dispatch_number, title_list);
     }
     let Some(ngx) = NGX.get() else { return FFX_ERROR };
     let mut code = FFX_ERROR;
@@ -1661,6 +1683,7 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
         state.after_foreign(list);
         // The list's run needs the feature: released only after it.
         list.hold(Box::new(feature));
+        RR_ANSWERED.store(rr && succeeded(result), Relaxed);
         if succeeded(result) {
             EVALUATED.fetch_add(1, Relaxed);
             RECONSTRUCTED.fetch_add(u64::from(rr), Relaxed);
@@ -1714,6 +1737,19 @@ static RR_FELL_BACK: Mutex<Option<&'static str>> = Mutex::new(None);
 static RR_BROKEN: AtomicBool = AtomicBool::new(false);
 /// Since the last report: evaluations by ray reconstruction.
 static RECONSTRUCTED: AtomicU64 = AtomicU64::new(0);
+
+/// The last dispatch was ray reconstruction's, and it worked.
+static RR_ANSWERED: AtomicBool = AtomicBool::new(false);
+
+/// Ray reconstruction is what the title was answered with, and did its last
+/// dispatch: `larp_hle::rawreflect` leaves the reflections' noise to it.
+pub fn reconstructing() -> bool {
+    rr_cleans(TAKEN.load(Relaxed), RR_ANSWERED.load(Relaxed))
+}
+
+fn rr_cleans(taken: u64, answered: bool) -> bool {
+    taken != NOT_TAKEN && upscaler_of(taken) == DLSS_RR && answered
+}
 
 /// Notes why this dispatch is not ray reconstruction's; a line when that
 /// changes.
@@ -1812,17 +1848,17 @@ pub(crate) fn report(frames: f64) {
 }
 
 /// Non-finite jitter offsets become 0 before NGX (ZerefDragnee1l 3c88d8940).
-fn sanitize_jitter(jitter: [f32; 2]) -> [f32; 2] {
+pub(crate) fn sanitize_jitter(jitter: [f32; 2]) -> [f32; 2] {
     jitter.map(|v| if v.is_finite() { v } else { 0.0 })
 }
 
 /// Zero or non-finite motion-vector scales become 1, valid negative ones stay (ZerefDragnee1l 1fd05bbf0).
-fn sanitize_mv_scale(scale: [f32; 2]) -> [f32; 2] {
+pub(crate) fn sanitize_mv_scale(scale: [f32; 2]) -> [f32; 2] {
     scale.map(|v| if v.is_finite() && v != 0.0 { v } else { 1.0 })
 }
 
 /// A non-positive or non-finite pre-exposure becomes 1, a negative or non-finite frame delta 16.667 ms (3c88d8940).
-fn sanitize_scalars(pre_exposure: f32, frame_ms: f32) -> (f32, f32) {
+pub(crate) fn sanitize_scalars(pre_exposure: f32, frame_ms: f32) -> (f32, f32) {
     let pre = if pre_exposure.is_finite() && pre_exposure > 0.0 { pre_exposure } else { 1.0 };
     let delta = if frame_ms.is_finite() && frame_ms >= 0.0 { frame_ms } else { 16.667 };
     (pre, delta)
@@ -1847,7 +1883,7 @@ mod nan_guard_tests {
 
 #[cfg(test)]
 mod history_tests {
-    use super::{HISTORY_KEPT, history_is_old};
+    use super::*;
     use std::time::Duration;
 
     /// A feature's history is built on from frame to frame and through a
@@ -1861,5 +1897,15 @@ mod history_tests {
         assert!(!history_is_old(Some(HISTORY_KEPT)));
         assert!(history_is_old(Some(HISTORY_KEPT + Duration::from_millis(1))));
         assert!(history_is_old(Some(Duration::from_secs(30))));
+    }
+
+    #[test]
+    fn raw_reflections_need_ray_reconstruction_to_answer() {
+        let took = |u: u32| u64::from(0.67f32.to_bits()) | u64::from(u) << UPSCALER_SHIFT;
+        assert!(rr_cleans(took(DLSS_RR), true));
+        assert!(!rr_cleans(took(DLSS_RR), false), "Super Resolution stood in");
+        assert!(!rr_cleans(took(DLSS), true), "the menu took another one; the last dispatch was before that");
+        assert!(!rr_cleans(took(OWN), true));
+        assert!(!rr_cleans(NOT_TAKEN, true));
     }
 }

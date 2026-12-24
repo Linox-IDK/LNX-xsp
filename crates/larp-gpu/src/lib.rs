@@ -179,6 +179,7 @@ pub mod streamed;
 pub mod tablefill;
 mod vmcalls;
 mod watch;
+pub mod xess;
 pub mod wcheap;
 pub mod wcdemand;
 #[cfg(feature = "diagnostics")]
