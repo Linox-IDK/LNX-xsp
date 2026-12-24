@@ -2,6 +2,7 @@
 
 ## Unreleased
 ### Added
+- The log says once a minute, and at exit, who holds the RAM: the title, the layer, the graphics driver, D3D12, and what nobody names (`LNX_RAM_REPORT=0` turns it off). Report only.
 - The launcher does what the `.cmd` files did, and is what a package starts from (`LNX-xsp.exe`): folders, a safe start, a start with a detailed log, the intro video, the ultrawide mod, checks and fixes for this PC, the NVIDIA driver setting, when shaders are built and how long is left, settings as a file, a summary of each run, and problem reports.
 - Launcher: a key bindings page, and help.
 - Launcher: moving the shader cache copies every file and compares it with the original before the old one is removed. A stop or a fault leaves the old cache in use. A folder that already holds a cache can be used as it is.

@@ -3,7 +3,7 @@
 //! already in the OS cache. BCPack uses the separate persistent store.
 use super::{HRESULT, MEMORY_SOURCE, Request, ZLIB};
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock};
 
 const SHARDS: usize = 16;
@@ -59,13 +59,18 @@ impl Shard {
             }
             if let Some((old, _)) = self.data.remove(&old) {
                 self.used -= old.capacity();
+                HELD.fetch_sub(old.capacity() as i64, Relaxed);
             }
         }
         self.order.push_back(key);
         self.used += cost;
+        HELD.fetch_add(cost as i64, Relaxed);
         self.data.insert(key, (value, false));
     }
 }
+
+/// Bytes the cache holds, all shards (`LNX_RAM_REPORT`).
+static HELD: AtomicI64 = AtomicI64::new(0);
 
 fn budget_mb() -> usize {
     256
@@ -80,6 +85,7 @@ fn budget() -> usize {
             .and_then(|s| s.trim().parse::<usize>().ok())
             .unwrap_or_else(budget_mb)
             .min(2048);
+        larp_gpu::ram_owner("decoded file cache", &HELD);
         tracing::info!(mb, "dstorage: decoded zlib working set (LARP_INFLATE_CACHE_MB)");
         mb * MIB / SHARDS
     })

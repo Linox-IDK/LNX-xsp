@@ -85,15 +85,20 @@ const PAUSE: Duration = Duration::from_micros(500);
 static DEFAULT: [AtomicI64; 2] = [const { AtomicI64::new(0) }; 2];
 
 /// The title made (`bytes` > 0) or freed (`bytes` < 0) a default allocation
-/// of that many bytes (header and alignment included). One cached load
-/// when the switch is off.
+/// of that many bytes (header and alignment included). Two cached loads
+/// when this switch and `LNX_RAM_REPORT` are off.
 #[inline]
 pub fn title_default(bytes: isize) {
-    if mode() == Mode::Off {
+    if mode() == Mode::Off && !crate::ramreport::on() {
         return;
     }
     DEFAULT[0].fetch_add(bytes.signum() as i64, Relaxed);
     DEFAULT[1].fetch_add(bytes as i64, Relaxed);
+}
+
+/// Bytes of the title's default allocations alive (`crate::ramreport`).
+pub(crate) fn title_default_bytes() -> u64 {
+    DEFAULT[1].load(Relaxed).max(0) as u64
 }
 
 /// Once a second (`crate::hostmem::second`): starts the RAM threads that
@@ -115,6 +120,7 @@ pub(crate) fn second() {
         crate::ramkeep::start();
         crate::memman::start();
         crate::heaptrack::start();
+        crate::ramreport::start();
     });
 }
 
@@ -156,7 +162,7 @@ pub(crate) fn system() -> [u64; 3] {
 }
 
 /// One `VirtualQuery`; `None` past the end of the address space.
-fn query(at: usize) -> Option<MEMORY_BASIC_INFORMATION> {
+pub(crate) fn query(at: usize) -> Option<MEMORY_BASIC_INFORMATION> {
     // SAFETY: plain data filled in by the query.
     let mut m: MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
     // SAFETY: a valid out pointer of the right size.
@@ -231,7 +237,7 @@ impl Pacer {
 /// The title's ranges (its reservations, the streaming arena, the
 /// write-combined heap), merged; the reservation table read again only when
 /// its count changed.
-fn title_ranges(wc: Option<(usize, usize)>, arena: Option<(usize, usize)>) -> Vec<(usize, usize)> {
+pub(crate) fn title_ranges(wc: Option<(usize, usize)>, arena: Option<(usize, usize)>) -> Vec<(usize, usize)> {
     static TOLD: AtomicU64 = AtomicU64::new(u64::MAX);
     static RANGES: Mutex<Vec<(usize, usize)>> = Mutex::new(Vec::new());
     let told = crate::regions::told();
@@ -253,7 +259,7 @@ fn title_ranges(wc: Option<(usize, usize)>, arena: Option<(usize, usize)>) -> Ve
     merged
 }
 
-fn inside(ranges: &[(usize, usize)], at: usize) -> bool {
+pub(crate) fn inside(ranges: &[(usize, usize)], at: usize) -> bool {
     let i = ranges.partition_point(|r| r.1 <= at);
     ranges.get(i).is_some_and(|r| r.0 <= at)
 }
@@ -353,7 +359,7 @@ fn run() {
 }
 
 /// This thread at the lowest priority.
-fn lowest() {
+pub(crate) fn lowest() {
     use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_LOWEST};
     // SAFETY: this thread's own priority.
     unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST) };

@@ -256,6 +256,7 @@ impl Pending {
         if keep {
             let kept = if compute { &KEPT_COMPUTE } else { &KEPT_FOR_DRAWS };
             kept.fetch_add(u64::from(made.is_some()), Ordering::Relaxed);
+            KEPT_QUAD.fetch_add(u64::from(quad && made.is_some()), Ordering::Relaxed);
             if kept_for_list && made.is_some() && self.asked.load(Ordering::Relaxed) == u64::MAX {
                 keep::kept(super::blobs::take_blob_bytes());
             }
@@ -397,6 +398,16 @@ pub(crate) fn missing(p: &Pending) -> Option<String> {
 /// made because nothing had asked ([`Pending::make`]).
 static KEPT_FOR_DRAWS: AtomicU64 = AtomicU64::new(0);
 static KEPT_COMPUTE: AtomicU64 = AtomicU64::new(0);
+/// Of the graphics pipelines kept, the quad mask variants, and those of
+/// them a draw asked for.
+static KEPT_QUAD: AtomicU64 = AtomicU64::new(0);
+static QUAD_ASKED: AtomicU64 = AtomicU64::new(0);
+
+/// Host pipelines kept (`crate::ramreport`): graphics, compute, of the
+/// graphics ones quad mask variants, and of those the ones drawn with.
+pub(crate) fn kept_pipelines() -> [u64; 4] {
+    [&KEPT_FOR_DRAWS, &KEPT_COMPUTE, &KEPT_QUAD, &QUAD_ASKED].map(|n| n.load(Ordering::Relaxed))
+}
 static RELEASED: AtomicU64 = AtomicU64::new(0);
 
 /// Signalled whenever a worker has made a pipeline.
@@ -429,6 +440,7 @@ pub(crate) fn ready(p: &Arc<Pending>) -> Option<&HostPipeline> {
         if let Some(base) = &p.base {
             // The next start makes the variant with its pipeline ([`listed`]).
             super::created::note_quad(&base.key);
+            QUAD_ASKED.fetch_add(1, Ordering::Relaxed);
         }
         // `LARP_FIRST_DRAW`: its sibling class and lead time.
         first::first_ask(p);
