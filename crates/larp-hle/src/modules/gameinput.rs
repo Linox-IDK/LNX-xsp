@@ -33,6 +33,7 @@ use crate::{HleExport, HleModule};
 
 pub(crate) mod menumouse;
 mod padcursor;
+mod padlight;
 mod haptics;
 mod playstation;
 mod ps5_trigger;
