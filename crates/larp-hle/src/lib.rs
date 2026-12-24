@@ -15,6 +15,7 @@ pub mod benchfly;
 pub mod graphnodes;
 mod host;
 pub mod hookguard;
+mod jobtime;
 mod joinwake;
 pub mod vehicle;
 pub mod modules;

@@ -6,14 +6,15 @@
 //! the time went in the title's own work, and this names it. A thread of
 //! ours looks at the moments that matter, while they last:
 //! - the title's main thread has waited [`JOIN_MS`] for one of its job
-//!   graphs (usually 1 ms): what its workers do then is what it waits for;
+//!   graphs (usually 1 ms, the frame's last one 12 to 14), and again each
+//!   [`AGAIN_MS`] more: what its workers do then is what it waits for;
 //! - a frame has become a long one ([`bar`]).
 //!
 //! A look ([`Sampler`]) has the threads that run, those that stand ready
 //! with no processor free (many: the processor is full), and those that
 //! wait, with their stacks. Cost: a wake every [`EVERY`]; at a look each
-//! thread that works is held some tens of microseconds, one at a time. At
-//! most [`A_MINUTE`] looks a minute and [`MOST`] a run.
+//! thread that works is held some tens of microseconds, one at a time. A
+//! look a second, [`SAVED`] in a row after a quiet time, [`MOST`] a run.
 
 use std::io::Write;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -23,8 +24,9 @@ use super::judge;
 use crate::stallstacks::Sampler;
 
 const EVERY: Duration = Duration::from_millis(3);
-const JOIN_MS: u64 = 10;
-const A_MINUTE: u32 = 40;
+const JOIN_MS: u64 = 16;
+const AGAIN_MS: u64 = 30;
+const SAVED: u64 = 12;
 const MOST: u32 = 400;
 
 pub(super) fn on() -> bool {
@@ -65,14 +67,19 @@ enum Why {
 #[derive(Default)]
 struct Done {
     join: u64,
+    /// Looks at that join so far.
+    looks: u64,
     frame: u64,
 }
 
 impl Done {
     fn next(&mut self, now: u64, join: [u64; 2], frame: [u64; 3]) -> Option<Why> {
         let waited = now.saturating_sub(join[0]);
-        if join[0] != 0 && join[0] != self.join && waited >= JOIN_MS * 1000 {
-            self.join = join[0];
+        if join[0] != self.join {
+            (self.join, self.looks) = (join[0], 0);
+        }
+        if join[0] != 0 && waited >= (JOIN_MS + self.looks * AGAIN_MS) * 1000 {
+            self.looks += 1;
             return Some(Why::Join { ms: waited / 1000, graph: join[1] });
         }
         let runs = now.saturating_sub(frame[0]);
@@ -113,19 +120,16 @@ fn watch(mut file: std::fs::File) {
     }
     let mut sampler = Sampler::new();
     let mut done = Done::default();
-    let (mut taken, mut minute) = (0u32, (0u64, 0u32));
+    // The time the looks taken have used up, a second each.
+    let (mut taken, mut used) = (0u32, 0u64);
     while taken < MOST {
         std::thread::sleep(EVERY);
         let now = super::now_us();
         let frame = [0, 1, 2].map(|i| FRAME[i].load(Relaxed));
         let Some(why) = done.next(now, [0, 1].map(|i| JOIN[i].load(Relaxed)), frame) else { continue };
-        if now / 60_000_000 != minute.0 {
-            minute = (now / 60_000_000, 0);
-        }
-        if minute.1 >= A_MINUTE {
+        if !may_look(&mut used, now) {
             continue;
         }
-        minute.1 += 1;
         let Some(lines) = sampler.look() else { continue };
         taken += 1;
         let since_first = now.saturating_sub(super::state().first_us) as f64 / 1e6;
@@ -147,6 +151,16 @@ fn watch(mut file: std::fs::File) {
     let _ = writeln!(file, "the most looks of a run ({MOST}) taken");
 }
 
+/// A look a second, up to [`SAVED`] saved up.
+fn may_look(used: &mut u64, now: u64) -> bool {
+    let next = (*used).max(now.saturating_sub(SAVED * 1_000_000)) + 1_000_000;
+    let may = next <= now;
+    if may {
+        *used = next;
+    }
+    may
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -155,12 +169,24 @@ mod tests {
     fn each_long_join_and_each_long_frame_is_looked_at_once() {
         let mut d = Done::default();
         let frame = [1_000_000, 7, 35_000];
-        assert_eq!(d.next(1_020_000, [1_012_000, 5], frame), None, "8 ms of waiting, 20 of the frame");
-        assert_eq!(d.next(1_023_000, [1_012_000, 5], frame), Some(Why::Join { ms: 11, graph: 5 }));
+        assert_eq!(d.next(1_026_000, [1_012_000, 5], frame), None, "14 ms of waiting, 26 of the frame");
+        assert_eq!(d.next(1_029_000, [1_012_000, 5], frame), Some(Why::Join { ms: 17, graph: 5 }));
         assert_eq!(d.next(1_050_000, [1_012_000, 5], frame), None);
+        let mut long = Done { frame: 1_000_000, ..Done::default() };
+        let looks: Vec<u64> = (0..100).filter(|ms| long.next(1_012_000 + ms * 1000, [1_012_000, 5], frame).is_some()).collect();
+        assert_eq!(looks, [16, 46, 76], "a very long one again");
         assert_eq!(d.next(1_053_000, [0, 5], frame), Some(Why::Frame { ms: 53 }), "from 1.5 times the usual");
         assert_eq!(d.next(1_090_000, [0, 5], frame), None);
         assert_eq!(d.next(1_090_000, [0, 5], [1_091_000, 8, 35_000]), None);
         assert_eq!(d.next(9_000_000, [0, 5], [1_091_000, 8, 0]), None, "nothing usual yet");
+    }
+
+    #[test]
+    fn a_burst_does_not_use_up_the_looks_of_the_minute_after() {
+        let mut used = 0;
+        let start = 100_000_000;
+        let burst = (0..60).filter(|i| may_look(&mut used, start + i * 10_000)).count() as u64;
+        assert_eq!(burst, SAVED);
+        assert!(may_look(&mut used, start + 2_000_000), "two seconds later there is one again");
     }
 }
