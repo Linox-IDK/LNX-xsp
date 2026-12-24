@@ -364,6 +364,15 @@ fn playstation_pad() -> Option<&'static str> {
     lnx_launcher::pads::connected()
 }
 
+/// Shows a colour on the pad now (`RRGGBB`); anything else lets the pad go.
+#[tauri::command(async)]
+fn pad_light(colour: String) {
+    let Ok(i) = install() else { return };
+    let rgb = u32::from_str_radix(&colour, 16).ok().filter(|_| colour.len() == 6);
+    let rgb = rgb.map(|v| [(v >> 16) as u8, (v >> 8) as u8, v as u8]);
+    lnx_launcher::pads::light(i.root.join("bin").join("SDL3.dll"), rgb);
+}
+
 #[tauri::command(async)]
 fn set_launch(launch: Launch) -> Result<(), String> {
     if !SIZES.contains(&launch.size.as_str()) {
@@ -376,6 +385,8 @@ fn set_launch(launch: Launch) -> Result<(), String> {
 
 #[tauri::command(async)]
 fn play_game(launch: Launch, how: How) -> Result<(), String> {
+    // The game takes the pad from here.
+    pad_light(String::new());
     let i = install()?;
     i.game()?;
     if i.cache().is_none() {
@@ -888,7 +899,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             state, art, save, set_launch, play_game, status, shader_outlook, logs, read_log, clean_log, last_run, open, open_page,
             choose_package, choose_game, cache_pick, cache_go, cache_stop, cache_seen, settings_export, import_pick, import_go,
-            photo_list, photo, photo_export, playstation_pad,
+            photo_list, photo, photo_export, playstation_pad, pad_light,
             check_pc, fix, nvidia_status, nvidia_write, nvidia_refuse, wide_get, report_make, report_save, report_send
         ])
         .run(tauri::generate_context!())

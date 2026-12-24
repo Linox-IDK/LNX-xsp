@@ -50,6 +50,129 @@ pub fn connected() -> Option<&'static str> {
     None
 }
 
+/// Shows a colour on the connected pads' light bars, through the game's own `SDL3.dll`, on one
+/// thread that keeps the pads open. `None` lets them go, for the game.
+#[cfg(windows)]
+pub fn light(sdl: std::path::PathBuf, colour: Option<[u8; 3]>) {
+    use std::sync::{Mutex, mpsc};
+    type Order = (std::path::PathBuf, Option<[u8; 3]>);
+    static ORDERS: Mutex<Option<mpsc::Sender<Order>>> = Mutex::new(None);
+    let mut orders = ORDERS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let sender = orders.get_or_insert_with(|| {
+        let (sender, orders) = mpsc::channel::<Order>();
+        std::thread::spawn(move || live::run(&orders));
+        sender
+    });
+    let _ = sender.send((sdl, colour));
+}
+
+#[cfg(not(windows))]
+pub fn light(_: std::path::PathBuf, _: Option<[u8; 3]>) {}
+
+#[cfg(windows)]
+mod live {
+    use std::ffi::c_void;
+    use std::os::windows::ffi::OsStrExt;
+    use std::path::{Path, PathBuf};
+    use std::sync::mpsc::Receiver;
+
+    use windows::Win32::Foundation::HMODULE;
+    use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+    use windows::core::{PCSTR, PCWSTR};
+
+    /// `SDL_INIT_GAMEPAD`.
+    const GAMEPAD: u32 = 0x2000;
+
+    #[derive(Clone, Copy)]
+    struct Sdl {
+        init: unsafe extern "C" fn(u32) -> bool,
+        quit: unsafe extern "C" fn(),
+        update: unsafe extern "C" fn(),
+        ids: unsafe extern "C" fn(*mut i32) -> *mut u32,
+        free: unsafe extern "C" fn(*mut c_void),
+        open: unsafe extern "C" fn(u32) -> *mut c_void,
+        close: unsafe extern "C" fn(*mut c_void),
+        vendor: unsafe extern "C" fn(*mut c_void) -> u16,
+        led: unsafe extern "C" fn(*mut c_void, u8, u8, u8) -> bool,
+    }
+
+    fn load(path: &Path) -> Option<Sdl> {
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+        // SAFETY: a path ending in zero.
+        let dll: HMODULE = unsafe { LoadLibraryW(PCWSTR(wide.as_ptr())) }.ok()?;
+        macro_rules! get {
+            ($name:literal) => {
+                // SAFETY: SDL3's function of this name has the type of the field it fills.
+                unsafe { std::mem::transmute(GetProcAddress(dll, PCSTR(concat!($name, "\0").as_ptr()))?) }
+            };
+        }
+        Some(Sdl {
+            init: get!("SDL_Init"),
+            quit: get!("SDL_Quit"),
+            update: get!("SDL_UpdateGamepads"),
+            ids: get!("SDL_GetGamepads"),
+            free: get!("SDL_free"),
+            open: get!("SDL_OpenGamepad"),
+            close: get!("SDL_CloseGamepad"),
+            vendor: get!("SDL_GetGamepadVendor"),
+            led: get!("SDL_SetGamepadLED"),
+        })
+    }
+
+    pub(super) fn run(orders: &Receiver<(PathBuf, Option<[u8; 3]>)>) {
+        let mut sdl = None;
+        let mut started = false;
+        let mut pads: Vec<(u32, *mut c_void)> = Vec::new();
+        while let Ok(mut order) = orders.recv() {
+            // While the colour is dragged, only the newest counts.
+            while let Ok(newer) = orders.try_recv() {
+                order = newer;
+            }
+            let (path, colour) = order;
+            sdl = sdl.or_else(|| load(&path));
+            let Some(api) = sdl else { continue };
+            // SAFETY: SDL's calls, all on this thread; `pads` holds only open gamepads.
+            unsafe {
+                let Some([r, g, b]) = colour else {
+                    pads.drain(..).for_each(|(_, pad)| (api.close)(pad));
+                    if std::mem::take(&mut started) {
+                        (api.quit)();
+                    }
+                    continue;
+                };
+                started = started || (api.init)(GAMEPAD);
+                if !started {
+                    continue;
+                }
+                (api.update)();
+                let mut count = 0;
+                let list = (api.ids)(&mut count);
+                if list.is_null() {
+                    continue;
+                }
+                let ids = std::slice::from_raw_parts(list, count.max(0) as usize);
+                for &id in ids {
+                    if !pads.iter().any(|p| p.0 == id) {
+                        let pad = (api.open)(id);
+                        if pad.is_null() {
+                            continue;
+                        }
+                        if (api.vendor)(pad) == 0x054c {
+                            pads.push((id, pad));
+                        } else {
+                            (api.close)(pad);
+                        }
+                    }
+                }
+                (api.free)(list.cast());
+                for &(_, pad) in &pads {
+                    (api.led)(pad, r, g, b);
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

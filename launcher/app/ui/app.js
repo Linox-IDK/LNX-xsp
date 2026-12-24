@@ -303,6 +303,7 @@ function pickPadColour(value) {
   if (value === (line?.value ?? MAGENTA) && !(row && row.value !== 'default')) flips.delete(PAD_LINE)
   else flips.set(PAD_LINE, value)
   if (row) set(row, flips.has(PAD_LINE) ? 'default' : row.value)
+  invoke('pad_light', { colour: value }).catch(() => {})
   bar()
 }
 function colourWheel(off) {
@@ -361,6 +362,7 @@ function padRow() {
     if (!box.isConnected) return
     if (pad !== seen) {
       seen = pad
+      if (pad) invoke('pad_light', { colour: padColour() }).catch(() => {})
       box.replaceChildren(pad ? colourWheel(false) : el('p.note', null, 'No PlayStation controller detected'), pad ? el('small', null, pad + ' connected') : el('small', null, 'Connect a DualShock 4 or DualSense to pick a colour.'))
     }
     setTimeout(look, 2000)
