@@ -10,6 +10,15 @@
 
 </div>
 
+## Launcher preview
+
+In the works, on the `lnx/test-build` branch; it is not part of a release yet.
+
+![The LNX-XSP launcher](docs/launcher-preview.png)
+
+<sub>Artwork: Feint ([@FeintHeart721](https://x.com/FeintHeart721), pixiv artwork 122596516). Permission requested; it is not covered by this project's licence.</sub>
+
+
 LNX-xsp runs your own copy of a supported Xbox Series title (build 1.0.2.1) on Windows. It is Gimzzy Larp V4.5.2 with fixes ported from other larp-based projects (Vodka, LarpCity, MiniXS), each behind its own switch so it can be turned off. It was tested on an NVIDIA RTX 5060 Ti 8 GB with a 6-core Ryzen.
 
 > [!WARNING]
