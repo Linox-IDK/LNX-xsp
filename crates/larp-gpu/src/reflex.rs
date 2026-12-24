@@ -893,6 +893,7 @@ pub fn tick_end() {
 /// for the render thread. Outside a tick (the title's start and end) and at
 /// a tick's second flip, nothing.
 pub fn frame_built() {
+    crate::framewarp::frame_built();
     let frame = TICK.load(Relaxed);
     if frame != 0 && FLIPPED.swap(frame, Relaxed) != frame {
         if stamping() {
@@ -915,6 +916,7 @@ pub fn frame_built() {
 pub fn frame_posted(token: u64) {
     crate::hoststall::seen(1);
     if token == 0 {
+        crate::framewarp::frame_begun();
         crate::submitphases::render_frame_begins(); // `LARP_HEAP_FEED_CUT=report`
     }
     let built = BUILT.swap(0, Relaxed);
