@@ -1,7 +1,7 @@
 //! LNX-xsp `LNX_FPS_MODE`: fewer people and cars (build 1.0.2.1).
 //!
 //! Idea, factors and the title's addresses from VIctory Bogdy's FPS mode
-//! (GPL-3.0-or-later, its `population` hooks, after upstream #2563); our own
+//! (GPL-3.0-only, its `population` hooks, after upstream #2563); our own
 //! code. The title asks a few small functions how dense its crowds and
 //! traffic should be; each returns an `f32` in `xmm0`, which ours scales
 //! after the title's own has run. `1`: 60 % of people and cars; `2` (max):
