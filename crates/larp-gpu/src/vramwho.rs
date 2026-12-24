@@ -69,6 +69,78 @@ impl Drop for Stretch {
     }
 }
 
+/// A texture object's shape, as far as the account tells them apart.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct Kind {
+    pub(crate) format: i32,
+    pub(crate) width: u64,
+    pub(crate) height: u32,
+    pub(crate) depth: u16,
+    pub(crate) mips: u16,
+    /// `D3D12_RESOURCE_FLAGS`: target 1, depth 2, unordered 4.
+    pub(crate) flags: i32,
+}
+
+/// The texture objects alive by shape: how many, their bytes.
+#[derive(Default)]
+struct Kinds(std::collections::HashMap<Kind, (u64, u64)>);
+
+impl Kinds {
+    fn add(&mut self, kind: Kind, bytes: u64) {
+        let of = self.0.entry(kind).or_default();
+        *of = (of.0 + 1, of.1 + bytes);
+    }
+
+    fn sub(&mut self, kind: Kind, bytes: u64) {
+        if let Some(of) = self.0.get_mut(&kind) {
+            *of = (of.0.saturating_sub(1), of.1.saturating_sub(bytes));
+            if of.0 == 0 {
+                self.0.remove(&kind);
+            }
+        }
+    }
+
+    /// The bytes by use, and the shapes that take most.
+    fn line(&self) -> String {
+        let uses: [(&str, fn(i32) -> bool); 3] =
+            [("targets", |f| f & 3 != 0), ("storage", |f| f & 3 == 0 && f & 4 != 0), ("read only", |f| f & 7 == 0)];
+        let uses = uses.map(|(name, is)| {
+            let of = self.0.iter().filter(|(k, _)| is(k.flags)).fold((0, 0), |s, (_, v)| (s.0 + v.0, s.1 + v.1));
+            format!("{name} {} ({})", of.1 >> 20, of.0)
+        });
+        let mut most: Vec<_> = self.0.iter().collect();
+        most.sort_by_key(|(k, v)| (std::cmp::Reverse(v.1), k.width, k.height, k.format));
+        let shapes: Vec<String> = most
+            .iter()
+            .take(16)
+            .map(|(k, v)| {
+                let Kind { format, width, height, depth, mips, flags } = k;
+                format!("{} for {} of {width}x{height}x{depth} m{mips} f{format} fl{flags:x}", v.1 >> 20, v.0)
+            })
+            .collect();
+        format!("; texture objects, MB (made): {}; by shape: {}", uses.join(", "), shapes.join(", "))
+    }
+}
+
+static KINDS: Mutex<Option<Kinds>> = Mutex::new(None);
+
+/// A texture object of `kind` was made; the switch off: not counted, and
+/// `None` is what [`gone`] is not to be told.
+pub(crate) fn made(kind: Kind, bytes: u64) -> Option<Kind> {
+    if !on() {
+        return None;
+    }
+    KINDS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().add(kind, bytes);
+    Some(kind)
+}
+
+/// One [`made`] counted is gone.
+pub(crate) fn gone(kind: Kind, bytes: u64) {
+    if let Some(kinds) = KINDS.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        kinds.sub(kind, bytes);
+    }
+}
+
 /// Runs `make`, counting what the card's memory grew by while it ran.
 pub(crate) fn measure<T>(who: Who, make: impl FnOnce() -> T) -> T {
     if !on() {
@@ -88,13 +160,30 @@ pub(crate) fn line() -> String {
     let all = *tallies();
     let parts: Vec<String> =
         NAMES.iter().zip(all).map(|(n, t)| format!("{n} {} ({} made)", t.bytes / (1 << 20), t.made)).collect();
-    let more = crate::pieces::held_line() + &crate::shadow::held_line();
+    let kinds = KINDS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map_or_else(String::new, Kinds::line);
+    let more = crate::pieces::held_line() + &crate::shadow::held_line() + &kinds;
     format!("; grew while making, MB (LNX_VRAM_WHO): {}{more}", parts.join(", "))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::Tally;
+    use super::{Kind, Kinds, Tally};
+
+    #[test]
+    fn texture_objects_are_told_by_use_and_shape() {
+        let kind = |width, flags| Kind { format: 10, width, height: 1080, depth: 1, mips: 1, flags };
+        let mut k = Kinds::default();
+        k.add(kind(1920, 1), 16 << 20);
+        k.add(kind(1920, 1), 16 << 20);
+        k.add(kind(960, 4), 4 << 20);
+        k.add(kind(64, 0), 1 << 20);
+        k.sub(kind(64, 0), 1 << 20);
+        assert_eq!(
+            k.line(),
+            "; texture objects, MB (made): targets 32 (2), storage 4 (1), read only 0 (0); by shape: 32 for 2 of \
+             1920x1080x1 m1 f10 fl1, 4 for 1 of 960x1080x1 m1 f10 fl4"
+        );
+    }
 
     #[test]
     fn overlapping_builds_count_once() {
