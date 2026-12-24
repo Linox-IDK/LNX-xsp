@@ -25,6 +25,8 @@ pub(crate) mod notice;
 pub mod perf;
 mod picture;
 pub use picture::Art;
+mod stand_in;
+pub use stand_in::StandIn;
 mod store;
 mod wipe;
 pub use wipe::Wipe;

@@ -109,6 +109,37 @@ impl Art {
             .map(|image| Art(std::sync::Arc::new(image)))
     }
 
+    /// The picture made to fill `width` x `height`, its shape kept and its
+    /// middle in the middle, with how much each pixel covers.
+    pub(super) fn sized(&self, width: u32, height: u32) -> Vec<[u8; 4]> {
+        let image = &*self.0;
+        let own = [image.width as f32, image.height as f32];
+        let k = (own[0] / width as f32).min(own[1] / height as f32);
+        let from = [(own[0] - width as f32 * k) / 2.0, (own[1] - height as f32 * k) / 2.0];
+        // The picture's pixels under one of the new ones: at least one.
+        let span = |side: usize, n: u32| {
+            let begin = (from[side] + n as f32 * k).round().min(own[side] - 1.0) as usize;
+            let end = (from[side] + (n + 1) as f32 * k).round().min(own[side]) as usize;
+            begin..end.max(begin + 1)
+        };
+        let mut out = Vec::with_capacity((width * height) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                let (mut sum, mut all) = ([0u32; 4], 0);
+                for row in span(1, y) {
+                    for at in span(0, x).map(|x| row * image.width as usize + x) {
+                        let [r, g, b] = image.pixels[at].map(u32::from);
+                        let cover = image.cover.as_ref().map_or(255, |c| u32::from(c[at]));
+                        sum = [sum[0] + r, sum[1] + g, sum[2] + b, sum[3] + cover];
+                        all += 1;
+                    }
+                }
+                out.push(sum.map(|v| ((v + all / 2) / all) as u8));
+            }
+        }
+        out
+    }
+
     /// The artist's line.
     pub fn credit(&self) -> Option<&str> {
         self.0.credit.as_deref()

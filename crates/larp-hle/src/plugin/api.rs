@@ -96,6 +96,14 @@ pub struct Host {
     /// It has nothing to click on.
     pub show_beside: extern "C" fn(panel: *const Panel),
     pub hide_beside: extern "C" fn(),
+
+    // Later still ([`Host::has_replace`]).
+    /// From now on, whenever the title reads the texture `key` out of `store`
+    /// (as for [`Host::title_picture`]), it gets the picture file at `path`
+    /// instead, made to fill it. Nothing on the disk is changed. 1 if it will;
+    /// 0 for a file that is no picture, or a texture this cannot be done with. What the
+    /// title has read already stays as it is: [`Start`] is the time to call it.
+    pub replace_picture: extern "C" fn(store: Text, key: u64, path: Text) -> u32,
 }
 
 pub const MOST_PICTURES: usize = 64;
@@ -107,8 +115,24 @@ impl Host {
     /// # Safety
     /// `host` is what [`Start`] was given.
     pub unsafe fn has_previews(host: *const Host) -> bool {
+        // SAFETY: the caller's.
+        unsafe { Host::reaches(host, std::mem::offset_of!(Host, replace_picture)) }
+    }
+
+    /// Whether [`Host::replace_picture`] is there.
+    ///
+    /// # Safety
+    /// As [`Host::has_previews`].
+    pub unsafe fn has_replace(host: *const Host) -> bool {
+        // SAFETY: the caller's.
+        unsafe { Host::reaches(host, std::mem::size_of::<Host>()) }
+    }
+
+    /// # Safety
+    /// As [`Host::has_previews`].
+    unsafe fn reaches(host: *const Host, size: usize) -> bool {
         // SAFETY: the first field, which is always there.
-        unsafe { (*host.cast::<u32>()) as usize >= std::mem::size_of::<Host>() }
+        unsafe { (*host.cast::<u32>()) as usize >= size }
     }
 }
 
@@ -247,8 +271,9 @@ const _: () = {
     use std::mem::{offset_of, size_of};
     assert!(size_of::<Text>() == 16 && size_of::<Hot>() == 20 && size_of::<Input>() == 12);
     assert!(size_of::<Plugin>() == 24 && offset_of!(Plugin, step) == 8);
-    assert!(size_of::<Host>() == 160 && offset_of!(Host, log) == 56);
+    assert!(size_of::<Host>() == 168 && offset_of!(Host, log) == 56);
     assert!(offset_of!(Host, title_picture) == 120);
+    assert!(offset_of!(Host, replace_picture) == 160);
     assert!(size_of::<Panel>() == 48 && offset_of!(Panel, items) == 8);
     assert!(
         size_of::<Item>() == 88 && offset_of!(Item, text) == 56 && offset_of!(Item, picture) == 80
