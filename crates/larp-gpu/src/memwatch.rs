@@ -61,15 +61,8 @@ fn warns(commit_free: u64, ran: bool, since: Option<Duration>) -> bool {
 }
 
 fn warning(commit_free: u64) -> crate::overlay::Panel {
-    use crate::overlay::{Band, Panel, Row, Span, Tone};
-    let line = |text: String, tone| Row { band: Band::Plain, spans: vec![Span { column: 1, text, tone }] };
-    Panel {
-        columns: 62,
-        rows: vec![
-            line(format!("PC memory nearly full: {commit_free} MB left."), Tone::Heading),
-            line("Close browsers and other programs, or the game may crash.".to_owned(), Tone::Text),
-        ],
-    }
+    let what = format!("PC memory nearly full: {commit_free} MB left.");
+    crate::overlay::notice::warning(&what, "Close browsers and other programs, or the game may crash.")
 }
 
 /// This process's memory: working set and private bytes in MB, page faults so far.

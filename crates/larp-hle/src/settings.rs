@@ -23,48 +23,17 @@
 //! at the launch by its environment variable and is in neither the file nor
 //! the menu (`larp_game::settings::Setting::at_launch`).
 
-mod file;
 mod menu;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use larp_game::hooks::SettingsManager;
-use larp_game::settings::{BLOCK_SIZE, Kind, Page, SETTINGS, Setting, Target, When, size, size_of};
+use larp_game::settings::file::{self, save};
+use larp_game::settings::{BLOCK_SIZE, Kind, Pick, SETTINGS, Setting, Target, When, parse, setting_with_hdr_steps, size, size_of};
 
-pub use menu::{BACK, CONFIRM, DOWN, FIRST_PERSON, LEFT, NEXT_PAGE, PREV_PAGE, RIGHT, TOGGLE, UP, capture, click_header, input, typed};
-
-/// An option's value: one of its choices, or `None`, the title's own (the
-/// layer's, for one of the layer's options).
-type Pick = Option<usize>;
-
-fn setting_with_hdr_steps(def: &'static Setting) -> &'static Setting {
-    use larp_game::settings::Choice;
-    let (start, end) = match def.key {
-        "hdr_paper_white" => (80, 2000),
-        "hdr_peak" => (200, 2000),
-        "hdr_full_frame" => (100, 2000),
-        "hdr_black_floor" => (0, 1000),
-        _ => return def,
-    };
-    let black_floor = def.key == "hdr_black_floor";
-    let is_switch = matches!(def.target, Target::Switch(..));
-    let choices: Vec<Choice> = (start..=end).enumerate().map(|(index, nits)| {
-        let text = if black_floor { format!("{:.4}", f64::from(nits) / 10_000.0) } else { nits.to_string() };
-        Choice {
-            text: Box::leak(text.into_boxed_str()),
-            value: if is_switch { index as f64 } else { f64::from(nits) },
-        }
-    }).collect();
-    let mut def = *def;
-    if let Target::Switch(var, _, default) = def.target {
-        let values: Vec<&'static str> = choices.iter().map(|choice| choice.text).collect();
-        def.target = Target::Switch(var, Box::leak(values.into_boxed_slice()), default);
-    }
-    def.choices = Box::leak(choices.into_boxed_slice());
-    Box::leak(Box::new(def))
-}
+pub use menu::{BACK, CONFIRM, DOWN, FIRST_PERSON, LEFT, NEXT_PAGE, PREV_PAGE, RIGHT, TOGGLE, UP, capture, click, input, typed};
 
 struct Opt {
     def: &'static Setting,
@@ -181,28 +150,6 @@ fn state() -> std::sync::MutexGuard<'static, Option<State>> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// The choice of `s` whose text is `value` (any case) or whose number it
-/// is; `Some(None)` for `default`, `None` if it is neither.
-fn parse(s: &Setting, value: &str) -> Option<Pick> {
-    if value.eq_ignore_ascii_case("default") {
-        return Some(None);
-    }
-    // GIMZZY: the Xbox icons were called `off` before V4.5.
-    let value = if s.key == "key_icons" && value.eq_ignore_ascii_case("off") { "xbox" } else { value };
-    if let Some(i) = s
-        .choices
-        .iter()
-        .position(|c| c.text.eq_ignore_ascii_case(value))
-    {
-        return Some(Some(i));
-    }
-    let n = value.parse::<f64>().ok()?;
-    s.choices
-        .iter()
-        .position(|c| (c.value - n).abs() < 1e-4)
-        .map(Some)
-}
-
 /// The environment's value for `s`, if a variable fixes it.
 fn env(s: &Setting) -> Option<(String, f64)> {
     let var = s.env?;
@@ -317,7 +264,10 @@ fn ours(target: Target, value: Option<f64>) {
         Target::FirstPerson => crate::firstperson::set(value == Some(1.0)),
         Target::Fov => crate::fov::set(value.unwrap_or(1.0) as f32),
         Target::Speckle => larp_gpu::planes::ask_speckle(value.unwrap_or(1.0) >= 0.5),
-        Target::Theme(which) => larp_gpu::overlay::set_theme(usize::from(which), value.unwrap_or(0.0) as usize),
+        Target::Theme(which) => {
+            let default = if which == 1 { larp_gpu::overlay::CRIMSON } else { 0 };
+            larp_gpu::overlay::set_theme(usize::from(which), value.map_or(default, |v| v as usize));
+        }
         Target::TextureCache => larp_gpu::mips::set_kept_mips_cap(value.unwrap_or(0.0) as u64),
         Target::MemorySaver => larp_gpu::memory_saver::set(match value {
             Some(1.0) => Some(false),
@@ -380,13 +330,6 @@ fn ours_status(target: Target) -> String {
         Target::TextureDetail => larp_gpu::cardmem::texture_drop_status(),
         Target::Field { .. } | Target::OutputSize { .. } | Target::RayTracing | Target::Graphics => String::new(),
     }
-}
-
-/// Writes the file's text, through a new file put in its place.
-fn save(path: &Path, text: &str) -> std::io::Result<()> {
-    let new = path.with_extension("ini.new");
-    std::fs::write(&new, text)?;
-    std::fs::rename(&new, path)
 }
 
 /// Reads the settings file at `path`, writing it with its defaults first

@@ -28,32 +28,6 @@
 > Ray tracing
 = Engine
 > Motor
-= Controller, camera and mouse.
-> Mando, cámara y ratón.
-= Off unless turned on here. Takes effect at the next start.
-> Apagado salvo que lo actives aquí. Se aplica en el próximo inicio.
-= Other things.
-> Otras cosas.
-= How the menu and panels look.
-> Aspecto del menú y los paneles.
-= Read in the title's code.
-> Leído en el código del juego.
-= LNX-xsp fixes. Default: as extra-env.txt. Next start.
-> Arreglos de LNX-xsp. Por defecto: según extra-env.txt. Próximo inicio.
-= The game's shadows. Effect not confirmed for all.
-> Las sombras del juego. Efecto no confirmado en todos.
-= Lighting, fog and reflections. Effect not confirmed for all.
-> Luz, niebla y reflejos. Efecto no confirmado en todos.
-= Textures and their distances. Effect not confirmed for all.
-> Texturas y sus distancias. Efecto no confirmado en todos.
-= Objects, trees, hair, vehicles. Effect not confirmed for all.
-> Objetos, árboles, pelo, vehículos. Efecto no confirmado en todos.
-= The game's water. Effect not confirmed for all.
-> El agua del juego. Efecto no confirmado en todos.
-= The game's ray tracing. Effect not confirmed for all.
-> El ray tracing del juego. Efecto no confirmado en todos.
-= The game's engine switches. Effect not confirmed for all.
-> Opciones del motor del juego. Efecto no confirmado en todos.
 = Restart now
 > Reiniciar ahora
 = Click again to restart
@@ -62,8 +36,6 @@
 > Salir del juego
 = Click again to quit
 > Pulsa otra vez para salir
-= settings
-> ajustes
 = environment
 > entorno
 = now, resets
@@ -252,8 +224,8 @@
 > Fotogramas por segundo que busca el juego: el intervalo que pide y el paso mínimo de su reloj.
 = Upscaler
 > Escalador
-= What upscales the picture: NVIDIA DLSS, or AMD FSR (FSR 4 on the AMD cards that have it, else FSR 3.1), in place of the title's own, which renders at two thirds of the output size (off). dlss-rr: DLSS Ray Reconstruction (denoises and upscales from the G-buffer's guides; Super Resolution stands in where they or the camera are missing).
-> Qué escala la imagen: NVIDIA DLSS o AMD FSR (FSR 4 en las tarjetas AMD que lo tienen, si no FSR 3.1), en lugar del propio del juego, que renderiza a dos tercios de la salida (apagado). dlss-rr: DLSS Ray Reconstruction (limpia y escala con las guías del G-buffer; Super Resolution lo sustituye donde faltan o falta la cámara).
+= What upscales the picture: NVIDIA DLSS, or AMD FSR (FSR 4 on the AMD cards that have it, else FSR 3.1), in place of the title's own, which renders at two thirds of the output size (off). dlss-rr: DLSS Ray Reconstruction (denoises and upscales from the G-buffer's guides; Super Resolution stands in where they or the camera are missing). xess: Intel XeSS, on any card, untested; needs libxess.dll of Intel's XeSS SDK in a folder xess beside this program.
+> Qué escala la imagen: NVIDIA DLSS o AMD FSR (FSR 4 en las tarjetas AMD que lo tienen, si no FSR 3.1), en lugar del propio del juego, que renderiza a dos tercios de la salida (apagado). dlss-rr: DLSS Ray Reconstruction (limpia y escala con las guías del G-buffer; Super Resolution lo sustituye donde faltan o falta la cámara). xess: Intel XeSS, en cualquier tarjeta, sin probar; necesita libxess.dll del SDK XeSS de Intel en una carpeta xess junto a este programa.
 = Upscaler mode
 > Modo del escalador
 = Render size while DLSS or FSR upscales, each side as a part of the output's: native (DLAA with DLSS, native AA with FSR) 1, quality 0.667, balanced 0.58, performance 0.5, ultra performance 0.333, to the nearest multiple of 16 pixels. Native looks best and costs the most.
@@ -888,8 +860,8 @@
 > MB/fotog.
 = CPU (game)
 > CPU (juego)
-=   limited by
->   limitado por
+= limited by
+> limitado por
 = CPU / sync
 > CPU / sincro
 = FG off
@@ -902,10 +874,10 @@
 > RAM (usada)
 = VRAM used
 > VRAM usada
-=   aim / budget
->   meta / límite
-= ! OVER BUDGET BY
-> ! SOBRE LÍMITE POR
+= aim / budget
+> meta / límite
+= OVER BUDGET BY
+> SOBRE LÍMITE POR
 = lower textures or res
 > baja texturas o resolución
 = shared
@@ -964,8 +936,6 @@
 > 8 GB
 = 12 GB
 > 12 GB
-= Compiling pipelines
-> Compilando pipelines
 = Language of the F10 menu (not the game's: Game language).
 > Idioma del menú F10 (no el del juego: Idioma del juego).
 = spanish
@@ -976,3 +946,49 @@
 > alemán
 = italian
 > italiano
+= Display
+> Pantalla
+= Upscaling & frames
+> Escalado y cuadros
+= Performance
+> Rendimiento
+= Video memory
+> Memoria de vídeo
+= Picture effects
+> Efectos de imagen
+= World detail
+> Detalle del mundo
+= Menu & language
+> Menú e idioma
+= Fixes
+> Correcciones
+= The game's own setting: its effect is not confirmed.
+> Ajuste del propio juego: su efecto no está confirmado.
+= Building shaders
+> Creando shaders
+= Almost done
+> Casi listo
+= less than a minute left
+> menos de un minuto
+= about {} min left
+> faltan unos {} min
+= The menu answers when this is done.
+> El menú responderá al terminar.
+= Load
+> Carga
+= Memory
+> Memoria
+= crimson
+> carmesí
+= Anisotropic filtering
+> Filtrado anisotrópico
+= 16x keeps signs, roads, floors and walls sharp when seen at a low angle, for a little GPU time (LNX_ANISO). Off: the game's own, lower levels. Takes effect at the next start.
+> 16x mantiene nítidos los carteles, calles, suelos y paredes vistos en ángulo bajo, por un poco de tiempo de GPU (LNX_ANISO). Apagado: los niveles del juego, más bajos. Se aplica en el próximo inicio.
+= Smooth frame pacing
+> Ritmo de cuadros uniforme
+= When the PC does not reach the frame-rate cap, frames are shown at an even interval instead of each when it is ready: less stutter for a little of the frame rate, 8 % at the worst (LNX_FRAME_PACING). Rests while frame generation runs.
+> Cuando el PC no llega al límite de cuadros, se muestran a intervalos iguales y no en cuanto están listos: menos tirones por algo menos de cuadros por segundo, un 8 % como mucho (LNX_FRAME_PACING). En pausa mientras hay generación de cuadros.
+= Raw reflections
+> Reflejos en bruto
+= Untested. For strong cards, and only with the upscaler on dlss-rr: reflections are traced at the full render size and cleaned by DLSS Ray Reconstruction alone, not by the game's own filter, for sharper ones. Costs frame rate and video memory (LNX_RAW_REFLECTIONS). Takes effect at the next start.
+> Sin probar. Para tarjetas potentes, y solo con el upscaler en dlss-rr: los reflejos se trazan al tamaño completo de renderizado y los limpia solo DLSS Ray Reconstruction, no el filtro del juego, para que sean más nítidos. Cuesta rendimiento y memoria de vídeo (LNX_RAW_REFLECTIONS). Se aplica en el próximo inicio.

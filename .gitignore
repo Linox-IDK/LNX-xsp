@@ -16,3 +16,9 @@ CREDITS*.txt
 webhook.url
 report.dat
 !launcher/bin/extra-env.txt
+
+# The launcher art is not ours to share: a local file beside the built launcher, never committed.
+launcher-art/
+launcher/app/**/*.jpg
+launcher/app/**/*.webp
+launcher/app/gen/

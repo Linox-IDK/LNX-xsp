@@ -359,8 +359,8 @@ fn menu_input(pad: PadState, keys: Vec<KeyState>) -> (PadState, Vec<KeyState>) {
     if menu::capture(|| mnk::down_now(&keys)) {
         held = 0;
     }
-    if let Some(button) = mnk::clicked_menu_button() {
-        menu::click_header(button);
+    if let Some(on) = mnk::clicked_on_menu() {
+        menu::click(on);
     }
     menu::typed(&keys.iter().map(|k| k.virtual_key).collect::<Vec<_>>());
     let taken = menu::input(held, anything);
