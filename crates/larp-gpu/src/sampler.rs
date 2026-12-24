@@ -27,9 +27,13 @@ struct Fields {
 }
 
 impl Fields {
-    fn host(&self) -> D3D12_SAMPLER_DESC {
+    /// `one_tap_point`: an anisotropic point sampler of one tap reads one
+    /// texel; as an anisotropic one the host would smooth it.
+    /// (After larp-more-better and VODKA, GPL-3.0.)
+    fn host(&self, one_tap_point: bool) -> D3D12_SAMPLER_DESC {
         let linear = |f: u32| u32::from(f == 1 || f == 3);
-        let aniso = self.mag >= 2 || self.min >= 2;
+        let one_texel = one_tap_point && self.mag == 2 && self.min == 2 && self.anisotropy <= 1;
+        let aniso = (self.mag >= 2 || self.min >= 2) && !one_texel;
         // The console compares when the instruction says so, with the
         // sampler's function; the host needs a comparison sampler for that.
         // A sampler given a real test (less ... greater-or-equal) is one;
@@ -88,6 +92,10 @@ fn level_bias(first: f32, second: f32) -> f32 {
 /// minimum and maximum LOD, LOD bias, secondary bias, anisotropy, its bias
 /// and threshold, comparison, border color, then tuning words.
 pub(crate) fn console(words: &[u32; 27]) -> D3D12_SAMPLER_DESC {
+    console_with(words, one_tap_point())
+}
+
+fn console_with(words: &[u32; 27], one_tap_point: bool) -> D3D12_SAMPLER_DESC {
     let f = |i: usize| f32::from_bits(words[i]);
     Fields {
         mag: words[1],
@@ -102,7 +110,85 @@ pub(crate) fn console(words: &[u32; 27]) -> D3D12_SAMPLER_DESC {
         compare: words[16],
         border: [f(17), f(18), f(19), f(20)],
     }
-    .host()
+    .host(one_tap_point)
+}
+
+/// `LNX_ONE_TAP_POINT` (on unless `0`): see [`Fields::host`].
+fn one_tap_point() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("LNX_ONE_TAP_POINT").is_ok_and(|v| v.trim() == "0"))
+}
+
+/// The anisotropy of a sampler with this filter, `own` the title's, with at least `least` asked
+/// for (`LNX_ANISO`).
+fn anisotropy(filter: D3D12_FILTER, own: u32, least: u32) -> u32 {
+    if filter == D3D12_FILTER_ANISOTROPIC && own > 1 { own.max(least) } else { own }
+}
+
+/// `desc`, a sampler the title makes while it runs, at the anisotropy asked for (`LNX_ANISO`,
+/// the title's own unset). Only samplers that take more than one tap already are raised. The
+/// static samplers of the title's shaders (five of 25 are anisotropic) keep their level: they
+/// are part of the pipelines, which would all be built again.
+pub(crate) fn filtered(mut desc: D3D12_SAMPLER_DESC) -> D3D12_SAMPLER_DESC {
+    static LEAST: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    // The title's levels seen (a bit each), for one line a level.
+    static SEEN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let least = *LEAST.get_or_init(|| std::env::var("LNX_ANISO").map_or(0, |v| parse_aniso(&v)));
+    let own = desc.MaxAnisotropy;
+    desc.MaxAnisotropy = anisotropy(desc.Filter, own, least);
+    if desc.Filter == D3D12_FILTER_ANISOTROPIC {
+        let bit = 1 << own.min(31);
+        if SEEN.fetch_or(bit, std::sync::atomic::Ordering::Relaxed) & bit == 0 {
+            tracing::info!(own, made = desc.MaxAnisotropy, "sampler: anisotropic filtering, the title's level and ours (LNX_ANISO)");
+        }
+    }
+    desc
+}
+
+/// The level `LNX_ANISO` names: 2 to 16; anything else none.
+fn parse_aniso(v: &str) -> u32 {
+    v.trim().parse().ok().filter(|n| (2..=16).contains(n)).unwrap_or(0)
+}
+
+#[cfg(test)]
+mod filter_tests {
+    use super::*;
+
+    /// A console sampler's words: magnification, minification, mip filter, anisotropy.
+    fn words(mag: u32, min: u32, mip: u32, anisotropy: u32) -> [u32; 27] {
+        let mut w = [0; 27];
+        (w[1], w[2], w[3], w[13]) = (mag, min, mip, anisotropy);
+        w[10] = 12.0f32.to_bits();
+        w
+    }
+
+    #[test]
+    fn an_anisotropic_point_sampler_of_one_tap_reads_one_texel() {
+        let one = console_with(&words(2, 2, 1, 1), true);
+        assert_eq!((one.Filter, one.MaxAnisotropy), (D3D12_FILTER_MIN_MAG_MIP_POINT, 1));
+        let linear_mips = console_with(&words(2, 2, 2, 1), true);
+        assert_eq!(linear_mips.Filter, D3D12_FILTER_MIN_MAG_POINT_MIP_LINEAR);
+        assert_eq!(console_with(&words(2, 2, 2, 1), false).Filter, D3D12_FILTER_ANISOTROPIC, "switched off");
+        assert_eq!(console_with(&words(2, 2, 2, 4), true).Filter, D3D12_FILTER_ANISOTROPIC, "more taps");
+        assert_eq!(console_with(&words(3, 3, 2, 1), true).Filter, D3D12_FILTER_ANISOTROPIC, "bilinear");
+    }
+
+    #[test]
+    fn only_samplers_that_filter_anisotropically_are_raised() {
+        assert_eq!(anisotropy(D3D12_FILTER_ANISOTROPIC, 4, 16), 16);
+        assert_eq!(anisotropy(D3D12_FILTER_ANISOTROPIC, 2, 8), 8);
+        assert_eq!(anisotropy(D3D12_FILTER_ANISOTROPIC, 16, 8), 16, "never lowered");
+        assert_eq!(anisotropy(D3D12_FILTER_ANISOTROPIC, 1, 16), 1, "one tap asked for");
+        assert_eq!(anisotropy(D3D12_FILTER_ANISOTROPIC, 4, 0), 4, "switched off");
+        assert_eq!(anisotropy(D3D12_FILTER_COMPARISON_ANISOTROPIC, 4, 16), 4);
+        assert_eq!(anisotropy(D3D12_FILTER_MINIMUM_ANISOTROPIC, 4, 16), 4);
+        assert_eq!(anisotropy(D3D12_FILTER_MIN_MAG_MIP_LINEAR, 1, 16), 1);
+    }
+
+    #[test]
+    fn the_switch_names_a_level() {
+        assert_eq!(["16", " 8 ", "0", "", "1", "32", "on"].map(parse_aniso), [16, 8, 0, 0, 0, 0, 0]);
+    }
 }
 
 #[cfg(test)]

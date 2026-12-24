@@ -618,6 +618,16 @@ pub const SETTINGS: &[Setting] = &[
         env: Some("LARP_KEY_ICONS"),
     },
     Setting {
+        key: "anisotropic_filtering",
+        page: Page::Picture,
+        label: "Anisotropic filtering",
+        about: "16x keeps signs, roads, floors and walls sharp when seen at a low angle, for a little GPU time (LNX_ANISO). Off: the game's own, lower levels. Takes effect at the next start.",
+        target: Target::Switch("LNX_ANISO", &["0", "8", "16"], "off"),
+        choices: &[c("off", 0.0), c("8x", 1.0), c("16x", 2.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
         key: "save_vram",
         page: Page::Extras,
         label: "Save video memory",
