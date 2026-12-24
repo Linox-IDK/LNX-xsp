@@ -89,6 +89,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 pub(crate) mod bytes;
+mod pack;
 
 use crate::cardmem::AliasMode;
 use windows::Win32::Graphics::Direct3D12::{
@@ -449,43 +450,22 @@ fn lay_out(
     }
     /// Largest first, each at the lowest offset (0, or the end of one
     /// placed) where everything placed that it would overlap shares a page
-    /// with it; only the members `keep` says. Each heap's (from, to, member),
-    /// and each member's offset.
-    fn pack(
+    /// with it; only the members `keep` says ([`pack::pack`]). With
+    /// `search` the smallest of several orders ([`pack::search`]).
+    fn pack_ones(
         ones: &[One],
         shares: &[Vec<bool>],
         allow: &dyn Fn(usize, usize) -> u64,
         heaps_n: usize,
+        search: bool,
         keep: impl Fn(usize) -> bool,
-    ) -> (Vec<Vec<(u64, u64, usize)>>, Vec<u64>) {
+    ) -> pack::Packed {
         let mut order: Vec<usize> = (0..ones.len()).filter(|&i| keep(i)).collect();
         order.sort_by_key(|&i| (std::cmp::Reverse(ones[i].size), ones[i].address));
-        let mut placed: Vec<Vec<(u64, u64, usize)>> = vec![Vec::new(); heaps_n];
-        let mut ends: Vec<Vec<u64>> = vec![vec![0]; heaps_n];
-        let mut offsets = vec![0u64; ones.len()];
-        for &i in &order {
-            let one = &ones[i];
-            let there = &mut placed[one.heap];
-            let at = ends[one.heap]
-                .iter()
-                .map(|&end| end.next_multiple_of(one.alignment))
-                .find(|&at| {
-                    there.iter().all(|&(from, to, j)| {
-                        to <= at
-                            || from >= at + one.size
-                            || (shares[i][j] && to.min(at + one.size) - from.max(at) <= allow(i, j))
-                    })
-                })
-                .unwrap_or(0);
-            offsets[i] = at;
-            there.push((at, at + one.size, i));
-            let end = at + one.size;
-            let ends = &mut ends[one.heap];
-            if let Err(spot) = ends.binary_search(&end) {
-                ends.insert(spot, end);
-            }
-        }
-        (placed, offsets)
+        let items: Vec<pack::Item> =
+            ones.iter().map(|o| pack::Item { size: o.size, alignment: o.alignment, heap: o.heap }).collect();
+        let most = |i: usize, j: usize| if shares[i][j] { allow(i, j) } else { 0 };
+        if search { pack::search(&items, &most, heaps_n, &order) } else { pack::pack(&items, &most, heaps_n, &order) }
     }
     /// A heap's size and alignment for what is placed in it.
     fn heap_size(ones: &[One], there: &[(u64, u64, usize)]) -> (u64, u64) {
@@ -594,7 +574,8 @@ fn lay_out(
     // is held to its common console bytes, scaled to the host size
     // (`LARP_ALIAS_OVERLAP_LIMIT=1` turns it on; off by default).
     let limit = alias_overlap_limit();
-    let common: Vec<Vec<u64>> = if limit {
+    let orders = alias_orders();
+    let common: Vec<Vec<u64>> = if limit || orders == Orders::Report {
         let mut on_page: HashMap<[usize; 2], Vec<(usize, usize, usize)>> = HashMap::new();
         for (i, one) in ones.iter().enumerate() {
             for &(page, lo, hi) in &one.spans {
@@ -615,14 +596,28 @@ fn lay_out(
     } else {
         Vec::new()
     };
-    let allow = |i: usize, j: usize| -> u64 {
-        if !limit {
-            return u64::MAX;
-        }
-        allowed_overlap(common[i][j], ones[i].bytes, ones[i].size, ones[j].bytes, ones[j].size)
-    };
+    let held_to_common =
+        |i: usize, j: usize| allowed_overlap(common[i][j], ones[i].bytes, ones[i].size, ones[j].bytes, ones[j].size);
+    let allow = |i: usize, j: usize| -> u64 { if limit { held_to_common(i, j) } else { u64::MAX } };
     let heaps_n = if one_heap { 1 } else { 3 };
-    let (placed, offsets) = pack(&ones, &shares, &allow, heaps_n, |_| true);
+    if orders == Orders::Report {
+        let at = std::time::Instant::now();
+        let mb = |allow: &dyn Fn(usize, usize) -> u64, search| {
+            pack_ones(&ones, &shares, allow, heaps_n, search, |_| true).bytes >> 20
+        };
+        tracing::info!(
+            "alias pool, what other layouts would take (LNX_ALIAS_ORDERS=report, none used): any overlap of members that \
+             share a page: largest first {} MB, several orders {} MB; overlap held to common console bytes \
+             (LARP_ALIAS_OVERLAP_LIMIT=1): largest first {} MB, several orders {} MB; worked out in {} ms",
+            mb(&|_, _| u64::MAX, false),
+            mb(&|_, _| u64::MAX, true),
+            mb(&held_to_common, false),
+            mb(&held_to_common, true),
+            at.elapsed().as_millis(),
+        );
+    }
+    let search = orders == Orders::On;
+    let pack::Packed { placed, offsets, .. } = pack_ones(&ones, &shares, &allow, heaps_n, search, |_| true);
     let flags: [D3D12_HEAP_FLAGS; 3] = if one_heap {
         [D3D12_HEAP_FLAG_NONE; 3]
     } else {
@@ -691,8 +686,11 @@ fn lay_out(
     }
     // The textures alone, as `textures` packs them (it leaves the buffers
     // out of the layout, which is the same packing).
-    let textures_pack =
-        plan_only.then(|| pack(&ones, &shares, &allow, heaps_n, |i| ones[i].desc.Dimension != D3D12_RESOURCE_DIMENSION_BUFFER));
+    let textures_pack = plan_only.then(|| {
+        let textures = |i: usize| ones[i].desc.Dimension != D3D12_RESOURCE_DIMENSION_BUFFER;
+        let packed = pack_ones(&ones, &shares, &allow, heaps_n, search, textures);
+        (packed.placed, packed.offsets)
+    });
     let held_textures: u64 = if let Some((textures, _)) = &textures_pack {
         textures.iter().filter(|t| !t.is_empty()).map(|t| heap_size(&ones, t).0).sum()
     } else if !buffers {
@@ -1344,6 +1342,32 @@ fn is_shoreline_float_pair(a: &D3D12_RESOURCE_DESC, b: &D3D12_RESOURCE_DESC) -> 
         && target.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D
         && storage.Flags == D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS
         && target.Flags == (D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET | D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS)
+}
+
+/// `LNX_ALIAS_ORDERS`: the pool is laid out largest first (unset); `1`: the
+/// smallest layout of several orders ([`pack::search`]), so other members
+/// overlap than before; `report`: laid out as unset, and what the others
+/// would take is said.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Orders {
+    Off,
+    Report,
+    On,
+}
+
+fn alias_orders() -> Orders {
+    static MODE: std::sync::OnceLock<Orders> = std::sync::OnceLock::new();
+    *MODE.get_or_init(|| {
+        let mode = match std::env::var("LNX_ALIAS_ORDERS").as_deref().map(str::trim) {
+            Ok("1") => Orders::On,
+            Ok("report") => Orders::Report,
+            _ => Orders::Off,
+        };
+        if mode == Orders::On {
+            tracing::info!("alias pool: laid out in the smallest of several orders (LNX_ALIAS_ORDERS=1)");
+        }
+        mode
+    })
 }
 
 fn alias_overlap_limit() -> bool {
