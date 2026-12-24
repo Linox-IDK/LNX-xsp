@@ -371,6 +371,15 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_made_smaller_is_the_mean_of_what_is_under_it() {
+        let art = Art::of((0..64 * 64).map(|i| if (i + i / 64) % 2 == 0 { [0; 3] } else { [200; 3] }).collect(), 64);
+        let mut panel = Panel::new(16.0, 16.0);
+        panel.items.push(Item::Art { at: [0.0, 0.0, 16.0, 16.0], art, look: 0.5 });
+        let p = raster(&panel, 1.0);
+        assert!(p.pixels.iter().all(|c| *c == [100; 3]), "{:?}", &p.pixels[..4]);
+    }
+
+    #[test]
     fn what_reaches_past_the_panel_is_cut() {
         let mut panel = Panel::new(30.0, 20.0);
         panel.fill([-20.0, -20.0, 200.0, 200.0], Ink::White);

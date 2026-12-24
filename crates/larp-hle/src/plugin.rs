@@ -161,6 +161,8 @@ unsafe fn start(
         show_beside,
         hide_beside,
         replace_picture,
+        show_low,
+        hide_low,
     }));
     let mut plugin = api::Plugin::default();
     // SAFETY: the version is this one, so this is its signature.
@@ -306,6 +308,22 @@ extern "C" fn show_beside(panel: *const api::Panel) {
     if SHOWS.load(Ordering::Acquire) {
         overlay::show_beside(panel);
     }
+}
+
+extern "C" fn show_low(panel: *const api::Panel, left: f32, bottom: f32) {
+    // SAFETY: as in `show`.
+    let Some(panel) = (unsafe { panel.as_ref() }) else {
+        return;
+    };
+    // SAFETY: as above.
+    let panel = unsafe { of_plugin(panel, &pictures()) };
+    // Not a number is 0: `max` takes the other.
+    let away = |v: f32| v.max(0.0).min(LARGEST);
+    overlay::show_low(panel, away(left), away(bottom));
+}
+
+extern "C" fn hide_low() {
+    overlay::hide_low();
 }
 
 fn pictures() -> MutexGuard<'static, Vec<(u32, Art)>> {
@@ -664,8 +682,9 @@ mod tests {
     /// in memory, mapped from a copy in
     /// `LNX_IMAGES`, and nothing if not given. None of the title's code runs:
     /// there are no steps. `LNX_PLUGIN_PRESSES=<what to press>`, words of
-    /// `up down left right confirm next previous wait` with a comma between,
-    /// and `shot:<name>` for a bitmap of the picture in `LNX_PANEL_SHOTS`.
+    /// `up down left right confirm next previous back key wait` with a comma
+    /// between, and `shot:<name>` for a bitmap of the picture in
+    /// `LNX_PANEL_SHOTS`, `LNX_PANEL_SIZE=<width>x<height>` or 1920x1080.
     /// What it replaces of the title's textures is said.
     #[test]
     fn a_real_plugin_starts_and_opens() {
@@ -721,6 +740,7 @@ mod tests {
                 "confirm" => api::CONFIRM,
                 "next" => api::NEXT_PAGE,
                 "previous" => api::PREV_PAGE,
+                "back" => api::BACK,
                 _ => 0,
             };
             if word == "wait" {
@@ -730,11 +750,17 @@ mod tests {
             if press != 0 {
                 poll(press, api::ANYTHING);
             }
+            if word == "key" {
+                poll(0, api::KEY | api::ANYTHING);
+            }
             poll(0, 0);
             if let (Some(name), Some(folder)) =
                 (word.strip_prefix("shot:"), given("LNX_PANEL_SHOTS"))
             {
-                overlay::save_output(1920, 1080, &folder.join(format!("{name}.bmp")));
+                let size = std::env::var("LNX_PANEL_SIZE").ok();
+                let size = size.as_deref().and_then(|s| s.split_once('x'));
+                let (w, h) = size.map_or((1920, 1080), |(w, h)| (w.parse().unwrap(), h.parse().unwrap()));
+                overlay::save_output(w, h, &folder.join(format!("{name}.bmp")));
             }
         }
         assert_eq!(poll(api::BACK, api::ANYTHING), 1);
