@@ -28,6 +28,15 @@ The previous LNX-xsp code (the VIctory-based one) is kept on the [`deprecated`](
 
 ## What's new
 
+**In development (not released yet):**
+
+- **Launcher (new):** replaces every `.cmd` file, with presets from Low-end PC to PS5 Pro.
+- **Simpler F10** menu, with search.
+- **Fixes:** glass and water reflections; better use of video memory with ray tracing.
+- **DualShock 4:** the light bar follows the game, with smooth fades.
+- **Stutter recorder:** notes each stutter with its likely cause (`LNX_STUTTERS=0` turns it off).
+- **Experimental, off by default:** Reflex 2, raw reflections, XeSS (needs Intel's library) and a gentle texture memory cleanup.
+
 **LNX-xsp 1.2.0** (16 Dec 2026): DLSS 5 and a cleaner F10, with a ready-to-run Windows package on the [releases page](https://github.com/Linox-IDK/LNX-xsp/releases). The first start compiles shaders once (the launcher says if it will).
 
 - **DLSS 5 Neural Rendering (experimental, RTX 50):** NVIDIA's AI lighting and skin/material detail over the picture. F10 > Upscaling: turn it on, pick a **strength** (low to full) and a **quality** (full, balanced, fast: fast runs the AI on a smaller picture and keeps your full-size detail). Needs the upscaler on DLSS, frame generation off, and NVIDIA's `nvngx_dlssnr.dll` in `bin\dlss` (not shipped). Costs FPS.

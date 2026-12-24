@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased (24 Dec 2026)
+Not released; parts are untested in game.
+
+- **Launcher (new):** replaces every `.cmd` file, with presets from Low-end PC to PS5 Pro.
+- **Simpler F10** menu, with search.
+- **Fixes:** glass and water reflections; better use of video memory with ray tracing.
+- **DualShock 4:** the light bar follows the game, with smooth fades.
+- **Stutter recorder:** notes each stutter with its likely cause (`LNX_STUTTERS=0` turns it off).
+- **Experimental, off by default:** Reflex 2, raw reflections, XeSS (needs Intel's library) and a gentle texture memory cleanup.
+
 ## Unreleased
 ### Added
 - The launcher does what the `.cmd` files did, and is what a package starts from (`LNX-xsp.exe`): folders, a safe start, a start with a detailed log, the intro video, the ultrawide mod, checks and fixes for this PC, the NVIDIA driver setting, when shaders are built and how long is left, settings as a file, a summary of each run, and problem reports.
