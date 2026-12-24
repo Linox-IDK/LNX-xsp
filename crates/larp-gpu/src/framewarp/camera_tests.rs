@@ -6,10 +6,11 @@ fn camera_controls_default_to_full_and_reject_nonfinite_values() {
     let full = CameraTuning {
         orbit: 1.0,
         stick_pitch: 1.0,
+        steady: false,
     };
     assert_eq!(CameraTuning::parse(None, None, false), full);
     // In place unless asked, as a movement shows near things twice.
-    let turned = CameraTuning { orbit: 0.0, stick_pitch: 1.0 };
+    let turned = CameraTuning { orbit: 0.0, stick_pitch: 1.0, steady: false };
     assert_eq!(CameraTuning::parse(None, None, true), turned);
     assert_eq!(CameraTuning::parse(Some("1"), None, true), full);
     for invalid in ["", "bad", "NaN", "inf", "-inf", "1e999"] {
@@ -19,14 +20,16 @@ fn camera_controls_default_to_full_and_reject_nonfinite_values() {
         CameraTuning::parse(Some(" -0.4 "), Some("2"), false),
         CameraTuning {
             orbit: 0.0,
-            stick_pitch: 1.0
+            stick_pitch: 1.0,
+            steady: false,
         }
     );
     assert_eq!(
         CameraTuning::parse(Some(" 0.25 "), Some("-1"), false),
         CameraTuning {
             orbit: 0.25,
-            stick_pitch: 0.0
+            stick_pitch: 0.0,
+            steady: false,
         }
     );
 }
