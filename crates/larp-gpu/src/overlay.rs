@@ -1,8 +1,8 @@
 //! Panels of text the layer draws over the frame it presents: the settings
 //! menu (`larp_hle::settings`) in the middle, the performance panel
 //! ([`perf`]) in the top left corner, and the pipelines' progress
-//! (`crate::pipeline`) in the middle of the top, each shown and hidden on
-//! its own.
+//! (`crate::pipeline`) in the middle of the top, and a plugin's low on the
+//! left, each shown and hidden on its own.
 //! Drawn on the host side, at the output size, after the title's frame is
 //! copied into the swap chain's buffer.
 //!
@@ -41,18 +41,20 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 /// A place a panel is drawn at, each with a panel of its own: the middle
 /// of the output (the menu's, [`show`]), its top left corner
-/// ([`show_in_corner`]), the middle of its top ([`show_at_top`]), and left of
-/// the panel in the middle ([`show_beside`]).
+/// ([`show_in_corner`]), the middle of its top ([`show_at_top`]), left of
+/// the panel in the middle ([`show_beside`]), and so far from the bottom left
+/// corner ([`show_low`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Place {
     Middle = 0,
     Corner = 1,
     Top = 2,
     Beside = 3,
+    Low = 4,
 }
 
 /// In the order they are drawn: where the middle's is, the one beside it goes by.
-const PLACES: [Place; 4] = [Place::Middle, Place::Corner, Place::Top, Place::Beside];
+const PLACES: [Place; 5] = [Place::Middle, Place::Corner, Place::Top, Place::Beside, Place::Low];
 
 /// A place's panel: whether it shows, and the panel with its number (one
 /// more at each show, over all places).
@@ -61,7 +63,7 @@ struct Slot {
     panel: Mutex<Option<(u64, Panel)>>,
 }
 
-static SLOTS: [Slot; 4] = [const { Slot { shown: AtomicBool::new(false), panel: Mutex::new(None) } }; 4];
+static SLOTS: [Slot; 5] = [const { Slot { shown: AtomicBool::new(false), panel: Mutex::new(None) } }; 5];
 /// Whether any panel shows: the one thing the present reads while none does.
 static SHOWN: AtomicBool = AtomicBool::new(false);
 /// Held while a place's flag and [`SHOWN`] change together, so that one
@@ -104,6 +106,37 @@ pub fn show_beside(panel: Panel) {
 /// Shows no panel beside the middle's from the next present on.
 pub fn hide_beside() {
     take_away(Place::Beside);
+}
+
+/// Where the panel of [`show_low`] is: from the output's left and from its
+/// bottom, before scaling.
+static LOW_AT: Mutex<[f32; 2]> = Mutex::new([0.0; 2]);
+
+/// Shows `panel` on the left from the next present on, in place of the one
+/// there: its bottom left corner `left` and `bottom` from the output's, before
+/// scaling. Only while no panel is in the middle: that one, or the one beside
+/// it, could lie on it.
+pub fn show_low(panel: Panel, left: f32, bottom: f32) {
+    *LOW_AT.lock().unwrap_or_else(|e| e.into_inner()) = [left.max(0.0), bottom.max(0.0)];
+    put(Place::Low, panel);
+}
+
+/// Shows no panel there from the next present on.
+pub fn hide_low() {
+    take_away(Place::Low);
+}
+
+/// Where a picture of `size` for [`show_low`] goes on an output of
+/// `width` x `height`, if there is room.
+fn low_at(size: (u32, u32), width: u32, height: u32) -> Option<(u32, u32)> {
+    let [left, bottom] = LOW_AT.lock().unwrap_or_else(|e| e.into_inner()).map(|v| (v * low_scale(height)).round() as u32);
+    let y = height.checked_sub(size.1.checked_add(bottom)?)?;
+    (left.checked_add(size.0)? <= width).then_some((left, y))
+}
+
+/// As the title's own things there: one for each 1080 rows.
+fn low_scale(height: u32) -> f32 {
+    height as f32 / 1080.0
 }
 
 /// Shows `panel` in the top left corner from the next present on, in place
@@ -423,7 +456,7 @@ pub fn save_bitmap(panel: &Panel, scale: f32, path: &std::path::Path) {
 }
 
 /// [`save_bitmap`] of an output `width` x `height`, with the panel in the
-/// middle and the one beside it where they show (tests).
+/// middle and the one beside it, or the low one, where they show (tests).
 #[doc(hidden)]
 pub fn save_output(width: u32, height: u32, path: &std::path::Path) {
     let shown = |place: Place| {
@@ -438,7 +471,15 @@ pub fn save_output(width: u32, height: u32, path: &std::path::Path) {
             out.pixels[at..at + from.len()].copy_from_slice(from);
         }
     };
-    let Some(middle) = shown(Place::Middle) else { return };
+    let Some(middle) = shown(Place::Middle) else {
+        let Some(low) = shown(Place::Low) else { return };
+        let drawn = draw::raster(&low, low_scale(height));
+        if let Some((x, y)) = low_at((drawn.width, drawn.height), width, height) {
+            lay(&drawn, x, y);
+        }
+        write_bitmap(&out, path);
+        return;
+    };
     let scale = middle_scale(&middle, width, height);
     let drawn = draw::raster(&middle, scale);
     let (left, top) = ((width - drawn.width) / 2, (height - drawn.height) / 2);
@@ -509,6 +550,20 @@ mod place_tests {
     }
 
     #[test]
+    fn a_low_panel_keeps_its_place_at_every_height() {
+        *LOW_AT.lock().unwrap() = [30.0, 240.0];
+        let at = |w: u32, h: u32| {
+            let s = low_scale(h);
+            low_at(((300.0 * s) as u32, (80.0 * s) as u32), w, h)
+        };
+        assert_eq!(at(1920, 1080), Some((30, 760)));
+        assert_eq!(at(3840, 2160), Some((60, 1520)));
+        assert_eq!(at(5120, 1440), Some((40, 1440 - 320 - 106)));
+        assert_eq!(low_at((300, 900), 1920, 1080), None, "too high");
+        assert_eq!(low_at((1900, 80), 1920, 1080), None, "too wide");
+    }
+
+    #[test]
     fn a_panel_beside_the_menu_fits_or_is_left_out() {
         let (menu, beside) = (Panel::new(900.0, 784.0), Panel::new(440.0, 784.0));
         let at = |w: u32, h: u32| {
@@ -533,7 +588,7 @@ mod copy {
     use windows::Win32::Graphics::Dxgi::Common::*;
 
     use super::wipe::{From, Part, Running, parts, strip};
-    use super::{BESIDE, PLACES, Panel, Picture, Place, SLOTS, Texel, beside_scale, encode, middle_scale, picture};
+    use super::{BESIDE, PLACES, Panel, Picture, Place, SLOTS, Texel, beside_scale, encode, low_at, low_scale, middle_scale, picture};
 
     /// A picture in an upload buffer, laid out as a texture.
     type Laid = (ID3D12Resource, D3D12_PLACED_SUBRESOURCE_FOOTPRINT);
@@ -592,7 +647,7 @@ mod copy {
         ((dpi as f32 / 96.0 * AT_96_DPI * stretch * 8.0).round() / 8.0).clamp(0.5, 4.0)
     }
 
-    static DRAWN: [Mutex<Option<Drawn>>; 4] = [const { Mutex::new(None) }; 4];
+    static DRAWN: [Mutex<Option<Drawn>>; 5] = [const { Mutex::new(None) }; 5];
 
     fn texel(format: DXGI_FORMAT) -> Option<Texel> {
         Some(match format {
@@ -651,9 +706,13 @@ mod copy {
         if place == Place::Beside && middle.is_none() {
             return None;
         }
+        if place == Place::Low && SLOTS[Place::Middle as usize].shown.load(std::sync::atomic::Ordering::Acquire) {
+            return None;
+        }
         let scale_of = |panel: &Panel| match place {
             Place::Middle => Some(middle_scale(panel, width, height)),
             Place::Beside => beside_scale(panel, middle?.0, middle?.2),
+            Place::Low => Some(low_scale(height)),
             Place::Corner | Place::Top => {
                 // As the monitor's text, less where the panel would not fit.
                 let room = |out: u32, len: f32| out as f32 * 0.98 / (len + 2.0 * CORNER_INSET);
@@ -679,7 +738,7 @@ mod copy {
             }
             d.number = number;
             d.scale = scale;
-            d.inset = if matches!(place, Place::Middle | Place::Beside) { 0 } else { (CORNER_INSET * scale) as u32 };
+            d.inset = if matches!(place, Place::Middle | Place::Beside | Place::Low) { 0 } else { (CORNER_INSET * scale) as u32 };
         }
         let (buffer, footprint) = d.buffer.as_ref()?;
         let f = footprint.Footprint;
@@ -695,6 +754,7 @@ mod copy {
                 let (left, top, scale, ..) = middle?;
                 (left.checked_sub(f.Width + (BESIDE * scale) as u32)?, top.min(height - f.Height))
             }
+            Place::Low => low_at((f.Width, f.Height), width, height)?,
         };
         if place == Place::Middle {
             *super::PLACED_AT.lock().unwrap_or_else(|e| e.into_inner()) = Some((x, y, d.scale, width, height));

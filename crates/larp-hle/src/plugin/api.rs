@@ -104,6 +104,15 @@ pub struct Host {
     /// 0 for a file that is no picture, or a texture this cannot be done with. What the
     /// title has read already stays as it is: [`Start`] is the time to call it.
     pub replace_picture: extern "C" fn(store: Text, key: u64, path: Text) -> u32,
+
+    // And later ([`Host::has_low`]).
+    /// Shows a third panel on the left of the picture, or in place of the one
+    /// there: its bottom left corner is `left` and `bottom` away from the
+    /// picture's. It is of its own: [`Host::hide`] leaves it, and it is not
+    /// seen while a menu is in the middle, the layer's or the plugin's. It has
+    /// nothing to click on.
+    pub show_low: extern "C" fn(panel: *const Panel, left: f32, bottom: f32),
+    pub hide_low: extern "C" fn(),
 }
 
 pub const MOST_PICTURES: usize = 64;
@@ -124,6 +133,15 @@ impl Host {
     /// # Safety
     /// As [`Host::has_previews`].
     pub unsafe fn has_replace(host: *const Host) -> bool {
+        // SAFETY: the caller's.
+        unsafe { Host::reaches(host, std::mem::offset_of!(Host, show_low)) }
+    }
+
+    /// Whether [`Host::show_low`] and [`Host::hide_low`] are there.
+    ///
+    /// # Safety
+    /// As [`Host::has_previews`].
+    pub unsafe fn has_low(host: *const Host) -> bool {
         // SAFETY: the caller's.
         unsafe { Host::reaches(host, std::mem::size_of::<Host>()) }
     }
@@ -271,9 +289,9 @@ const _: () = {
     use std::mem::{offset_of, size_of};
     assert!(size_of::<Text>() == 16 && size_of::<Hot>() == 20 && size_of::<Input>() == 12);
     assert!(size_of::<Plugin>() == 24 && offset_of!(Plugin, step) == 8);
-    assert!(size_of::<Host>() == 168 && offset_of!(Host, log) == 56);
+    assert!(size_of::<Host>() == 184 && offset_of!(Host, log) == 56);
     assert!(offset_of!(Host, title_picture) == 120);
-    assert!(offset_of!(Host, replace_picture) == 160);
+    assert!(offset_of!(Host, replace_picture) == 160 && offset_of!(Host, show_low) == 168);
     assert!(size_of::<Panel>() == 48 && offset_of!(Panel, items) == 8);
     assert!(
         size_of::<Item>() == 88 && offset_of!(Item, text) == 56 && offset_of!(Item, picture) == 80

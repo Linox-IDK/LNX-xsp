@@ -47,6 +47,9 @@ pub(super) fn next_number() -> u64 {
     NUMBER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
+/// So many of a picture's pixels, each way, are looked at for one of a panel's.
+const MOST_UNDER_ONE: u32 = 6;
+
 /// A picture a panel has a place for ([`super::Item::Art`]). Copies are of the one picture.
 #[derive(Clone)]
 pub struct Art(std::sync::Arc<Image>);
@@ -162,10 +165,21 @@ impl Art {
         let left = (iw - size.0 as f32 * k) / 2.0;
         let top = (ih * look - size.1 as f32 * k / 2.0).clamp(0.0, (ih - size.1 as f32 * k).max(0.0));
         let pixel = |v: f32, of: u32| (v.max(0.0) as u32).min(of - 1);
-        let (px, py) = (pixel(left + (x as f32 + 0.5) * k, image.width), pixel(top + (y as f32 + 0.5) * k, image.height));
-        let at = (py * image.width + px) as usize;
+        // Made smaller, a pixel is of all those under it, or of some all over them.
+        let each = (k as u32).clamp(1, MOST_UNDER_ONE);
+        let place = |n: i32, i: u32| (n as f32 + (i as f32 + 0.5) / each as f32) * k;
+        let (mut sum, mut cover) = ([0u32; 3], 0u32);
+        for j in 0..each {
+            let row = pixel(top + place(y, j), image.height) * image.width;
+            for i in 0..each {
+                let at = (row + pixel(left + place(x, i), image.width)) as usize;
+                sum = std::array::from_fn(|n| sum[n] + u32::from(image.pixels[at][n]));
+                cover += image.cover.as_ref().map_or(255, |c| u32::from(c[at]));
+            }
+        }
+        let all = each * each;
         // Low bits dropped: fewer colours for the HDR encoder to work out.
-        (image.pixels[at].map(|c| c & 0xFC), image.cover.as_ref().map_or(1.0, |c| f32::from(c[at]) / 255.0))
+        (sum.map(|c| (c / all) as u8 & 0xFC), cover as f32 / (255 * all) as f32)
     }
 
     #[cfg(test)]

@@ -161,6 +161,8 @@ unsafe fn start(
         show_beside,
         hide_beside,
         replace_picture,
+        show_low,
+        hide_low,
     }));
     let mut plugin = api::Plugin::default();
     // SAFETY: the version is this one, so this is its signature.
@@ -255,6 +257,8 @@ const _: () = {
 extern "C" fn log(level: u32, line: api::Text) {
     // SAFETY: the interface's: readable during the call.
     let line = unsafe { line.get() };
+    #[cfg(test)]
+    eprintln!("plugin: {line}");
     match level {
         0 => tracing::debug!("plugin: {line}"),
         1 => tracing::info!("plugin: {line}"),
@@ -304,6 +308,22 @@ extern "C" fn show_beside(panel: *const api::Panel) {
     if SHOWS.load(Ordering::Acquire) {
         overlay::show_beside(panel);
     }
+}
+
+extern "C" fn show_low(panel: *const api::Panel, left: f32, bottom: f32) {
+    // SAFETY: as in `show`.
+    let Some(panel) = (unsafe { panel.as_ref() }) else {
+        return;
+    };
+    // SAFETY: as above.
+    let panel = unsafe { of_plugin(panel, &pictures()) };
+    // Not a number is 0: `max` takes the other.
+    let away = |v: f32| v.max(0.0).min(LARGEST);
+    overlay::show_low(panel, away(left), away(bottom));
+}
+
+extern "C" fn hide_low() {
+    overlay::hide_low();
 }
 
 fn pictures() -> MutexGuard<'static, Vec<(u32, Art)>> {
@@ -641,20 +661,6 @@ mod tests {
         std::fs::remove_file(text).unwrap();
     }
 
-    /// A program file as the loader lays it out in memory.
-    fn mapped(file: &[u8]) -> &'static [u8] {
-        let word = |at: usize| u32::from_le_bytes(file[at..at + 4].try_into().unwrap()) as usize;
-        let half = |at: usize| u16::from_le_bytes(file[at..at + 2].try_into().unwrap()) as usize;
-        let pe = word(0x3C);
-        let mut image = vec![0u8; word(pe + 0x50)];
-        let sections = pe + 24 + half(pe + 20);
-        for s in (0..half(pe + 6)).map(|i| sections + i * 40) {
-            let (to, len, from) = (word(s + 12), word(s + 16).min(word(s + 8)), word(s + 20));
-            image[to..to + len].copy_from_slice(&file[from..from + len]);
-        }
-        image.leak()
-    }
-
     /// Held by a test that says where the title's drive is: there is one for all.
     static DRIVE: Mutex<()> = Mutex::new(());
 
@@ -673,10 +679,12 @@ mod tests {
 
     /// `LNX_PLUGIN_DLL=<a plugin>`: it starts, takes its key, and shows and
     /// hides its menu. `LNX_TITLE_EXE=<the title's program>` is what it finds
-    /// in memory, and nothing if not given. None of the title's code runs:
+    /// in memory, mapped from a copy in
+    /// `LNX_IMAGES`, and nothing if not given. None of the title's code runs:
     /// there are no steps. `LNX_PLUGIN_PRESSES=<what to press>`, words of
-    /// `up down left right confirm next previous wait` with a comma between,
-    /// and `shot:<name>` for a bitmap of the picture in `LNX_PANEL_SHOTS`.
+    /// `up down left right confirm next previous back key wait` with a comma
+    /// between, and `shot:<name>` for a bitmap of the picture in
+    /// `LNX_PANEL_SHOTS`, `LNX_PANEL_SIZE=<width>x<height>` or 1920x1080.
     /// What it replaces of the title's textures is said.
     #[test]
     fn a_real_plugin_starts_and_opens() {
@@ -692,7 +700,15 @@ mod tests {
         let hash = title
             .as_ref()
             .map_or("00".into(), |t| blake3::hash(t).to_hex().to_string());
-        let image = title.map_or(&[][..], |t| mapped(&t));
+        // As a run has it: by the same loader, which changes some of the code.
+        let image = title.map_or(&[][..], |t| {
+            let title = larp_loader::prepare(&t).unwrap();
+            let folder = given("LNX_IMAGES").expect("LNX_IMAGES: a folder for the loader's copy");
+            let image = larp_loader::load(&title, &folder).unwrap();
+            assert!(larp_loader::title_tls_index().is_some_and(|i| i != 0));
+            // SAFETY: just mapped, and it stays for good.
+            unsafe { std::slice::from_raw_parts(image.base() as *const u8, image.info().size_of_image as usize) }
+        });
         if let Some(f) = larp_game::hooks::hooks(&hash).and_then(|h| h.script_interpreter) {
             assert_eq!(&image[f.rva..][..f.entry.len()], f.entry);
         }
@@ -724,6 +740,7 @@ mod tests {
                 "confirm" => api::CONFIRM,
                 "next" => api::NEXT_PAGE,
                 "previous" => api::PREV_PAGE,
+                "back" => api::BACK,
                 _ => 0,
             };
             if word == "wait" {
@@ -733,11 +750,17 @@ mod tests {
             if press != 0 {
                 poll(press, api::ANYTHING);
             }
+            if word == "key" {
+                poll(0, api::KEY | api::ANYTHING);
+            }
             poll(0, 0);
             if let (Some(name), Some(folder)) =
                 (word.strip_prefix("shot:"), given("LNX_PANEL_SHOTS"))
             {
-                overlay::save_output(1920, 1080, &folder.join(format!("{name}.bmp")));
+                let size = std::env::var("LNX_PANEL_SIZE").ok();
+                let size = size.as_deref().and_then(|s| s.split_once('x'));
+                let (w, h) = size.map_or((1920, 1080), |(w, h)| (w.parse().unwrap(), h.parse().unwrap()));
+                overlay::save_output(w, h, &folder.join(format!("{name}.bmp")));
             }
         }
         assert_eq!(poll(api::BACK, api::ANYTHING), 1);
