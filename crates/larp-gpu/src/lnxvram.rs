@@ -20,6 +20,8 @@
 //! holding textures after 10 passes is given up (its textures are ones
 //! compaction may not move). Counted, and said with the line.
 
+mod gentle;
+
 use std::sync::Mutex;
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -64,6 +66,10 @@ pub(crate) fn start() {
         crate::stall::on_exit(|| line(true));
         if mode() == Mode::On {
             let spawned = std::thread::Builder::new().name("lnx-vram-compact".into()).spawn(|| {
+                if gentle::on() && !crate::texheap::make::recycle_on() {
+                    tracing::info!("lnx-vram (LNX_VRAM_GENTLE=1): compaction in small steps from the card's target on (LNX_VRAM_CALM is not used)");
+                    gentle::run();
+                }
                 let mut c = Compactor::default();
                 loop {
                     std::thread::sleep(Duration::from_secs(1));
@@ -295,6 +301,13 @@ pub(crate) fn victims(fills: &[(usize, u64)], block: u64, reserve: u64, movable:
     sparse.into_iter().take(n.min(DRAIN_MOST)).map(|(_, id)| id).collect()
 }
 
+/// The bytes taken in each heap under half full that would not empty, as not
+/// all in it is `movable`.
+fn held_by_others(fills: &[(usize, u64)], block: u64, movable: &std::collections::HashMap<usize, u64>) -> Vec<u64> {
+    let stuck = |id: usize, t: u64| movable.get(&id).copied().unwrap_or(0) + (64 << 10) < t;
+    fills.iter().filter(|&&(id, t)| t < block / 2 && stuck(id, t)).map(|&(_, t)| t).collect()
+}
+
 fn line(exit: bool) {
     static LAST: Mutex<u64> = Mutex::new(0);
     let mb = |b: u64| b >> 20;
@@ -302,6 +315,7 @@ fn line(exit: bool) {
         tracing::info!("lnx-vram (LNX_VRAM): no streamed texture placed yet");
         return;
     };
+    let held = held_by_others(&fills, crate::texheap::block(), &crate::mips::movable_by_heap());
     let fills: Vec<u64> = fills.into_iter().map(|(_, t)| t).collect();
     let reserve = crate::cardmem::figures().map_or(0, |f| f.reserve());
     let p = plan(&fills, crate::texheap::block(), reserve);
@@ -345,14 +359,15 @@ fn line(exit: bool) {
             if order_on() { "on" } else { "off" },
             if calm_on() { "on" } else { "off" },
             CALM_IDLE.load(std::sync::atomic::Ordering::Relaxed)
-        )
+        ) + &if gentle::on() { gentle::words() } else { String::new() }
     } else {
         String::new()
     };
     tracing::info!(
         "lnx-vram (LNX_VRAM={}){}: card {figures}; streamed texture heaps {} x {} MB = {} MB, textures {} MB, holes {} MB \
          ({}%); heaps by fill <25% {}, 25-50% {}, 50-75% {}, >=75% {}; compaction would empty {} heaps ({} MB given back) by \
-         copying {} MB; most it would have given back so far {} MB{compacted}",
+         copying {} MB; heaps under half full that hold a texture compaction may not move {} ({} MB in them); most it would \
+         have given back so far {} MB{compacted}",
         if mode() == Mode::On { "1" } else { "report" },
         if exit { " at exit" } else { "" },
         p.blocks,
@@ -368,6 +383,8 @@ fn line(exit: bool) {
         p.freeable,
         mb(p.freeable * crate::texheap::block()),
         mb(p.moved),
+        held.len(),
+        mb(held.iter().sum()),
         mb(most_freed),
     );
 }
@@ -402,6 +419,13 @@ mod tests {
         let mut some = all.clone();
         some.insert(4, 4 * MB);
         assert_eq!(victims(&fills, 64 * MB, 0, &some), vec![3]);
+    }
+
+    #[test]
+    fn a_sparse_heap_is_held_by_what_may_not_move() {
+        let movable = [(1, 10 * MB), (2, 4 * MB)].into_iter().collect();
+        let fills = [(1, 10 * MB), (2, 6 * MB), (3, 2 * MB), (4, 50 * MB), (5, 0)];
+        assert_eq!(held_by_others(&fills, 64 * MB, &movable), [6 * MB, 2 * MB]);
     }
 
     #[test]

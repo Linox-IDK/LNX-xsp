@@ -433,6 +433,8 @@ pub(crate) struct Hosted {
     /// The texture and its bytes on the card, once made; `None` inside:
     /// the host had no memory for it.
     made: OnceLock<Option<(ID3D12Resource, u64)>>,
+    /// [`Hosted::heap`]'s answer (0: in no pool heap).
+    heap: OnceLock<usize>,
     /// The kind of event that made it (not [`AGAIN`]), or [`MIP_HANDLE`].
     kind: usize,
     /// It has had a drain: it is in the shader-read state.
@@ -522,6 +524,7 @@ impl Hosted {
             desc,
             title: shape.desc,
             made: OnceLock::new(),
+            heap: OnceLock::new(),
             kind,
             ready: AtomicBool::new(false),
             sent: AtomicU64::new(0),
@@ -609,7 +612,9 @@ impl Hosted {
                     None => {
                         let Some(texture) = crate::resource::placed_host_texture(&self.title) else {
                             crate::texheap::make::end(false, &self.desc);
-                            NOT_MADE.fetch_add(1, Relaxed);
+                            if !crate::texheap::is_fitting() {
+                                NOT_MADE.fetch_add(1, Relaxed);
+                            }
                             return None;
                         };
                         (texture, None)
@@ -677,6 +682,22 @@ impl Hosted {
         MADE_HERE.set(false);
         let texture = self.texture(by);
         (texture, MADE_HERE.replace(false))
+    }
+
+    /// For a move of its texture (`crate::mips::relocate`): described as it
+    /// is, made at once where a heap in use has room, else none.
+    pub(crate) fn elsewhere(&self, shape: &Shape) -> Option<Arc<Hosted>> {
+        let new = Hosted::for_handle(shape)?;
+        new.present.store(self.present.load(Relaxed), Relaxed);
+        crate::texheap::fitting(|| new.texture(Maker::Thread).is_some()).then_some(new)
+    }
+
+    /// The pool heap its texture is in, once made (`crate::texheap::heap_of`;
+    /// a texture never changes its heap, so it is asked once).
+    pub(crate) fn heap(&self) -> Option<usize> {
+        let texture = self.made()?;
+        let heap = *self.heap.get_or_init(|| crate::texheap::heap_of(texture).unwrap_or(0));
+        (heap != 0).then_some(heap)
     }
 
     /// The texture if it was made.
