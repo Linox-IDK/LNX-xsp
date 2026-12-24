@@ -12,6 +12,7 @@
 - `launcher/package.ps1` puts a Windows package together.
 
 ### Fixed
+- Stutters of 15 to 80 ms while driving into new places: a small table the game reads from a texture was fetched back from the graphics card, and the game's other background work stood waiting for it. The layer already had the same bytes in memory and now uses them (`LNX_ROWS_FIRST=0` for the old way).
 - A crash as the first frames were drawn: a routine of ours placed in the middle of one of the game's functions was called with an uneven stack. Every such routine now gets an even one.
 - Sun shadows are no longer ragged and grainy with DLSS, FSR or XeSS when "Temporal anti-aliasing" is 0 or "Skip the game's TAA" is on: both are ignored while an upscaler runs, because they stopped the camera jitter and the moving shadow noise it needs. Without an upscaler, 0 still turns it off (`LNX_TAA_GUARD=0` for the old way).
 - A full queue of recording work waits for room instead of losing an entry, which froze the game until its watchdog closed it about 30 s later (`LNX_RECORD_QUEUE=0` for the old way). The log says how full the queue gets.
