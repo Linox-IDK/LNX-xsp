@@ -192,17 +192,31 @@ thread_local! {
 static JOINS: Mutex<Vec<Join>> = Mutex::new(Vec::new());
 
 /// The title's main thread begins to wait for a graph.
+#[inline]
 pub(crate) fn join_begins(place: u64, from: u64) {
     if on() {
-        let _ = JOIN.try_with(|j| j.set(Join { from, to: 0, place, pools: crate::joinwake::snapshot() }));
+        begun(place, from);
     }
 }
 
+// (Out of line: with the switch off the title's wait pays one load.)
+#[cold]
+#[inline(never)]
+fn begun(place: u64, from: u64) {
+    let _ = JOIN.try_with(|j| j.set(Join { from, to: 0, place, pools: crate::joinwake::snapshot() }));
+}
+
 /// And has it.
+#[inline]
 pub(crate) fn join_ends(to: u64) {
-    if !on() {
-        return;
+    if on() {
+        ended(to);
     }
+}
+
+#[cold]
+#[inline(never)]
+fn ended(to: u64) {
     let join = JOIN.try_with(Cell::take).unwrap_or_default();
     if join.from != 0 && to.saturating_sub(join.from) >= LONG_MS * ticks_per_ms() {
         JOINS.lock().unwrap_or_else(|e| e.into_inner()).push(Join { to, ..join });
