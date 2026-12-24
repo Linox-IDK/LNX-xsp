@@ -244,9 +244,34 @@ const VODKA: &[&str] = &[
     "d4f7cbbbf181e452",
 ];
 
-/// Whether program `hash`'s replacement is switched off: one of [`VODKA`]
+/// Of [`VODKA`], those their authors no longer ship (VODKA issues 16, 31, 63,
+/// 109, 663, 675): the translation is used unless `LNX_WITHDRAWN_SHADERS=1`.
+///
+/// The five pixel programs draw materials (foliage, hair, and in 43e24028 the
+/// buildings, props and roads) and read the draw's user data at a row the
+/// driver knows. NVIDIA's gives some such programs the values of an earlier
+/// draw: objects black, flashing or with another's material. The translation
+/// adds a word the host sets to 0 to the row (`larp_shader::emit::USER_ZERO`);
+/// these files do not. The compute one is a march of the fog's local lights
+/// that left bright blocks in it.
+const WITHDRAWN: &[&str] = &[
+    "2d0cace65bc05bb2", "43e24028d4a1faef", "43fc2af1f70920f1", "6539386abadf88c7",
+    "64ea0f3428db6a24", "6697dff15287e544",
+];
+
+/// Whether program `hash`'s replacement is switched off: one of
+/// [`WITHDRAWN`] without `LNX_WITHDRAWN_SHADERS=1`, one of [`VODKA`]
 /// with `LARP_VODKA_SHADERS=0`, or listed in `LARP_SHADER_SKIP=<hash>,<hash>`.
 fn skipped(hash: &str) -> bool {
+    static WITHDRAWN_USED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let used = *WITHDRAWN_USED.get_or_init(|| {
+        let on = std::env::var("LNX_WITHDRAWN_SHADERS").is_ok_and(|v| v.trim() == "1");
+        tracing::info!(on, "shader replacements: the {} their authors withdrew (LNX_WITHDRAWN_SHADERS)", WITHDRAWN.len());
+        on
+    });
+    if withdrawn(hash, used) {
+        return true;
+    }
     static SKIP: std::sync::OnceLock<(bool, Vec<String>)> = std::sync::OnceLock::new();
     let (vodka_off, list) = SKIP.get_or_init(|| {
         let off = std::env::var("LARP_VODKA_SHADERS").is_ok_and(|v| matches!(v.trim(), "0" | "off"));
@@ -256,6 +281,11 @@ fn skipped(hash: &str) -> bool {
         (off, list)
     });
     (*vodka_off && VODKA.contains(&hash)) || list.iter().any(|h| h == hash)
+}
+
+/// Whether `hash` is one of [`WITHDRAWN`] and those are not `used`.
+fn withdrawn(hash: &str, used: bool) -> bool {
+    !used && WITHDRAWN.contains(&hash)
 }
 
 /// The usable file for program `hash` of `stage`.
@@ -971,6 +1001,47 @@ pub(crate) fn report() {
 
 // Ported by hand from gamingwithhomie/larp#521 (its third commit adds this to a `mod tests`
 // this tree does not have).
+#[cfg(test)]
+mod withdrawn_tests {
+    use super::{VODKA, WITHDRAWN, withdrawn};
+
+    #[test]
+    fn withdrawn_replacements_are_left_to_the_translation_unless_asked_for() {
+        assert!(withdrawn("43e24028d4a1faef", false));
+        assert!(!withdrawn("43e24028d4a1faef", true));
+        assert!(!withdrawn("d4f7cbbbf181e452", false), "the road, which was mended");
+        assert!(WITHDRAWN.iter().all(|h| VODKA.contains(h)));
+    }
+
+    /// A material pass drawn with mesh shaders must not read user data at a row the driver knows
+    /// (`WITHDRAWN`). The two others read theirs so but are not materials: the final picture's
+    /// full-screen pass and the light grid's, both drawn with vertex programs.
+    #[test]
+    fn a_pixel_replacement_that_reads_plain_user_data_rows_is_withdrawn_or_no_material() {
+        const NO_MATERIAL: [&str; 2] = ["7c649c422f6208e4", "c3f65a5eb6b8cbb3"];
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shaders/replace");
+        let text = |p: &std::path::Path| std::fs::read_to_string(p).unwrap();
+        let foliage = text(&folder.join("prop_foliage_gbuffer.hlsli"));
+        let mut seen = 0;
+        for entry in std::fs::read_dir(&folder).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            let Some(hash) = name.strip_suffix(".pixel.hlsl") else { continue };
+            seen += 1;
+            let mut code = text(&path);
+            if code.contains("prop_foliage_gbuffer.hlsli") {
+                code += &foliage;
+            }
+            let plain = code
+                .lines()
+                .map(|l| l.split("//").next().unwrap_or(""))
+                .any(|l| l.contains("ud[2].") || l.contains("ud[2]") && l.contains('='));
+            assert!(!plain || withdrawn(hash, false) || NO_MATERIAL.contains(&hash), "{name}");
+        }
+        assert!(seen >= 8, "{seen}");
+    }
+}
+
 #[cfg(test)]
 mod replacement_guards {
     #[test]
