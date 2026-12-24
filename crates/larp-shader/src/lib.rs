@@ -119,4 +119,5 @@ pub const SWITCHES: &[&str] = &[
     "LARP_NO_VIGNETTE",
     "LARP_SHADER_LOOP_LIMIT",
     "LARP_SHADER_OPT",
+    "LARP_UNIFORM_LOOPS",
 ];

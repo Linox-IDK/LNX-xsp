@@ -489,6 +489,38 @@ impl Tree {
     }
 }
 
+/// `LARP_UNIFORM_LOOPS` (default on; `0` as before): a value taken out of a loop that lanes leave
+/// on different turns is not taken for one value of the wave ([`Alike::at`]). Read once.
+fn uniform_loops() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LARP_UNIFORM_LOOPS").ok().is_none_or(|v| v.trim() != "0"))
+}
+
+/// What is one value in every lane that computes it at the same time ([`Module::wave_alike`]).
+struct Alike {
+    /// By instruction.
+    values: Vec<bool>,
+    /// By instruction: its block (`usize::MAX`: none).
+    block: Vec<usize>,
+    /// The loops, and whether lanes may leave one on different turns.
+    loops: Vec<(Vec<bool>, bool)>,
+}
+
+impl Alike {
+    /// Whether `v` is one value in the lanes of a wave that read it in block `b`. A loop's value
+    /// is, for those that made it on the same turn: where lanes leave on different turns, each
+    /// takes its own turn's value out.
+    fn at(&self, v: V, b: usize) -> bool {
+        let V::Inst(i) = v else { return true };
+        let made = self.block[i as usize];
+        self.values[i as usize]
+            && (made == b
+                || made == usize::MAX
+                || b == usize::MAX
+                || !self.loops.iter().any(|(blocks, apart)| *apart && blocks[made] && !blocks[b]))
+    }
+}
+
 struct RawRead {
     inst: u32,
     func: u32,
@@ -1407,7 +1439,9 @@ impl Module {
         let Op::Call(f, _) = &self.insts[i as usize].op else {
             return false;
         };
-        self.funcs[*f as usize].name == "dx.op.waveReadLaneFirst.i32"
+        // Read in a loop that lanes leave on different turns, it is one value for a turn only:
+        // `fold_uniform_wave_reads` tells the two apart.
+        !uniform_loops() && self.funcs[*f as usize].name == "dx.op.waveReadLaneFirst.i32"
     }
 
     /// The constant `x` of the integer type `ty`, kept sign-extended as
@@ -6288,21 +6322,48 @@ impl Module {
         self.call(block, fn_v, call_args)
     }
 
-    /// Computes which SSA values are guaranteed wave-uniform across all active lanes.
-    fn wave_uniform_set(&self) -> Vec<bool> {
-        let mut uni = vec![false; self.insts.len()];
+    /// The natural loops: which blocks each holds.
+    fn loop_blocks(&self, tree: &Tree) -> Vec<Vec<bool>> {
+        let mut loops = Vec::new();
+        for &header in &tree.order {
+            let mut work: Vec<usize> = tree.preds[header]
+                .iter()
+                .copied()
+                .filter(|&p| Self::dominates(&tree.idom, header, p))
+                .collect();
+            if work.is_empty() {
+                continue;
+            }
+            let mut held = vec![false; self.blocks.len()];
+            held[header] = true;
+            while let Some(b) = work.pop() {
+                if !std::mem::replace(&mut held[b], true) {
+                    work.extend(&tree.preds[b]);
+                }
+            }
+            loops.push(held);
+        }
+        loops
+    }
+
+    /// Computes which SSA values are guaranteed wave-uniform across all active lanes, `turns`:
+    /// minding the loops that lanes leave on different turns (`LARP_UNIFORM_LOOPS`).
+    fn wave_alike(&self, turns: bool) -> Alike {
         let tree = (!self.blocks.is_empty()).then(|| self.dominator_tree());
-        let mut def_block = vec![usize::MAX; self.insts.len()];
+        let mut block = vec![usize::MAX; self.insts.len()];
         for (b, blk) in self.blocks.iter().enumerate() {
-            for &p in &blk.phis {
-                def_block[p as usize] = b;
+            for &i in blk.phis.iter().chain(&blk.body) {
+                block[i as usize] = b;
             }
         }
-        let op_uniform = |id: u32, uni: &[bool]| -> bool {
-            let is_u = |v: V| match v {
-                V::Const(_) | V::Global(_) | V::Func(_) => true,
-                V::Inst(i) => uni[i as usize],
-            };
+        let loops = match &tree {
+            Some(tree) if turns => self.loop_blocks(tree).into_iter().map(|l| (l, false)).collect(),
+            _ => Vec::new(),
+        };
+        let mut uni = Alike { values: vec![false; self.insts.len()], block, loops };
+        let op_uniform = |id: u32, uni: &Alike| -> bool {
+            let here = uni.block[id as usize];
+            let is_u = |v: V| uni.at(v, here);
             match &self.insts[id as usize].op {
                 Op::Bin(_, a, b) | Op::Cmp(_, a, b) => is_u(*a) && is_u(*b),
                 Op::Cast(_, v) | Op::Extract(v, _) => is_u(*v),
@@ -6316,7 +6377,7 @@ impl Module {
                     let Some(ref tree) = tree else {
                         return false;
                     };
-                    let b = def_block[id as usize];
+                    let b = here;
                     if b == usize::MAX || b == 0 || tree.idom[b] == usize::MAX {
                         return false;
                     }
@@ -6383,7 +6444,7 @@ impl Module {
                             let Some(Term::CondBr(c, t, f)) = self.blocks[x].term else {
                                 continue;
                             };
-                            if is_u(c) {
+                            if uni.at(c, x) {
                                 continue;
                             }
                             if x == pred || x == stop {
@@ -6461,14 +6522,26 @@ impl Module {
                     | Op::Phi(..)
                     | Op::Call(..)
             ) {
-                uni[id as usize] = true;
+                uni.values[id as usize] = true;
             }
         }
         loop {
             let mut changed = false;
+            // A branch the lanes do not all take may part them for good. So may one that skips a
+            // part of a turn: not looked into, the loop counts as left on different turns.
+            for l in 0..uni.loops.len() {
+                let (held, apart) = &uni.loops[l];
+                let parts = |b: usize| {
+                    held[b] && matches!(self.blocks[b].term, Some(Term::CondBr(c, ..)) if !uni.at(c, b))
+                };
+                if !apart && (0..held.len()).any(parts) {
+                    uni.loops[l].1 = true;
+                    changed = true;
+                }
+            }
             for id in 0..self.insts.len() as u32 {
-                if uni[id as usize] && !op_uniform(id, &uni) {
-                    uni[id as usize] = false;
+                if uni.values[id as usize] && !op_uniform(id, &uni) {
+                    uni.values[id as usize] = false;
                     changed = true;
                 }
             }
@@ -6483,7 +6556,7 @@ impl Module {
     /// and clears `nonUniformIndex` on `dx.op.createHandleFromHeap` when its index is
     /// provably wave-uniform.
     fn fold_uniform_wave_reads(&mut self) -> bool {
-        let uni = self.wave_uniform_set();
+        let uni = self.wave_alike(uniform_loops());
         // Keep `nonUniformIndex = true` on handles that feed `dx.op.getDimensions`
         // (directly or via `annotateHandle`) to prevent AMD `amdxc64.dll+0x861b9f` crashes.
         let mut keep_nu = vec![false; self.insts.len()];
@@ -6513,11 +6586,8 @@ impl Module {
         let mut repl: Vec<Option<V>> = vec![None; self.insts.len()];
         let mut clear_nu: Vec<usize> = Vec::new();
         let mut any_repl = false;
-        let is_u = |v: V| match v {
-            V::Const(_) | V::Global(_) | V::Func(_) => true,
-            V::Inst(u) => uni[u as usize],
-        };
         for (id, inst) in self.insts.iter().enumerate() {
+            let is_u = |v: V| uni.at(v, uni.block[id]);
             if let Op::Call(f, args) = &inst.op {
                 let name = self.funcs[*f as usize].name.as_str();
                 if name.starts_with("dx.op.waveReadLaneFirst.")
@@ -7092,11 +7162,7 @@ impl Module {
         {
             return false;
         }
-        let uni = self.wave_uniform_set();
-        let is_u = |v: V| match v {
-            V::Const(_) | V::Global(_) | V::Func(_) => true,
-            V::Inst(i) => uni[i as usize],
-        };
+        let uni = self.wave_alike(uniform_loops());
         let tree = self.dominator_tree();
         let n = self.blocks.len();
         let mut uses = vec![0u32; self.insts.len()];
@@ -7399,7 +7465,7 @@ impl Module {
                 continue;
             }
 
-            if !is_u(handle) || !is_u(base) || !is_u(count) {
+            if ![handle, base, count].into_iter().all(|v| uni.at(v, pre_blk)) {
                 continue;
             }
             let pre_uniform = {
@@ -7447,7 +7513,7 @@ impl Module {
                                 continue;
                             }
                             if let Some(Term::CondBr(c, t, f)) = self.blocks[x].term
-                                && !is_u(c)
+                                && !uni.at(c, x)
                                 && (!visited[t] || !visited[f] || can_escape[t] || can_escape[f])
                             {
                                 ok = false;
@@ -12274,6 +12340,66 @@ mod pr3145_tests {
         });
         crate::emit::lower::TEST_HOST_WAVE32.set(before);
         result.unwrap();
+    }
+
+    /// A loop that hands each lane its value on its own turn, or, with `together`, one that every
+    /// lane leaves on the same turn. After it: a heap handle by the value last read in the loop
+    /// (through a phi, with `phi`), and a first-lane read of it. Whether the handle is still
+    /// marked as differing by lane, and whether the first-lane read is still there.
+    fn after_a_lane_loop(together: bool, phi: bool) -> (bool, bool) {
+        let Kit { mut m, b: entry, writes, .. } = kit();
+        let (i1t, i32t) = (m.int(1), m.int(32));
+        let h_ty = m.named_struct("dx.types.Handle", vec![i32t]);
+        let r_ty = m.named_struct("dx.types.ResRet.i32", vec![i32t; 5]);
+        let props_ty = m.named_struct("dx.types.ResourceProperties", vec![i32t, i32t]);
+        let (k0, k4, k11) = (m.i32(0), m.i32(4), m.i32(11));
+        let (undef, mask1, bfalse, btrue) = (m.undef(i32t), m.i8(1), m.bool(false), m.bool(true));
+        let props = m.aggregate(props_ty, &[k11, k0]);
+        let tid = m.emit_dx_op(entry, "threadId.i32", Attr::ReadNone, i32t, 93, &[k0]);
+        let (turn, after) = (m.new_block(), m.new_block());
+        m.terminate(entry, Term::Br(turn));
+        let first = m.emit_dx_op(turn, "waveReadLaneFirst.i32", Attr::NoUnwind, i32t, 118, &[tid]);
+        let mine = m.cmp(turn, pred::EQ, first, tid);
+        let left = if together {
+            m.emit_dx_op(turn, "waveAnyTrue", Attr::NoUnwind, i1t, 113, &[mine])
+        } else {
+            mine
+        };
+        m.terminate(turn, Term::CondBr(left, after, turn));
+        let index = if phi {
+            let p = m.phi(after, i32t);
+            m.set_phi(p, vec![(first, turn)]);
+            p
+        } else {
+            first
+        };
+        let heap = m.emit_dx_op(after, "createHandleFromHeap", Attr::ReadNone, h_ty, 218, &[index, bfalse, btrue]);
+        let view = m.emit_dx_op(after, "annotateHandle", Attr::ReadNone, h_ty, 216, &[heap, props]);
+        let read = m.emit_dx_op(after, "rawBufferLoad.i32", Attr::ReadOnly, r_ty, 139, &[view, k0, undef, mask1, k4]);
+        let word = m.extract(after, read, 0);
+        let again = m.emit_dx_op(after, "waveReadLaneFirst.i32", Attr::NoUnwind, i32t, 118, &[index]);
+        m.call(after, writes, vec![word, again]);
+        m.terminate(after, Term::Ret);
+        m.optimise(ALL);
+        let calls = |name: &str| -> Vec<Vec<V>> {
+            let of = |&id: &u32| match &m.insts[id as usize].op {
+                Op::Call(f, args) if m.funcs[*f as usize].name.starts_with(name) => Some(args.clone()),
+                _ => None,
+            };
+            m.blocks[after].body.iter().filter_map(of).collect()
+        };
+        let apart = m.int_k(calls("dx.op.createHandleFromHeap")[0][3]) == Some((1, 1));
+        (apart, !calls("dx.op.waveReadLaneFirst.").is_empty())
+    }
+
+    /// Lanes that leave a loop on different turns take different values out of it, though each
+    /// was the same in every lane of its turn.
+    #[test]
+    fn a_value_taken_out_of_a_lane_loop_is_not_one_for_the_wave() {
+        for phi in [false, true] {
+            assert_eq!(after_a_lane_loop(false, phi), (true, true), "left one by one, phi {phi}");
+            assert_eq!(after_a_lane_loop(true, phi), (false, false), "left together, phi {phi}");
+        }
     }
 
     #[test]
