@@ -633,8 +633,12 @@ mod tests {
         image.leak()
     }
 
+    /// Held by a test that says where the title's drive is: there is one for all.
+    static DRIVE: Mutex<()> = Mutex::new(());
+
     #[test]
     fn a_file_of_the_titles_is_one_in_its_folder() {
+        let _drive = DRIVE.lock().unwrap_or_else(|e| e.into_inner());
         crate::modules::files::mount_at('G', Path::new(r"C:\title"));
         assert_eq!(
             of_the_titles("data/ui/a.bin").as_deref(),
@@ -657,6 +661,7 @@ mod tests {
         let Some(file) = given("LNX_PLUGIN_DLL") else {
             return;
         };
+        let _drive = DRIVE.lock().unwrap_or_else(|e| e.into_inner());
         let title = given("LNX_TITLE_EXE").map(|exe| {
             crate::modules::files::mount_at('G', exe.parent().unwrap());
             std::fs::read(exe).unwrap()
