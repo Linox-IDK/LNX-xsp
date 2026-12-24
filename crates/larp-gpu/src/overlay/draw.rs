@@ -7,7 +7,7 @@
 use super::face::{self, Face};
 use std::sync::Mutex;
 
-use super::{Picture, accent, back, ground_of, shade};
+use super::{ACCENT, Picture, back, ground_of, shade};
 
 /// A colour of the panels' set.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -35,9 +35,9 @@ impl Ink {
     pub(super) fn rgb(self) -> [u8; 3] {
         match self {
             Ink::Shade(by) => shade(by),
-            Ink::Accent => accent(),
+            Ink::Accent => ACCENT,
             Ink::OnAccent => {
-                let [r, g, b] = accent().map(u32::from);
+                let [r, g, b] = ACCENT.map(u32::from);
                 if (r * 3 + g * 6 + b) / 10 > 150 { [22, 19, 26] } else { [255, 255, 255] }
             }
             Ink::White => [242, 238, 244],
@@ -269,7 +269,7 @@ pub(super) fn raster(panel: &Panel, scale: f32) -> Picture {
 
 /// A ground as it was drawn last, and what it was drawn from.
 struct Kept {
-    of: (u32, u32, (usize, usize, Option<u64>)),
+    of: (u32, u32, (usize, Option<u64>)),
     items: Vec<Item>,
     pixels: Vec<[u8; 3]>,
 }

@@ -113,29 +113,23 @@ pub(crate) fn shown() -> bool {
     SHOWN.load(Ordering::Acquire)
 }
 
-/// The picked background and colour, as indices into [`BACKGROUNDS`] and
-/// [`ACCENTS`]; the menu, the compiling panel and F9 are all painted with them.
-/// Background, colour, and (LNX-xsp) the menu's language.
-static THEME: [AtomicUsize; 3] = [AtomicUsize::new(0), AtomicUsize::new(CRIMSON), AtomicUsize::new(0)];
+/// The picked background, as an index into [`BACKGROUNDS`], and the menu's
+/// language (LNX-xsp).
+static THEME: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
 
 /// dark, black, navy, purple, green, red, gray.
 const BACKGROUNDS: [[u8; 3]; 7] =
     [[11, 10, 14], [0, 0, 0], [10, 18, 40], [24, 12, 36], [10, 26, 18], [34, 10, 14], [36, 38, 42]];
-/// The colour picked by default, the launcher's own.
-pub const CRIMSON: usize = 8;
-/// magenta (GIMZZY's), blue, cyan, green, red, orange, purple, white, crimson.
-const ACCENTS: [[u8; 3]; 9] = [
-    [224, 22, 128], [40, 120, 240], [0, 180, 200], [40, 180, 90],
-    [220, 50, 50], [240, 130, 20], [150, 80, 230], [190, 195, 205],
-    [198, 38, 62],
-];
+/// Crimson, the launcher's own: the colour of what is picked and what acts,
+/// in the menu, the compiling panel and F9 alike.
+const ACCENT: [u8; 3] = [198, 38, 62];
 
 /// The background choice that is the user's own picture.
 const PICTURE: usize = BACKGROUNDS.len();
 /// That picture, while it is the choice; read again each time it is chosen.
 static IMAGE: Mutex<Option<picture::Image>> = Mutex::new(None);
 
-/// Sets the background (`which` 0) or the colour (1) of every panel.
+/// Sets the background of every panel (`which` 0) or the menu's language (1).
 /// Choosing the picture in the menu opens a window to browse for it.
 pub fn set_theme(which: usize, index: usize) {
     let Some(slot) = THEME.get(which) else { return };
@@ -179,10 +173,6 @@ fn shade(by: u8) -> [u8; 3] {
     BACKGROUNDS.get(picked(0)).unwrap_or(&BACKGROUNDS[0]).map(|c| c.saturating_add(by))
 }
 
-fn accent() -> [u8; 3] {
-    ACCENTS[picked(1).min(ACCENTS.len() - 1)]
-}
-
 /// What is behind a panel of `width` x `height` pixels: the background, or
 /// for a panel that takes it (`pictured`, or any where the picture names no
 /// artist, who could not be named on a small one) the user's picture,
@@ -204,9 +194,9 @@ fn back(width: u32, height: u32, pictured: bool) -> Vec<[u8; 3]> {
         .collect()
 }
 
-/// What [`back`] and the inks are made from now: the picks and the picture.
-fn ground_of() -> (usize, usize, Option<u64>) {
-    (picked(0), picked(1), IMAGE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|i| i.number))
+/// What [`back`] and the inks are made from now: the pick and the picture.
+fn ground_of() -> (usize, Option<u64>) {
+    (picked(0), IMAGE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|i| i.number))
 }
 
 /// Whether the menu shows the user's picture, and the artist's line to show
