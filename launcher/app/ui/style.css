@@ -189,27 +189,37 @@ input[type=range] { width: 176px; accent-color: var(--red); }
 
 /* ---- Presets: closed blades, the chosen one open ---- */
 .blades { flex: 1; min-height: 0; padding: 0 0 26px; display: flex; flex-direction: column; }
-.rack { flex: 1; min-height: 300px; max-height: 480px; margin: 20px 60px 0; display: flex; gap: 20px; }
+.rack { flex: 1; min-height: 420px; max-height: 560px; margin: 16px 20px 0 8px; display: flex; gap: 8px; --slant: 5deg; }
 h2.big { font: italic 900 26px/1.2 var(--name); letter-spacing: .05em; text-transform: uppercase; margin: 0; }
-.card { position: relative; flex: 1 1 0; min-width: 0; text-align: left; }
+.card { position: relative; flex: 0 1 62px; min-width: 40px; text-align: left; }
 .card > i { position: absolute; inset: 0; transform: skewX(calc(var(--slant) * -1)); border: 1px solid #d8d5dc55; background: #0d0b10ea; transition: border-color .2s; }
 .card:hover > i { border-color: var(--silver); }
-.card.open { flex-grow: 3.4; }
+.card.open { flex: 1 1 0; min-width: 0; }
 .card.open > i { border: 3px solid var(--bright); background: linear-gradient(200deg, #3a0f1a, #0d0b10 55%); }
 .card .shut { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
-.card .shut b { font: 700 58px/1 var(--kanji); color: var(--dim); }
-.card .shut span { font: italic 900 clamp(10px, .95vw, 13px) var(--name); text-transform: uppercase; color: var(--dim); }
+.card .shut b { font: 700 30px/1 var(--kanji); color: var(--dim); }
+.card .shut span { font: italic 900 12px var(--name); text-transform: uppercase; color: var(--dim); writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; }
 .card em { font-style: normal; font-size: 12px; color: var(--bright); }
-.inner { position: absolute; inset: 24px 76px 22px 76px; display: flex; flex-direction: column; }
+.inner { position: absolute; inset: 16px 30px 16px 34px; display: flex; flex-direction: column; container-type: inline-size; overflow-y: auto; }
+.inner > * { flex-shrink: 0; }
 .inner .head { display: flex; align-items: center; gap: 18px; }
-.inner .head b { font: 700 62px/1 var(--kanji); color: #fff; }
+.inner .head b { font: 700 44px/1 var(--kanji); color: #fff; }
 .inner p { margin: 10px 0 12px; }
-.inner dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 18px; font-size: 13px; overflow: auto; min-height: 0; margin: 0 0 14px; }
+.inner dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-content: start; gap: 4px 14px; font-size: 13px; flex: none; margin: 0 0 14px; }
+@container (min-width: 540px) { .inner dl { grid-template-columns: max-content 1fr max-content 1fr; } }
 .inner dt { color: var(--dim); }
 .inner dd { margin: 0; }
 .inner dd.new { color: #fff; font-weight: 600; }
 .inner dd s { color: var(--dim); font-weight: 400; margin-right: 8px; }
-.inner .blade { margin-top: auto; align-self: flex-start; }
+.inner .blade { margin-top: auto; align-self: flex-start; flex: none; }
+@media (max-width: 1100px) {
+  .rack { margin: 12px 0 0; gap: 4px; --slant: 2deg; }
+  .card { flex-basis: 40px; min-width: 34px; }
+  .card .shut b { font-size: 22px; }
+  .inner { inset: 12px 14px 12px 18px; }
+  .inner .head b { display: none; }
+  .inner dd s { display: block; }
+}
 
 /* ---- Keys ---- */
 .keys { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; max-width: 420px; }
