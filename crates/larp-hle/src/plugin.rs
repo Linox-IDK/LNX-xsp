@@ -14,8 +14,8 @@ pub mod api;
 use std::ffi::CStr;
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use larp_game::hooks::Function;
 use larp_gpu::overlay::{self, Align, Art, Face, Ink};
@@ -31,7 +31,10 @@ static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 static HOLDS_WEATHER: AtomicBool = AtomicBool::new(false);
 /// Its panel is the one in the middle.
 static SHOWS: AtomicBool = AtomicBool::new(false);
-static PICTURE: Mutex<Option<Art>> = Mutex::new(None);
+/// The pictures it had read, by number.
+static PICTURES: Mutex<Vec<(u32, Art)>> = Mutex::new(Vec::new());
+/// The launcher's picture's.
+const LAUNCHERS: u32 = 1;
 
 fn off(value: Option<&str>) -> bool {
     value.is_some_and(|v| {
@@ -152,6 +155,11 @@ unsafe fn start(
         measure,
         picture,
         picture_credit,
+        title_picture,
+        file_picture,
+        drop_picture,
+        show_beside,
+        hide_beside,
     }));
     let mut plugin = api::Plugin::default();
     // SAFETY: the version is this one, so this is its signature.
@@ -264,8 +272,13 @@ extern "C" fn hold_weather(on: u32) {
 
 extern "C" fn hide() {
     if SHOWS.swap(false, Ordering::AcqRel) {
+        overlay::hide_beside();
         overlay::hide();
     }
+}
+
+extern "C" fn hide_beside() {
+    overlay::hide_beside();
 }
 
 extern "C" fn show(panel: *const api::Panel) {
@@ -274,14 +287,81 @@ extern "C" fn show(panel: *const api::Panel) {
         return;
     };
     // SAFETY: as above.
-    let panel = unsafe {
-        of_plugin(
-            panel,
-            PICTURE.lock().unwrap_or_else(|e| e.into_inner()).as_ref(),
-        )
-    };
+    let panel = unsafe { of_plugin(panel, &pictures()) };
     SHOWS.store(true, Ordering::Release);
     overlay::show(panel);
+}
+
+extern "C" fn show_beside(panel: *const api::Panel) {
+    // SAFETY: as in `show`.
+    let Some(panel) = (unsafe { panel.as_ref() }) else {
+        return;
+    };
+    // SAFETY: as above.
+    let panel = unsafe { of_plugin(panel, &pictures()) };
+    // The layer's own menu has nothing beside it.
+    if SHOWS.load(Ordering::Acquire) {
+        overlay::show_beside(panel);
+    }
+}
+
+fn pictures() -> MutexGuard<'static, Vec<(u32, Art)>> {
+    PICTURES.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Keeps `art`, and gives its number.
+fn kept(art: Option<Art>) -> u32 {
+    static NEXT: AtomicU32 = AtomicU32::new(LAUNCHERS + 1);
+    let mut all = pictures();
+    match art {
+        Some(art) if all.len() < api::MOST_PICTURES => {
+            let number = NEXT.fetch_add(1, Ordering::Relaxed);
+            all.push((number, art));
+            number
+        }
+        _ => 0,
+    }
+}
+
+extern "C" fn title_picture(store: api::Text, key: u64) -> u32 {
+    // SAFETY: the interface's: readable during the call.
+    let store = unsafe { store.get() };
+    let Some(path) = of_the_titles(&store) else {
+        return 0;
+    };
+    match Art::of_the_title(&path, key) {
+        Ok(art) => kept(Some(art)),
+        Err(e) => {
+            tracing::debug!("plugin: picture {key:016x} not read: {e}");
+            0
+        }
+    }
+}
+
+/// The file `name`, which cannot be outside of it, in the title's folder.
+fn of_the_titles(name: &str) -> Option<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    let mut title = PathBuf::from("G:\\");
+    for part in Path::new(name).components() {
+        let std::path::Component::Normal(part) = part else {
+            return None;
+        };
+        title.push(part);
+    }
+    let title: Vec<u16> = title.as_os_str().encode_wide().collect();
+    let mut path = crate::modules::files::translate(&title)?;
+    path.pop();
+    Some(std::ffi::OsString::from_wide(&path).into())
+}
+
+extern "C" fn file_picture(path: api::Text) -> u32 {
+    // SAFETY: the interface's: readable during the call.
+    let path = unsafe { path.get() };
+    kept(Art::read(Path::new(&*path)))
+}
+
+extern "C" fn drop_picture(number: u32) {
+    pictures().retain(|(n, _)| *n != number || *n == LAUNCHERS);
 }
 
 fn face(face: u32) -> Face {
@@ -319,7 +399,7 @@ const MOST_ITEMS: usize = 4000;
 ///
 /// # Safety
 /// The panel's lists, and the texts in them, are readable.
-unsafe fn of_plugin(panel: &api::Panel, picture: Option<&Art>) -> overlay::Panel {
+unsafe fn of_plugin(panel: &api::Panel, pictures: &[(u32, Art)]) -> overlay::Panel {
     unsafe fn list<'a, T>(at: *const T, len: usize) -> &'a [T] {
         // SAFETY: the caller's.
         if at.is_null() || len == 0 {
@@ -360,8 +440,12 @@ unsafe fn of_plugin(panel: &api::Panel, picture: Option<&Art>) -> overlay::Panel
                 thick: size,
                 ink: ink(item.ink[0]),
             },
-            api::PICTURE => match picture.filter(|_| item.picture != 0) {
-                Some(art) => overlay::Item::Art {
+            api::PICTURE => match pictures.iter().find(|(n, _)| *n == item.picture) {
+                Some((_, art)) if item.fit == api::WHOLE => overlay::Item::Whole {
+                    at,
+                    art: art.clone(),
+                },
+                Some((_, art)) => overlay::Item::Art {
                     at,
                     art: art.clone(),
                     look: bound(item.size, 0.0, 1.0),
@@ -403,14 +487,17 @@ extern "C" fn measure(text: api::Text, of: u32, size: f32, track: f32) -> f32 {
 
 extern "C" fn picture() -> u32 {
     let art = Art::of_the_launcher();
-    let there = art.is_some();
-    *PICTURE.lock().unwrap_or_else(|e| e.into_inner()) = art;
-    there.into()
+    let mut all = pictures();
+    all.retain(|(n, _)| *n != LAUNCHERS);
+    let Some(art) = art else { return 0 };
+    all.push((LAUNCHERS, art));
+    LAUNCHERS
 }
 
 extern "C" fn picture_credit(to: *mut u8, room: usize) -> usize {
-    let picture = PICTURE.lock().unwrap_or_else(|e| e.into_inner());
-    let credit = picture.as_ref().and_then(Art::credit).unwrap_or_default();
+    let all = pictures();
+    let picture = all.iter().find(|(n, _)| *n == LAUNCHERS);
+    let credit = picture.and_then(|p| p.1.credit()).unwrap_or_default();
     if !to.is_null() {
         // SAFETY: the interface's: `to` is writable for `room` bytes.
         unsafe { std::ptr::copy_nonoverlapping(credit.as_ptr(), to, credit.len().min(room)) };
@@ -435,7 +522,7 @@ mod tests {
             face: api::BODY,
             align: 1,
             picture: 1,
-            reserved: 0,
+            fit: api::FILL,
         }
     }
 
@@ -454,7 +541,7 @@ mod tests {
             hot_len: 1,
         };
         // SAFETY: the lists above.
-        unsafe { of_plugin(&panel, None) }
+        unsafe { of_plugin(&panel, &[]) }
     }
 
     #[test]
@@ -546,17 +633,39 @@ mod tests {
         image.leak()
     }
 
+    /// Held by a test that says where the title's drive is: there is one for all.
+    static DRIVE: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn a_file_of_the_titles_is_one_in_its_folder() {
+        let _drive = DRIVE.lock().unwrap_or_else(|e| e.into_inner());
+        crate::modules::files::mount_at('G', Path::new(r"C:\title"));
+        assert_eq!(
+            of_the_titles("data/ui/a.bin").as_deref(),
+            Some(Path::new(r"C:\title\data\ui\a.bin"))
+        );
+        for out in ["../a", r"data\..\..\a", r"C:\a", r"\a", "G:a"] {
+            assert_eq!(of_the_titles(out), None, "{out}");
+        }
+    }
+
     /// `LNX_PLUGIN_DLL=<a plugin>`: it starts, takes its key, and shows and
-    /// hides its menu; with `LNX_PANEL_SHOTS=<folder>` the menu as bitmaps.
-    /// `LNX_TITLE_EXE=<the title's program>` is what it finds in memory, and
-    /// nothing if not given. None of the title's code runs: there are no steps.
+    /// hides its menu. `LNX_TITLE_EXE=<the title's program>` is what it finds
+    /// in memory, and nothing if not given. None of the title's code runs:
+    /// there are no steps. `LNX_PLUGIN_PRESSES=<what to press>`, words of
+    /// `up down left right confirm next previous wait` with a comma between,
+    /// and `shot:<name>` for a bitmap of the picture in `LNX_PANEL_SHOTS`.
     #[test]
     fn a_real_plugin_starts_and_opens() {
         let given = |name: &str| std::env::var_os(name).map(PathBuf::from);
         let Some(file) = given("LNX_PLUGIN_DLL") else {
             return;
         };
-        let title = given("LNX_TITLE_EXE").map(|exe| std::fs::read(exe).unwrap());
+        let _drive = DRIVE.lock().unwrap_or_else(|e| e.into_inner());
+        let title = given("LNX_TITLE_EXE").map(|exe| {
+            crate::modules::files::mount_at('G', exe.parent().unwrap());
+            std::fs::read(exe).unwrap()
+        });
         let hash = title
             .as_ref()
             .map_or("00".into(), |t| blake3::hash(t).to_hex().to_string());
@@ -576,29 +685,36 @@ mod tests {
                 clicked: 0,
             })
         };
-        let shot = |name: &str| {
-            if let Some(folder) = given("LNX_PANEL_SHOTS") {
-                overlay::save_shown(1.0, &folder.join(name));
-            }
-        };
         let showing = || SHOWS.load(Ordering::Relaxed);
         assert_eq!(poll(0, 0), 0);
         assert!(!showing());
         assert_eq!(poll(0, api::KEY | api::ANYTHING), 1);
         assert!(showing());
-        // The picture is read on another thread.
-        std::thread::sleep(std::time::Duration::from_millis(1500));
-        poll(0, 0);
-        shot("plugin-player.bmp");
-        for name in [
-            "plugin-weapons.bmp",
-            "plugin-money.bmp",
-            "plugin-police.bmp",
-            "plugin-weather.bmp",
-        ] {
-            poll(api::NEXT_PAGE, api::ANYTHING);
+        let presses = std::env::var("LNX_PLUGIN_PRESSES").unwrap_or_default();
+        for word in presses.split(',') {
+            let press = match word {
+                "up" => api::UP,
+                "down" => api::DOWN,
+                "left" => api::LEFT,
+                "right" => api::RIGHT,
+                "confirm" => api::CONFIRM,
+                "next" => api::NEXT_PAGE,
+                "previous" => api::PREV_PAGE,
+                _ => 0,
+            };
+            if word == "wait" {
+                // For what is read on another thread: pictures.
+                std::thread::sleep(std::time::Duration::from_millis(700));
+            }
+            if press != 0 {
+                poll(press, api::ANYTHING);
+            }
             poll(0, 0);
-            shot(name);
+            if let (Some(name), Some(folder)) =
+                (word.strip_prefix("shot:"), given("LNX_PANEL_SHOTS"))
+            {
+                overlay::save_output(1920, 1080, &folder.join(format!("{name}.bmp")));
+            }
         }
         assert_eq!(poll(api::BACK, api::ANYTHING), 1);
         assert!(!showing());

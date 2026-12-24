@@ -134,7 +134,9 @@ one is missing (`overlay/font.rs`) is drawn by hand in the source.
 ### Already in the source
 
 D3D12 Memory Allocator (AMD, MIT), libdeflate 1.27 (MIT), the opcode names from Mesa (Valve Corporation, MIT) and the
-texture layout after AMD's addrlib as shipped in Mesa (MIT). Each keeps its notice beside the code.
+texture layout after AMD's addrlib as shipped in Mesa (MIT). Each keeps its notice beside the code. The BC7 block tables
+(`bcn.rs`) are from bcpack-rs (Ahmet Dedeler, MIT or Apache-2.0); the format of the texture stores a plugin's pictures
+come from (`overlay/store.rs`) is known from it and from ttpf-viewer (paryzius).
 
 ## Not established
 
