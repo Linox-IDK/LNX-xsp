@@ -98,7 +98,7 @@ impl Opt {
     /// options does not go through the title's settings manager.
     fn when(&self, live: bool) -> When {
         // LNX-xsp: a switch of the layer's own variables is read at the start, whatever the page.
-        if matches!(self.def.target, Target::Switch(..)) {
+        if matches!(self.def.target, Target::Switch(var, ..) if var != "LNX_FRAME_PACING") {
             return When::Start("the switch is read at the next start");
         }
         if matches!(self.def.key, "hdr_peak" | "hdr_full_frame" | "hdr_black_floor") {
@@ -299,6 +299,8 @@ fn ours(target: Target, value: Option<f64>) {
         Target::KeyIcons => larp_game::prompts::hook::set_icons(value.map_or(1, |v| v as u8)),
         // A switch of the layer's own variables: read by its parsers after this, at the start. A
         // default choice sets nothing, so what the launcher or `defaults` set stays.
+        // LNX-xsp: taken at once.
+        Target::Switch("LNX_FRAME_PACING", ..) => larp_gpu::frame::set_pacing(value.map(|v| v == 1.0)),
         Target::Switch(var, values, _) => {
             if let Some(v) = value.and_then(|v| values.get(v as usize)) {
                 // SAFETY: the settings are read at the start before the title or the GPU runs, and a
