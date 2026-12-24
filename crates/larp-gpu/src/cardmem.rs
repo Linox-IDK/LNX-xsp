@@ -21,7 +21,8 @@
 //! **The target** is the budget less a margin ([`Figures::target`]): the
 //! system's budget moves by hundreds of MB while a title runs, and what no
 //! pool names (the runtime's and the driver's own) grows with it. The layer
-//! aims to keep the use at or under the target.
+//! aims to keep the use at or under the target. `LNX_CARD_TARGET_PCT` names
+//! the target as a share of the budget instead ([`target_pct`]).
 //!
 //! **The classes.** A pool is of one class ([`Class`]), which says what is
 //! done with it when the use nears the target, in this order:
@@ -143,9 +144,10 @@ pub(crate) struct Figures {
 
 impl Figures {
     /// What the layer aims to stay under: the budget less a sixteenth of
-    /// it, at least [`MARGIN_LEAST`].
+    /// it, at least [`MARGIN_LEAST`]; with `LNX_CARD_TARGET_PCT`, that share
+    /// of the budget.
     pub(crate) fn target(&self) -> u64 {
-        self.budget.saturating_sub((self.budget / 16).max(MARGIN_LEAST))
+        target_for(self.budget, target_pct())
     }
 
     /// The free space the streamed textures' heaps are held at while the
@@ -165,6 +167,69 @@ impl Figures {
         static SMALL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         let small = crate::host::host().is_some_and(|h| *SMALL.get_or_init(|| small_card(h.adapter_memory())));
         reserve_for(self.budget, small)
+    }
+}
+
+/// The target of `budget`: `pct` percent of it where a share is named (the
+/// margin is then what is left, with no least), else the budget less a
+/// sixteenth, at least [`MARGIN_LEAST`].
+fn target_for(budget: u64, pct: Option<u8>) -> u64 {
+    match pct {
+        Some(pct) => (u128::from(budget) * u128::from(pct) / 100) as u64,
+        None => budget.saturating_sub((budget / 16).max(MARGIN_LEAST)),
+    }
+}
+
+/// The shares `LNX_CARD_TARGET_PCT` takes, in percent of the budget.
+const TARGET_PCT: std::ops::RangeInclusive<u8> = 90..=98;
+
+/// The share `v` names; `None`: not a whole number in [`TARGET_PCT`].
+fn parse_target_pct(v: &str) -> Option<u8> {
+    v.trim().parse().ok().filter(|pct| TARGET_PCT.contains(pct))
+}
+
+/// `LNX_CARD_TARGET_PCT=90..98`: the target as a share of the budget, read
+/// once. Unset, empty or anything else: `None`, the usual margin.
+fn target_pct() -> Option<u8> {
+    static SET: std::sync::OnceLock<Option<u8>> = std::sync::OnceLock::new();
+    *SET.get_or_init(|| {
+        let v = std::env::var("LNX_CARD_TARGET_PCT").unwrap_or_default();
+        let pct = parse_target_pct(&v);
+        if let Some(pct) = pct {
+            tracing::info!("card memory: the target is {pct} % of the budget (LNX_CARD_TARGET_PCT)");
+        } else if !v.trim().is_empty() {
+            tracing::warn!("LNX_CARD_TARGET_PCT: {v:?} is not a whole number from 90 to 98; the usual target holds");
+        }
+        pct
+    })
+}
+
+#[cfg(test)]
+mod target_tests {
+    use super::*;
+
+    #[test]
+    fn with_no_share_the_margin_is_a_sixteenth_and_at_least_256_mb() {
+        assert_eq!(target_for(8 << 30, None), (8 << 30) - (512 << 20));
+        assert_eq!(target_for(2 << 30, None), (2 << 30) - MARGIN_LEAST);
+        assert_eq!(target_for(100 << 20, None), 0);
+    }
+
+    #[test]
+    fn a_named_share_is_the_target_at_any_budget() {
+        assert_eq!(target_for(10_000 << 20, Some(97)), 9_700 << 20);
+        assert_eq!(target_for(1_000 << 20, Some(98)), 980 << 20);
+        assert_eq!(target_for(0, Some(98)), 0);
+        assert!(target_for(u64::MAX, Some(98)) < u64::MAX);
+    }
+
+    #[test]
+    fn only_whole_shares_from_90_to_98_are_taken() {
+        assert_eq!(parse_target_pct("90"), Some(90));
+        assert_eq!(parse_target_pct(" 98 "), Some(98));
+        for v in ["", " ", "89", "99", "100", "0", "-95", "95.5", "95%", "300", "on"] {
+            assert_eq!(parse_target_pct(v), None, "{v:?}");
+        }
     }
 }
 
@@ -314,7 +379,8 @@ fn reserve_line(exit: bool) {
     );
 }
 
-/// The least margin between the budget and the target.
+/// The least margin between the budget and the target, where
+/// `LNX_CARD_TARGET_PCT` names none.
 const MARGIN_LEAST: u64 = 256 << 20;
 /// The bounds of [`Figures::reserve`].
 const RESERVE_LEAST: u64 = 256 << 20;
