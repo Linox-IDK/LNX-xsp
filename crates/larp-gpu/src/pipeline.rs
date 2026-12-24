@@ -1092,6 +1092,8 @@ pub(crate) fn driver_version(umd: u64) {
 }
 /// DelusionFix: the title's static samplers made first, in one order (NVIDIA).
 pub(crate) mod samplers;
+mod suspects;
+pub(crate) use suspects::device_removed;
 
 /// Has the blobs' writer append to the lists of the title's creations
 /// (`blobs::save_soon`); called by the host's sweep.

@@ -10,6 +10,9 @@
 - Launcher: moving the shader cache copies every file and compares it with the original before the old one is removed. A stop or a fault leaves the old cache in use. A folder that already holds a cache can be used as it is.
 - `launcher/package.ps1` puts a Windows package together.
 
+### Fixed
+- After a graphics driver crash (lost device), the next start deletes the compiled pipelines written in the 3 minutes before it and builds them again, so that a bad one cannot crash every start (`LNX_CRASH_CLEAN=0` keeps them). Nothing else in the cache is touched, and never the saves.
+
 ### Changed
 - Far trees get the same sharpness as the rest with "Sharper textures with upscaler": their shaders carry a texture filter of their own that the setting did not reach, and one finer level of their pictures is loaded (`LNX_FAR_TREES=0` turns it off). Only the far trees' two shaders are built again.
 - "Sharper textures with upscaler" (`LARP_MIP_BIAS=auto-soft` or `auto`) now does something: the game makes nearly all its samplers before the upscaler starts, so the bias was 0. It goes by the settings' render scale until then (`LNX_MIP_BIAS_EARLY=0` for the old way). Still off unless chosen; no shader is built again.
