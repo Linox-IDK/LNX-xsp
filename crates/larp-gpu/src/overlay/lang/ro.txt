@@ -400,8 +400,8 @@
 > Ce model DLSS mărește imaginea. Încearcă altul dacă firele subțiri strălucesc sau se întind. Se aplică la următoarea pornire.
 = Skip the game's TAA
 > Sari peste TAA-ul jocului
-= Turns the game's own anti-aliasing off while DLSS or FSR upscales. May sharpen thin wires. Takes effect at the next start.
-> Oprește anti-aliasing-ul jocului cât DLSS sau FSR mărește. Poate face firele subțiri mai clare. Se aplică la următoarea pornire.
+= Does nothing unless LNX_TAA_GUARD=0 is set: DLSS, FSR and XeSS need the game's anti-aliasing on, or sun shadows turn grainy. Takes effect at the next start.
+> Nu face nimic fără LNX_TAA_GUARD=0: DLSS, FSR și XeSS au nevoie de anti-aliasing-ul jocului, altfel umbrele soarelui ies granulate. Se aplică la următoarea pornire.
 = Remove vignette
 > Elimină vigneta
 = No darkened screen corners. Takes effect at the next start.
@@ -428,8 +428,8 @@
 > Mărimea de randare a jocului ca parte din ieșire; cu DLSS sau FSR se folosește mărimea lor.
 = Temporal anti-aliasing
 > Anti-aliasing temporal
-= The title's temporal anti-aliasing: 0 turns it off, above 0 on (1 is the title's default).
-> Anti-aliasing-ul temporal al jocului: 0 îl oprește, peste 0 pornit (1 e implicitul jocului).
+= The title's temporal anti-aliasing: 0 is off, above 0 on. DLSS, FSR and XeSS need it: while one runs, 0 is ignored, as it made sun shadows grainy.
+> Anti-aliasing-ul temporal al jocului: 0 îl oprește, peste 0 pornit. DLSS, FSR și XeSS au nevoie de el: cu ele, 0 este ignorat, fiindcă umbrele soarelui ieșeau granulate.
 = Motion blur
 > Blur de mișcare
 = The title's motion blur.

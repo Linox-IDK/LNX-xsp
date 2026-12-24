@@ -1116,7 +1116,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "skip_game_taa",
         page: Page::Upscaling,
         label: "Skip the game's TAA",
-        about: "Turns the game's own anti-aliasing off while DLSS or FSR upscales. May sharpen thin wires. Takes effect at the next start.",
+        about: "Does nothing unless LNX_TAA_GUARD=0 is set: DLSS, FSR and XeSS need the game's anti-aliasing on, or sun shadows turn grainy. Takes effect at the next start.",
         target: Target::Switch("LARP_BYPASS_GAME_TAA", &["0", "1"], "off"),
         choices: &[c("off", 0.0), c("on", 1.0)],
         when: When::Now,
@@ -1199,7 +1199,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "taa",
         page: Page::Picture,
         label: "Temporal anti-aliasing",
-        about: "The title's temporal anti-aliasing: 0 turns it off, above 0 on (1 is the title's default).",
+        about: "The title's temporal anti-aliasing: 0 is off, above 0 on. DLSS, FSR and XeSS need it: while one runs, 0 is ignored, as it made sun shadows grainy.",
         // graphics.taa: frame_settings_apply_sharpen_taa_fsr (> 0, == 1).
         target: field(0x4CC, Kind::I32),
         choices: &[c("0", 0.0), c("1", 1.0), c("2", 2.0)],

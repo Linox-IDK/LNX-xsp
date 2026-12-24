@@ -400,8 +400,8 @@
 > Qué modelo DLSS escala. Prueba otro si los cables finos brillan o se emborronan. Se aplica en el próximo inicio.
 = Skip the game's TAA
 > Saltar el TAA del juego
-= Turns the game's own anti-aliasing off while DLSS or FSR upscales. May sharpen thin wires. Takes effect at the next start.
-> Apaga el antialiasing del juego mientras DLSS o FSR escala. Puede afinar cables finos. Se aplica en el próximo inicio.
+= Does nothing unless LNX_TAA_GUARD=0 is set: DLSS, FSR and XeSS need the game's anti-aliasing on, or sun shadows turn grainy. Takes effect at the next start.
+> No hace nada sin LNX_TAA_GUARD=0: DLSS, FSR y XeSS necesitan el antialiasing del juego, o las sombras del sol salen con grano. Se aplica en el próximo inicio.
 = Remove vignette
 > Quitar viñeta
 = No darkened screen corners. Takes effect at the next start.
@@ -428,8 +428,8 @@
 > El tamaño de render del juego como parte del de salida; mientras DLSS o FSR escala se usa el suyo.
 = Temporal anti-aliasing
 > Antialiasing temporal
-= The title's temporal anti-aliasing: 0 turns it off, above 0 on (1 is the title's default).
-> El antialiasing temporal del juego: 0 lo apaga, más de 0 lo activa (1 es el valor del juego).
+= The title's temporal anti-aliasing: 0 is off, above 0 on. DLSS, FSR and XeSS need it: while one runs, 0 is ignored, as it made sun shadows grainy.
+> El antialiasing temporal del juego: 0 lo apaga, más de 0 lo activa. DLSS, FSR y XeSS lo necesitan: con ellos, 0 se ignora, porque las sombras del sol salían con grano.
 = Motion blur
 > Desenfoque de movimiento
 = The title's motion blur.

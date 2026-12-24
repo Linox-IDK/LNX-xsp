@@ -754,8 +754,6 @@ pub unsafe fn applying(block: *mut u8) {
         if first {
             own.push(format!("{}={}", o.def.key, o.number(was)));
         }
-        // GIMZZY (DelusionFix's switch): the title's own TAA off while DLSS or FSR upscales, unless
-        // the player set it.
         // `graphics = performance` or `low` counts from the title's own value, so the
         // value kept at the first look is the base (a later look reads what was written here).
         let own_value = if first { was } else { o.title.unwrap_or(was) };
@@ -770,8 +768,8 @@ pub unsafe fn applying(block: *mut u8) {
                 .then(|| lower(o.def.key, GFX_LOWER.load(std::sync::atomic::Ordering::Relaxed), own_value))
                 .flatten()
         });
-        if written.is_none() && o.def.key == "taa" && std::env::var_os("LARP_BYPASS_GAME_TAA").is_some_and(|v| v == "1") && larp_gpu::dlss::on() {
-            written = Some(0.0);
+        if o.def.key == "taa" {
+            written = taa(written, own_value);
         }
         match floor(o.def.key, written, was) {
             None => o.title = Some(was),
@@ -956,6 +954,7 @@ pub unsafe fn asking(manager: usize) {
         if o.def.target.in_block()
             && let Some(v) = pick.map(|i| o.def.choices[i].value).or(o.title)
         {
+            let v = if o.def.key == "taa" { taa(Some(v), o.title.unwrap_or(v)).unwrap_or(v) } else { v };
             // SAFETY: our copy, BLOCK_SIZE bytes.
             unsafe { put(block, o.def.target, v) };
             given.push(format!("{}={}", o.def.key, o.number(v)));
@@ -1010,6 +1009,100 @@ fn ultra(def: &Setting) -> Option<f64> {
     }
     let top = def.choices.last()?;
     (top.text == "ultra" || (def.key.starts_with("rt_") && top.text == "on")).then_some(top.value)
+}
+
+/// LNX-xsp: the title's TAA setting stays on while DLSS, FSR or XeSS upscales
+/// (`LNX_TAA_GUARD=0`: not). At 0 the title stops its camera jitter and holds
+/// the frame phase its shadow noise turns by, so the upscaler gets the same
+/// noise every frame and has nothing to average: ragged, grainy sun shadows.
+/// Its own TAA pass does not run then, the upscaler answers in its place.
+fn taa_guard() -> bool {
+    std::env::var("LNX_TAA_GUARD").map_or(true, |v| v.trim() != "0")
+}
+
+/// What `taa` is written as in this run, from the player's `written` and the title's `title`.
+fn taa(written: Option<f64>, title: f64) -> Option<f64> {
+    let guard = taa_guard();
+    let bypass = std::env::var("LARP_BYPASS_GAME_TAA").is_ok_and(|v| v.trim() == "1");
+    let upscaling = if guard { larp_gpu::dlss::asked() } else { larp_gpu::dlss::on() };
+    let v = taa_of(written, title, upscaling, guard, bypass);
+    if guard && upscaling && (bypass || written == Some(0.0)) {
+        static SAID: std::sync::Once = std::sync::Once::new();
+        SAID.call_once(|| {
+            println!(
+                "settings       taa = 0 and \"Skip the game's TAA\" are ignored while an upscaler runs: it needs the title's camera jitter (LNX_TAA_GUARD=0 obeys them)"
+            );
+        });
+    }
+    v
+}
+
+fn taa_of(written: Option<f64>, title: f64, upscaling: bool, guard: bool, bypass: bool) -> Option<f64> {
+    match (guard, upscaling) {
+        // The title's own value, or the console's 2 where that is off too.
+        (true, true) if written.unwrap_or(title) <= 0.0 => Some(if title > 0.0 { title } else { 2.0 }),
+        // GIMZZY (DelusionFix's switch): off while an upscaler runs, unless the player set it.
+        (false, true) if bypass => written.or(Some(0.0)),
+        _ => written,
+    }
+}
+
+/// The upscaler was changed in the menu: a `taa` of 0 is given to the title
+/// again, as whether it is obeyed goes by the upscaler ([`taa`]).
+fn taa_again(opts: &mut [Opt]) {
+    if let Some(o) = opts.iter_mut().find(|o| o.def.key == "taa" && o.written() == Some(0.0))
+        && taa_guard()
+    {
+        o.queued.get_or_insert(o.running);
+        QUEUED.store(true, Ordering::Release);
+    }
+}
+
+#[cfg(test)]
+mod taa_tests {
+    use super::{Opt, SETTINGS, taa_again, taa_of};
+
+    #[test]
+    fn an_upscaler_keeps_it_on() {
+        // A 0 of the player's, of the title's own, and the skip switch.
+        assert_eq!(taa_of(Some(0.0), 2.0, true, true, false), Some(2.0));
+        assert_eq!(taa_of(Some(0.0), 1.0, true, true, true), Some(1.0));
+        assert_eq!(taa_of(None, 0.0, true, true, false), Some(2.0));
+        assert_eq!(taa_of(None, 2.0, true, true, true), None);
+        // On stays as chosen.
+        assert_eq!(taa_of(Some(1.0), 2.0, true, true, false), Some(1.0));
+    }
+
+    #[test]
+    fn without_an_upscaler_the_player_decides() {
+        assert_eq!(taa_of(Some(0.0), 2.0, false, true, false), Some(0.0));
+        assert_eq!(taa_of(None, 2.0, false, true, true), None);
+    }
+
+    #[test]
+    fn the_guard_off_is_the_old_way() {
+        assert_eq!(taa_of(Some(0.0), 2.0, true, false, false), Some(0.0));
+        assert_eq!(taa_of(None, 2.0, true, false, true), Some(0.0));
+        assert_eq!(taa_of(Some(2.0), 2.0, true, false, true), Some(2.0));
+        assert_eq!(taa_of(None, 2.0, true, false, false), None);
+    }
+
+    #[test]
+    fn a_new_upscaler_gives_a_zero_again() {
+        let def = SETTINGS.iter().find(|s| s.key == "taa").unwrap();
+        let opt = |running, queued| [Opt { def, wanted: running, running, queued, title: Some(2.0), env: None }];
+        let zero = def.choices.iter().position(|c| c.value == 0.0);
+        let mut on = opt(None, None);
+        taa_again(&mut on);
+        assert_eq!(on[0].queued, None);
+        let mut off = opt(zero, None);
+        taa_again(&mut off);
+        assert_eq!(off[0].queued, Some(zero));
+        // A change that already waits is kept.
+        let mut waiting = opt(zero, Some(None));
+        taa_again(&mut waiting);
+        assert_eq!(waiting[0].queued, Some(None));
+    }
 }
 
 /// `graphics = performance` (1) or `low` (2), for slower cards: the title's quality

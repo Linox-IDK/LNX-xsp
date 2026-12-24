@@ -400,8 +400,8 @@
 > Quel modèle DLSS agrandit l'image. Essayez-en un autre si les fils fins brillent ou bavent. Prend effet au prochain lancement.
 = Skip the game's TAA
 > Sauter le TAA du jeu
-= Turns the game's own anti-aliasing off while DLSS or FSR upscales. May sharpen thin wires. Takes effect at the next start.
-> Coupe l'anticrénelage du jeu pendant que DLSS ou FSR agrandit. Peut rendre les fils fins plus nets. Prend effet au prochain lancement.
+= Does nothing unless LNX_TAA_GUARD=0 is set: DLSS, FSR and XeSS need the game's anti-aliasing on, or sun shadows turn grainy. Takes effect at the next start.
+> Sans effet sauf avec LNX_TAA_GUARD=0 : DLSS, FSR et XeSS ont besoin de l'anticrénelage du jeu, sinon les ombres du soleil deviennent granuleuses. Prend effet au prochain démarrage.
 = Remove vignette
 > Retirer la vignette
 = No darkened screen corners. Takes effect at the next start.
@@ -428,8 +428,8 @@
 > Taille de rendu du jeu en part de la sortie ; avec DLSS ou FSR, leur taille est utilisée à la place.
 = Temporal anti-aliasing
 > Anticrénelage temporel
-= The title's temporal anti-aliasing: 0 turns it off, above 0 on (1 is the title's default).
-> L'anticrénelage temporel du jeu : 0 le coupe, au-dessus de 0 actif (1 est le défaut du jeu).
+= The title's temporal anti-aliasing: 0 is off, above 0 on. DLSS, FSR and XeSS need it: while one runs, 0 is ignored, as it made sun shadows grainy.
+> L'anticrénelage temporel du jeu : 0 le coupe, au-dessus de 0 actif. DLSS, FSR et XeSS en ont besoin : avec eux, 0 est ignoré, car les ombres du soleil devenaient granuleuses.
 = Motion blur
 > Flou de mouvement
 = The title's motion blur.
