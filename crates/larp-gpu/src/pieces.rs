@@ -110,6 +110,8 @@
 //! Diagnostics builds count it in the frame lines ([`report`]), with the
 //! title's premises the design rests on.
 
+mod place;
+
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
@@ -134,6 +136,41 @@ const OWN: u64 = LARGE / 2;
 /// then waits for: `Host::copies_behind_tiles`), small against what a
 /// buffer holds.
 const CHUNK: u64 = 4 << 20;
+/// LNX-xsp: the chunk with `LNX_SAVE_VRAM=1`.
+const CHUNK_SAVER: u64 = 1 << 20;
+
+/// LNX-xsp: [`CHUNK`] ([`CHUNK_SAVER`] with `LNX_SAVE_VRAM=1`), or
+/// `LNX_GEOM_CHUNK_KB`. A
+/// run with 763 MB of pieces had 1,024 MB mapped in 4 MiB chunks; in 1 MiB
+/// ones they lay on 915 MB.
+fn chunk() -> u64 {
+    static CHUNK_ASKED: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *CHUNK_ASKED.get_or_init(|| {
+        let otherwise = if crate::copyslab::saver() { CHUNK_SAVER } else { CHUNK };
+        chunk_of(std::env::var("LNX_GEOM_CHUNK_KB").ok().as_deref(), otherwise)
+    })
+}
+
+/// A power of two from 64 KiB (a tile) to 4 MiB, else `otherwise`.
+fn chunk_of(asked: Option<&str>, otherwise: u64) -> u64 {
+    asked
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|kb| kb.is_power_of_two() && (64..=4096).contains(kb))
+        .map_or(otherwise, |kb| kb << 10)
+}
+
+#[cfg(test)]
+mod chunk_tests {
+    #[test]
+    fn geometry_chunk_follows_the_switch() {
+        use super::{CHUNK, chunk_of};
+        assert_eq!(chunk_of(None, CHUNK), CHUNK);
+        assert_eq!(chunk_of(Some("4096"), 1 << 20), 4 << 20);
+        assert_eq!(chunk_of(Some(" 64 "), CHUNK), 64 << 10);
+        assert_eq!(chunk_of(Some("100"), CHUNK), CHUNK);
+        assert_eq!(chunk_of(Some("8192"), CHUNK), CHUNK);
+    }
+}
 /// Upload memory is cut from buffers of this size; a request over
 /// [`OWN_UPLOAD`] gets a buffer of its own.
 const UPLOAD: u64 = 32 << 20;
@@ -248,8 +285,8 @@ struct Buffer {
     resource: ID3D12Resource,
     /// The slots it takes.
     slots: u32,
-    /// A large buffer's free units: first unit → units, apart.
-    free: Option<BTreeMap<u32, u32>>,
+    /// A large buffer's free units.
+    free: Option<place::Free>,
     /// A large buffer that is a reserved one: its memory follows its
     /// pieces' spans.
     sparse: Option<Arc<crate::sparse::Sparse>>,
@@ -304,6 +341,46 @@ fn state() -> std::sync::MutexGuard<'static, Option<State>> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// LNX-xsp: the live pieces' bytes against the card memory under them, for
+/// the memory account (`LNX_VRAM_WHO=report`).
+pub(crate) fn held_line() -> String {
+    const STEPS: [u64; 3] = [4 << 20, 1 << 20, 64 << 10];
+    let mut on = [0u64; 3];
+    let (count, bytes, own) = {
+        let state = state();
+        let Some(s) = state.as_ref() else { return String::new() };
+        let mut next = [0u64; 3];
+        let (mut bytes, mut own) = (0u64, 0u64);
+        // By address, so each step is counted once.
+        for (&address, p) in &s.pieces {
+            bytes += p.len;
+            if s.buffers.get(&p.slot).is_some_and(|b| b.free.is_none()) {
+                own += p.len;
+                continue;
+            }
+            for (i, step) in STEPS.iter().enumerate() {
+                let first = (address / step).max(next[i]);
+                let end = (address + p.len).div_ceil(*step);
+                if end > first {
+                    on[i] += (end - first) * step;
+                    next[i] = end;
+                }
+            }
+        }
+        (s.pieces.len(), bytes, own)
+    };
+    format!(
+        "; geometry pieces, MB: {count} live of {} (in buffers of their own {}), memory mapped in large buffers {}, \
+         the live ones there lie on {} in steps of 4 MiB, {} of 1 MiB, {} of 64 KiB",
+        bytes >> 20,
+        own >> 20,
+        crate::sparse::held(crate::sparse::Class::Geometry) >> 20,
+        on[0] >> 20,
+        on[1] >> 20,
+        on[2] >> 20,
+    )
+}
+
 /// The host copy object of each slot (an own buffer's in each of its
 /// slots), read at every bind without the state's lock.
 static SHADOWS: RwLock<Vec<Option<Arc<Shadow>>>> = RwLock::new(Vec::new());
@@ -343,7 +420,7 @@ impl State {
             match rest {
                 Rest::Units(slot, first, n, span) => {
                     if let Some(free) = self.buffers.get_mut(&slot).and_then(|b| b.free.as_mut()) {
-                        give(free, first, n);
+                        free.give(first, n);
                     }
                     drop(span);
                 }
@@ -397,7 +474,7 @@ impl State {
         let sparse = if large {
             let sparse = crate::sparse::Sparse::new(
                 size,
-                CHUNK,
+                chunk(),
                 windows::Win32::Graphics::Direct3D12::D3D12_RESOURCE_STATE_COMMON,
                 crate::sparse::Class::Geometry,
             );
@@ -435,7 +512,7 @@ impl State {
             }
             crate::descriptor::stage::changed(start, start + u64::from(slots) * LARGE);
         }
-        let free = large.then(|| BTreeMap::from([(0, UNITS)]));
+        let free = large.then(|| place::Free::new(UNITS));
         self.buffers.insert(slot, Buffer { resource, slots, free, sparse });
         if large {
             self.large_made += 1;
@@ -457,30 +534,21 @@ impl State {
             return Some((slot, 0, None));
         }
         let n = (len / UNIT) as u32;
-        let mut found = None;
-        for (&slot, b) in &mut self.buffers {
-            let Some(free) = b.free.as_mut() else { continue };
-            if let Some(first) = take_units(free, n) {
-                found = Some((slot, first));
-                break;
-            }
-        }
-        let (slot, first) = match found {
+        let (slot, first) = match self.place(n) {
             Some(found) => found,
-            None => {
-                let slot = self.new_buffer(1, LARGE, true)?;
-                let free = self.buffers.get_mut(&slot)?.free.as_mut()?;
-                (slot, take_units(free, n)?)
-            }
+            None => (self.new_buffer(1, LARGE, true)?, 0),
         };
         let offset = u64::from(first) * UNIT;
         let b = self.buffers.get_mut(&slot)?;
+        if !b.free.as_mut()?.take(first, n) {
+            return None;
+        }
         let span = match &b.sparse {
             Some(sparse) => match sparse.span(offset, len) {
                 Some(span) => Some(span),
                 None => {
                     if let Some(free) = b.free.as_mut() {
-                        give(free, first, n);
+                        free.give(first, n);
                     }
                     add(NO_BUFFER, 1);
                     return None;
@@ -489,6 +557,26 @@ impl State {
             None => None,
         };
         Some((slot, offset, span))
+    }
+
+    /// The buffer and the first unit where `n` units go: the run nearest
+    /// their size among bytes with memory ([`place`]), else the first run.
+    fn place(&self, n: u32) -> Option<(u32, u32)> {
+        let large = || self.buffers.iter().filter_map(|(&slot, b)| Some((slot, b.free.as_ref()?, b.sparse.as_ref())));
+        if near_fit() {
+            let fit = large()
+                .filter_map(|(slot, free, sparse)| {
+                    // A buffer made whole has memory everywhere.
+                    let Some(sparse) = sparse else { return free.fit(n, UNITS, &|_| true).map(|f| (f.0, slot, f.1)) };
+                    let units = (chunk() / UNIT) as u32;
+                    sparse.with_memory(|has| free.fit(n, units, has)).map(|f| (f.0, slot, f.1))
+                })
+                .min();
+            if let Some((_, slot, first)) = fit {
+                return Some((slot, first));
+            }
+        }
+        large().find_map(|(slot, free, _)| Some((slot, free.first(n)?)))
     }
 
     /// The piece at `address` is released: its space rests until the
@@ -603,30 +691,15 @@ fn upload(len: u64) -> Option<Cut> {
     Some(cut)
 }
 
-/// `n` units from the first free run that has them.
-fn take_units(free: &mut BTreeMap<u32, u32>, n: u32) -> Option<u32> {
-    let (&first, &len) = free.iter().find(|&(_, &len)| len >= n)?;
-    free.remove(&first);
-    if len > n {
-        free.insert(first + n, len - n);
-    }
-    Some(first)
-}
-
-/// Units `[first, first + n)` free again, joined with their neighbours.
-fn give(free: &mut BTreeMap<u32, u32>, mut first: u32, mut n: u32) {
-    if let Some((&a, &len)) = free.range(..first).next_back()
-        && a + len == first
-    {
-        free.remove(&a);
-        first = a;
-        n += len;
-    }
-    if let Some(&len) = free.get(&(first + n)) {
-        free.remove(&(first + n));
-        n += len;
-    }
-    free.insert(first, n);
+/// `LNX_GEOM_PLACE` (on unless `0`): pieces go where memory is mapped
+/// already, by size ([`place`]).
+fn near_fit() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = !std::env::var("LNX_GEOM_PLACE").is_ok_and(|v| v.trim() == "0");
+        tracing::info!(on, "geometry pieces: placed by size where memory is mapped already (LNX_GEOM_PLACE)");
+        on
+    })
 }
 
 static SAID_SLOTS: std::sync::Once = std::sync::Once::new();

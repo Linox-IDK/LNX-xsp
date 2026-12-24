@@ -1,0 +1,25 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "LNX-xsp launcher",
+  "version": "0.1.0",
+  "identifier": "xsp.lnx.launcher",
+  "build": { "frontendDist": "ui" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{
+      "label": "main",
+      "title": "LNX-xsp",
+      "decorations": false,
+      "width": 1240,
+      "height": 760,
+      "minWidth": 980,
+      "minHeight": 620,
+      "center": true,
+      "backgroundColor": "#0b0a0e"
+    }],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": { "active": false, "icon": ["icons/icon.ico"] }
+}

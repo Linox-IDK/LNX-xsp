@@ -28,7 +28,7 @@ The previous LNX-xsp code (the VIctory-based one) is kept on the [`deprecated`](
 
 ## What's new
 
-**LNX-xsp 1.2.0** (16 Dec 2026): DLSS 5 and a cleaner F10, with a ready-to-run Windows package on the [releases page](https://github.com/Linox-IDK/LNX-xsp/releases). The first start compiles shaders once (run `shaders.cmd` to see if it will).
+**LNX-xsp 1.2.0** (16 Dec 2026): DLSS 5 and a cleaner F10, with a ready-to-run Windows package on the [releases page](https://github.com/Linox-IDK/LNX-xsp/releases). The first start compiles shaders once (the launcher says if it will).
 
 - **DLSS 5 Neural Rendering (experimental, RTX 50):** NVIDIA's AI lighting and skin/material detail over the picture. F10 > Upscaling: turn it on, pick a **strength** (low to full) and a **quality** (full, balanced, fast: fast runs the AI on a smaller picture and keeps your full-size detail). Needs the upscaler on DLSS, frame generation off, and NVIDIA's `nvngx_dlssnr.dll` in `bin\dlss` (not shipped). Costs FPS.
 - **New F10 "Upscaling" tab:** upscaler, mode, sharpening, DLSS model, TAA, frame generation and DLSS 5 in one place. The ray tracing tab is now "RT".
@@ -109,14 +109,15 @@ No crash happened in any of these sessions.
 | Mouse raw input on its own thread; the menu takes input while pipelines compile | Vodka | `LARP_MOUSE_RAW_THREAD=0`, `LARP_MENU_INPUT_EARLY=0` | on |
 | Startup compiling watches free RAM and slows down under 1 GiB (16 GB PCs) | Vodka | `LARP_PIPELINE_PHYS_GUARD=0` | on |
 | Shoreline fringe fix, decoded zlib cache for zoom, empty heaps released on a worker | Vodka | `LARP_SHORELINE_FIX`, `LARP_INFLATE_CACHE_MB`, `LARP_HEAP_RELEASE_THREAD` | on |
-| Halo and outline fix for water (costs 0.5-0.9 GB of VRAM) | this fork | `LARP_ALIAS_OVERLAP_LIMIT=1`, F10 > LNX fixes | off |
+| Halo and outline fix for water (costs 0.5-0.9 GB of VRAM) | this fork | `LARP_ALIAS_OVERLAP_LIMIT=1`, F10 > Fixes | off |
 
-Every fix can also be turned on or off in game: **F10 > LNX fixes** (it takes effect at the next start). A fix marked "on" is on because a line in the shipped `bin\extra-env.txt` or a default turns it on. Delete the line, or set the switch shown, to go back to Gimzzy's behaviour. `play-safe.cmd` starts with every default switch off and ignores `extra-env.txt`.
+Every fix can also be turned on or off in game: **F10 > Fixes** (it takes effect at the next start). A fix marked "on" is on because a line in the shipped `bin\extra-env.txt` or a default turns it on. Delete the line, or set the switch shown, to go back to Gimzzy's behaviour. **Safe start** in the launcher starts with every default switch off and ignores `extra-env.txt`.
 
 ## Before you start
 
 - **Windows 10 or 11, 64-bit.**
 - **An NVIDIA RTX card (20 series or newer).** That is the tested GPU; AMD and Intel are untested. **GTX cards (1050, 1060, 1660 and others) are not supported:** they have no hardware ray tracing or mesh shaders, so crashes, black screens or very low FPS are expected there.
+- **Microsoft Edge WebView2 Runtime**, for the launcher's window. Windows 11 has it, and so do most Windows 10 PCs. Without it the launcher says so and opens [Microsoft's download page](https://developer.microsoft.com/microsoft-edge/webview2/).
 - **Your own Xbox Series game files, build 1.0.2.1.** Keep them together in one folder, with its `MicrosoftGame.config`.
 - **A backup of your saves.** This is an experimental build.
 
@@ -125,22 +126,28 @@ This repository has no game files, keys or assets, and never will.
 ## First launch
 
 1. Download the Windows package from the [releases page](https://github.com/Linox-IDK/LNX-xsp/releases) and extract it into a folder of its own (or build from source: see the [tutorial](docs/TUTORIAL.md#build-from-source)).
-2. Run `configure.cmd` and select the game's folder (the one with `MicrosoftGame.config`).
-3. Run `play.cmd`. The first start compiles every pipeline at the menu: the game takes no input until that is done (minutes on a cold cache, seconds after).
+2. Start **`LNX-xsp.exe`**, the launcher, and choose the game's folder (the one with `MicrosoftGame.config`) and a folder for the shader cache.
+3. Press **Play**. The first start compiles every pipeline at the menu: the game takes no input until that is done (minutes on a cold cache, seconds after).
 4. Press **F10** for settings and **F9** for performance.
 
-## Commands and keys
+## The launcher
 
-| Command or key | What it does |
+Everything is in `LNX-xsp.exe`. There are no `.cmd` files any more.
+
+| Place | What is there |
 | --- | --- |
-| `configure.cmd` | Selects the game folder. Run it again if you move the game. |
-| `play.cmd` / `play-quick.cmd` | Starts with the saved choices. |
-| `choose-settings.cmd` | Picks the console, startup resolution and optional ultrawide mod, then starts. |
-| `play-safe.cmd` | Starts with every default switch off and without `bin\extra-env.txt`. |
-| `change-cache.cmd` | Moves the shader cache. Close the game first. |
-| `fix-gpu.cmd` / `nvidia-profile.cmd` | GPU troubleshooting and the NVIDIA driver profile. |
-| `export-settings.cmd` / `import-settings.cmd` | Shares settings and key bindings as one file. |
-| `send-logs.cmd` | Makes a report ZIP on the Desktop for you to review and attach. |
+| **Play** | Starts the game: console, resolution, frame cap, intro video, preset. Safe start (every default switch off, no `extra-env.txt`) and a start with a detailed log. |
+| **Settings** | Six sections, the same as in the F10 menu: Basics (most used settings, presets), Picture, World & light, Speed & memory, Controls (with the key bindings) and Fixes (with the switches of `bin\extra-env.txt`). |
+| **Help & tools** | A guide; checks for this PC, the NVIDIA driver setting, how the last run went, problem reports; folders and versions, shaders and moving their cache, settings as a file to share, the ultrawide mod. |
+
+The search box (Ctrl+F) finds any setting, key or tool. Back (Alt+Left) goes to where you were.
+
+Anything that needs administrator rights asks first and says what it changes. Nothing is sent without a click and a second one to confirm.
+
+## Keys in the game
+
+| Key | What it does |
+| --- | --- |
 | **F2** | Frees the mouse pointer. |
 | **F6** | First-person view. |
 | **F9** | Performance overlay: full, compact, off. The full view shows FPS and 1% lows, game CPU use, whether the GPU or the CPU limits, hitches per minute, RAM and VRAM (red when over budget), and why frame generation is off while it waits. |
@@ -152,10 +159,10 @@ The F10 settings are listed in [`crates/larp-game/src/settings.rs`](crates/larp-
 
 | What you see | What to check |
 | --- | --- |
-| Launch fails after moving the game | Run `configure.cmd` and select the folder with `MicrosoftGame.config`. |
+| Launch fails after moving the game | Launcher, Files: choose the folder with `MicrosoftGame.config` again. |
 | First start stays at the menu | Pipelines are compiling. Leave it running. |
 | Dark blocks in shadows on foliage or clothes | Delete `LARP_TILED_SHADOWS=pairs` from `bin\extra-env.txt`. |
-| Anything new after updating | Try `play-safe.cmd`. If that fixes it, turn the switches back on one at a time. |
+| Anything new after updating | Try a safe start (launcher, Play). If that fixes it, turn the switches back on one at a time. |
 | Memory use rises in long sessions | Restart the game. |
 | F9 says OVER BUDGET, stutters, low 1% lows | Lower texture quality one step, then reflections (F10). |
 | GTX card: crash, black screen or very low FPS | GTX cards are not supported (no ray tracing or mesh shaders). An RTX 20 series or newer is needed. |
@@ -165,7 +172,7 @@ The F10 settings are listed in [`crates/larp-game/src/settings.rs`](crates/larp-
 
 For help with setup, settings or a problem, join the [Discord server](https://discord.gg/sogatech).
 
-For a bug report, run `send-logs.cmd` and [open an issue](https://github.com/Linox-IDK/LNX-xsp/issues). Give your GPU, driver, settings, the switches in `extra-env.txt` and the steps to reproduce. Review the ZIP for private paths first.
+For a bug report, use **Help & tools, Report a problem** in the launcher, save the zip and [open an issue](https://github.com/Linox-IDK/LNX-xsp/issues). Give your GPU, driver, settings, the switches in `extra-env.txt` and the steps to reproduce. Review the ZIP for private paths first.
 
 ## Build from source
 
@@ -173,14 +180,22 @@ See the [tutorial](docs/TUTORIAL.md#build-from-source).
 
 ## Credits
 
+Every source of the newer parts, feature by feature, with licences and what is not established: **[docs/CREDITS.md](docs/CREDITS.md)**.
+
 - **[Gimzzy Larp](docs/COPYRIGHT-GIMZZY.txt)** (V4.5.2) is the base of this fork, and **larp** and **[VIctory](https://github.com/Marvisak/VIctory)** by Marvisak and contributors are the base of Gimzzy.
 - **Vodka** (skuza-oss, GPL-3.0): threaded list recording, the mip bias, the NaN guards, the frame generation ideas, raw mouse thread, early menu input, clean external close, the RAM guard for compiling and small texture heaps.
 - **LarpCity** (larpcity/larp and its pull request authors, GPL-3.0): tiled-shadow lane pairs, residency tiers, the graphics-queue lock, MVFG frame generation, the sun and cascade shadow fixes, translator panic recovery and many crash fixes. Each ported commit names its source.
 - **MiniXS** (Androtim, GPL-3.0): the dynamic VRAM governor, the 72% placement line, tight heaps on 8 GB cards, the streaming-pause loan and fast-trace RT builds.
+- **larp-more-better** (LMB, GPL-3.0-or-later): the methods of texture repair, 16-bit depth bias and compacted ray tracing structures, and the findings behind the hair shadows, exact reflection filters and discarded textures.
+- **VIctory Bogdy** (GPL-3.0-only): the frame warp module, and the ideas of FPS mode and several memory savers.
+- **tomk134** (vodka-fw, GPL-3.0-or-later) and **chasmlol** (reflex2-framewarp-reshade, MIT): parts of the frame warp.
+- **PengVIn** (GPL-3.0-or-later): measurements of which textures must read zero.
+- **SHADDER** (shadder6, GPL-3.0-or-later): where VODKA's replacement shaders were first seen.
+- **NVIDIA** (DLSS, Reflex, Streamline), **AMD** (FidelityFX FSR) and **Intel** (XeSS): their libraries, under their own terms. **Tauri** (Apache-2.0 or MIT): the launcher's window.
 - Gimzzy's own credits are kept: XCL (ivall), Darner (TrustNo1), Atlas Package, CNF (Oryx89), larp-dilih (RicerBoy), DelusionFix (DelusionalWizard), SAS CNF launcher (SASKOMANDO), larp-amd (iceboerg00), larp-weather-fix (sov87), Larp City All-in-One, larp-winner, Liveleek and Nerr. See the [third-party notices](docs/THIRD-PARTY-NOTICES.txt).
 
 ## License
 
-GPL-3.0-or-later. See [LICENSE](LICENSE), the [Gimzzy copyright notice](docs/COPYRIGHT-GIMZZY.txt) and the [third-party notices](docs/THIRD-PARTY-NOTICES.txt).
+GPL-3.0-or-later. See [LICENSE](LICENSE), the [Gimzzy copyright notice](docs/COPYRIGHT-GIMZZY.txt) and the [third-party notices](docs/THIRD-PARTY-NOTICES.txt). The frame warp is under GPL version 3 only, and so is a build that contains it.
 
 This project does not distribute game files or assets. It is not affiliated with or endorsed by the game's publisher, Microsoft, NVIDIA, AMD or Intel.

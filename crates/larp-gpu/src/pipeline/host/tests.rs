@@ -92,3 +92,11 @@ fn without_a_geometry_stage_a_refusal_is_not_retried() {
     let (made, ..) = run(false, &[Outcome::PassedOver]);
     assert!(matches!(made, Fallback::PassedOver), "{made:?}");
 }
+
+#[test]
+fn depth_bias_is_scaled_only_for_short_depth() {
+    assert_eq!(super::host_bias(-4, false), -4);
+    assert_eq!(super::host_bias(0, true), 0);
+    assert_eq!(super::host_bias(-4, true), -1024);
+    assert_eq!(super::host_bias(i32::MAX, true), i32::MAX);
+}

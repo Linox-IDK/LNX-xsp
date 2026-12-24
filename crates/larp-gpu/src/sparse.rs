@@ -326,6 +326,13 @@ impl Sparse {
         &self.resource
     }
 
+    /// `f` with the answer to whether a chunk has memory now, under [`SPARSE`]'s lock.
+    pub(crate) fn with_memory<R>(&self, f: impl FnOnce(&dyn Fn(u32) -> bool) -> R) -> R {
+        let r = registry();
+        let chunks = r.buffers.get(&self.id).map(|e| &e.chunks);
+        f(&|c| chunks.is_some_and(|chunks| chunks.contains_key(&c)))
+    }
+
     /// A span of the `len` bytes at `at` (from its start): every chunk they touch counts a user
     /// more, and one with no memory takes a piece of a heap now. `None` (counted, said once)
     /// where a piece cannot be had: nothing is taken. `None` too for bytes past its end (not
@@ -586,6 +593,11 @@ pub(crate) struct Counts {
     /// Since the last report: chunks mapped, unmapped.
     pub(crate) maps: u64,
     pub(crate) unmaps: u64,
+}
+
+/// The bytes of `class` with memory.
+pub(crate) fn held(class: Class) -> u64 {
+    HELD[class as usize].load(Ordering::Relaxed)
 }
 
 /// [`Counts`] of `class` (the report takes those since the last).

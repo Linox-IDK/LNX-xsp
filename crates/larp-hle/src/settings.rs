@@ -23,48 +23,17 @@
 //! at the launch by its environment variable and is in neither the file nor
 //! the menu (`larp_game::settings::Setting::at_launch`).
 
-mod file;
 mod menu;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use larp_game::hooks::SettingsManager;
-use larp_game::settings::{BLOCK_SIZE, Kind, Page, SETTINGS, Setting, Target, When, size, size_of};
+use larp_game::settings::file::{self, save};
+use larp_game::settings::{BLOCK_SIZE, Kind, Pick, SETTINGS, Setting, Target, When, parse, setting_with_hdr_steps, size, size_of};
 
-pub use menu::{BACK, CONFIRM, DOWN, FIRST_PERSON, LEFT, NEXT_PAGE, PREV_PAGE, RIGHT, TOGGLE, UP, capture, click_header, input, typed};
-
-/// An option's value: one of its choices, or `None`, the title's own (the
-/// layer's, for one of the layer's options).
-type Pick = Option<usize>;
-
-fn setting_with_hdr_steps(def: &'static Setting) -> &'static Setting {
-    use larp_game::settings::Choice;
-    let (start, end) = match def.key {
-        "hdr_paper_white" => (80, 2000),
-        "hdr_peak" => (200, 2000),
-        "hdr_full_frame" => (100, 2000),
-        "hdr_black_floor" => (0, 1000),
-        _ => return def,
-    };
-    let black_floor = def.key == "hdr_black_floor";
-    let is_switch = matches!(def.target, Target::Switch(..));
-    let choices: Vec<Choice> = (start..=end).enumerate().map(|(index, nits)| {
-        let text = if black_floor { format!("{:.4}", f64::from(nits) / 10_000.0) } else { nits.to_string() };
-        Choice {
-            text: Box::leak(text.into_boxed_str()),
-            value: if is_switch { index as f64 } else { f64::from(nits) },
-        }
-    }).collect();
-    let mut def = *def;
-    if let Target::Switch(var, _, default) = def.target {
-        let values: Vec<&'static str> = choices.iter().map(|choice| choice.text).collect();
-        def.target = Target::Switch(var, Box::leak(values.into_boxed_slice()), default);
-    }
-    def.choices = Box::leak(choices.into_boxed_slice());
-    Box::leak(Box::new(def))
-}
+pub use menu::{BACK, CONFIRM, DOWN, FIRST_PERSON, LEFT, NEXT_PAGE, PREV_PAGE, RIGHT, TOGGLE, UP, capture, click, input, typed};
 
 struct Opt {
     def: &'static Setting,
@@ -98,7 +67,7 @@ impl Opt {
     /// options does not go through the title's settings manager.
     fn when(&self, live: bool) -> When {
         // LNX-xsp: a switch of the layer's own variables is read at the start, whatever the page.
-        if matches!(self.def.target, Target::Switch(..)) {
+        if matches!(self.def.target, Target::Switch(var, ..) if var != "LNX_FRAME_PACING") {
             return When::Start("the switch is read at the next start");
         }
         if matches!(self.def.key, "hdr_peak" | "hdr_full_frame" | "hdr_black_floor") {
@@ -179,28 +148,6 @@ static QUEUED: AtomicBool = AtomicBool::new(false);
 
 fn state() -> std::sync::MutexGuard<'static, Option<State>> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// The choice of `s` whose text is `value` (any case) or whose number it
-/// is; `Some(None)` for `default`, `None` if it is neither.
-fn parse(s: &Setting, value: &str) -> Option<Pick> {
-    if value.eq_ignore_ascii_case("default") {
-        return Some(None);
-    }
-    // GIMZZY: the Xbox icons were called `off` before V4.5.
-    let value = if s.key == "key_icons" && value.eq_ignore_ascii_case("off") { "xbox" } else { value };
-    if let Some(i) = s
-        .choices
-        .iter()
-        .position(|c| c.text.eq_ignore_ascii_case(value))
-    {
-        return Some(Some(i));
-    }
-    let n = value.parse::<f64>().ok()?;
-    s.choices
-        .iter()
-        .position(|c| (c.value - n).abs() < 1e-4)
-        .map(Some)
 }
 
 /// The environment's value for `s`, if a variable fixes it.
@@ -299,6 +246,8 @@ fn ours(target: Target, value: Option<f64>) {
         Target::KeyIcons => larp_game::prompts::hook::set_icons(value.map_or(1, |v| v as u8)),
         // A switch of the layer's own variables: read by its parsers after this, at the start. A
         // default choice sets nothing, so what the launcher or `defaults` set stays.
+        // LNX-xsp: taken at once.
+        Target::Switch("LNX_FRAME_PACING", ..) => larp_gpu::frame::set_pacing(value.map(|v| v == 1.0)),
         Target::Switch(var, values, _) => {
             if let Some(v) = value.and_then(|v| values.get(v as usize)) {
                 // SAFETY: the settings are read at the start before the title or the GPU runs, and a
@@ -315,7 +264,9 @@ fn ours(target: Target, value: Option<f64>) {
         Target::FirstPerson => crate::firstperson::set(value == Some(1.0)),
         Target::Fov => crate::fov::set(value.unwrap_or(1.0) as f32),
         Target::Speckle => larp_gpu::planes::ask_speckle(value.unwrap_or(1.0) >= 0.5),
-        Target::Theme(which) => larp_gpu::overlay::set_theme(usize::from(which), value.unwrap_or(0.0) as usize),
+        Target::Theme(which) => {
+            larp_gpu::overlay::set_theme(usize::from(which), value.map_or(0, |v| v as usize));
+        }
         Target::TextureCache => larp_gpu::mips::set_kept_mips_cap(value.unwrap_or(0.0) as u64),
         Target::MemorySaver => larp_gpu::memory_saver::set(match value {
             Some(1.0) => Some(false),
@@ -380,13 +331,6 @@ fn ours_status(target: Target) -> String {
     }
 }
 
-/// Writes the file's text, through a new file put in its place.
-fn save(path: &Path, text: &str) -> std::io::Result<()> {
-    let new = path.with_extension("ini.new");
-    std::fs::write(&new, text)?;
-    std::fs::rename(&new, path)
-}
-
 /// Reads the settings file at `path`, writing it with its defaults first
 /// if there is none, and says in the log what it changes. Call before the
 /// title runs.
@@ -446,6 +390,9 @@ pub fn load(path: PathBuf) {
         );
     }
     for e in file.entries() {
+        if file::RETIRED.contains(&e.key) {
+            continue;
+        }
         let Some(o) = opts.iter_mut().find(|o| o.def.key == e.key) else {
             tracing::warn!(
                 "settings: {} line {}: unknown key `{}`, ignored",
@@ -812,7 +759,13 @@ pub unsafe fn applying(block: *mut u8) {
         // `graphics = performance` or `low` counts from the title's own value, so the
         // value kept at the first look is the base (a later look reads what was written here).
         let own_value = if first { was } else { o.title.unwrap_or(was) };
-        let mut written = ultra(o.def).or_else(|| o.written()).or_else(|| {
+        // `LNX_FPS_MODE`'s options, under the player's own.
+        let fps = || {
+            let asked = std::env::var("LNX_FPS_MODE").ok();
+            larp_game::settings::fps_factors(asked.as_deref())?;
+            larp_game::settings::fps_option(o.def.key)
+        };
+        let mut written = ultra(o.def).or_else(|| o.written()).or_else(fps).or_else(|| {
             o.def.page.is_title_quality()
                 .then(|| lower(o.def.key, GFX_LOWER.load(std::sync::atomic::Ordering::Relaxed), own_value))
                 .flatten()
@@ -1221,5 +1174,27 @@ mod preset_tests {
             }
         }
         assert!(super::preset_values("off").is_empty());
+    }
+}
+
+#[cfg(test)]
+mod upscaler_tests {
+    use larp_gpu::dlss;
+
+    /// The menu's numbers are the layer's upscalers.
+    #[test]
+    fn the_menu_and_the_layer_number_the_upscalers_alike() {
+        let menu = larp_game::settings::SETTINGS.iter().find(|s| s.key == "upscaler").expect("the upscaler's entry");
+        let asks: Vec<(&str, u32)> = menu.choices.iter().map(|c| (c.text, c.value as u32)).collect();
+        assert_eq!(
+            asks,
+            [
+                ("off", dlss::OWN),
+                ("dlss", dlss::DLSS),
+                ("fsr", dlss::FSR),
+                ("dlss-rr", dlss::DLSS_RR),
+                ("xess", dlss::XESS)
+            ]
+        );
     }
 }

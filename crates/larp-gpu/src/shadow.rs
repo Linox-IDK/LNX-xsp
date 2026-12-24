@@ -1493,6 +1493,26 @@ pub(crate) fn uploaded_copies() -> [u64; 2] {
     std::array::from_fn(|i| UPLOADED_LIVE[i].load(Ordering::Relaxed))
 }
 
+/// LNX-xsp: what [`LIVE`]'s buffers lose to D3D12's 64 KiB step, and how many
+/// are shorter than one.
+static LIVE_PAD: [std::sync::atomic::AtomicU64; 2] = [const { std::sync::atomic::AtomicU64::new(0) }; 2];
+
+fn pad_of(len: u64) -> u64 {
+    len.next_multiple_of(64 << 10) - len
+}
+
+/// For the memory account (`LNX_VRAM_WHO=report`).
+pub(crate) fn held_line() -> String {
+    let get = |a: &std::sync::atomic::AtomicU64| a.load(Ordering::Relaxed);
+    format!(
+        "; title buffers: {} live ({} under 64 KiB), MB asked {}, lost to the 64 KiB step {}",
+        get(&LIVE[0]),
+        get(&LIVE_PAD[1]),
+        get(&LIVE[1]) >> 20,
+        get(&LIVE_PAD[0]) >> 20,
+    )
+}
+
 impl Drop for Shadow {
     fn drop(&mut self) {
         // Never counted (`Shadow::pieces`).
@@ -1501,6 +1521,8 @@ impl Drop for Shadow {
         }
         LIVE[0].fetch_sub(1, Ordering::Relaxed);
         LIVE[1].fetch_sub(self.len, Ordering::Relaxed);
+        LIVE_PAD[0].fetch_sub(pad_of(self.len), Ordering::Relaxed);
+        LIVE_PAD[1].fetch_sub(u64::from(self.len < 64 << 10), Ordering::Relaxed);
         let window = self.window;
         // `LARP_COPY_SLABS`: a slab in the card's memory is `mapped` but was
         // not counted among the mapped windows' bytes; the piece goes back
@@ -1510,14 +1532,14 @@ impl Drop for Shadow {
             crate::copyslab::give_back(slab);
         }
         if self.card_small {
-            crate::copyslab::card_gone(self.len.next_multiple_of(1 << 16));
+            crate::copyslab::card_gone(self.width());
         }
         if self.mapped && !slab_card {
             MAPPED[0].fetch_sub(self.len, Ordering::Relaxed);
         }
         if self.uploaded.is_some() {
             UPLOADED_LIVE[0].fetch_sub(1, Ordering::Relaxed);
-            UPLOADED_LIVE[1].fetch_sub(self.len.next_multiple_of(1 << 16), Ordering::Relaxed);
+            UPLOADED_LIVE[1].fetch_sub(self.width(), Ordering::Relaxed);
         } else if self.fed {
             // Not among the copies of memory the GPU owns.
         } else if self.owned {
@@ -1834,6 +1856,16 @@ impl Shadow {
         self.gpu + (address - self.start)
     }
 
+    /// The width of the host buffer of a copy that owns one: on 64 KiB, or
+    /// a small buffer object's class (`crate::copyslab::card_step`).
+    fn width(&self) -> u64 {
+        if self.uploaded.is_some() {
+            crate::copyslab::card_step(self.len)
+        } else {
+            self.len.next_multiple_of(1 << 16)
+        }
+    }
+
     /// The title memory the copy is of: its start and length.
     pub(crate) fn span(&self) -> (u64, u64) {
         (self.start, self.len)
@@ -1854,7 +1886,7 @@ impl Shadow {
     /// [`Shadow::uploaded_copy`]), so a view the host wants on 256 bytes
     /// has room past the title's last byte.
     pub(crate) fn room(&self, address: u64) -> u64 {
-        let width = if self.owned { self.len.next_multiple_of(1 << 16) } else { self.len };
+        let width = if self.owned { self.width() } else { self.len };
         (self.start + width).saturating_sub(address)
     }
 
@@ -2051,6 +2083,8 @@ impl Shadow {
         let pages = (start + len).div_ceil(PAGE as u64) - start / PAGE as u64;
         LIVE[0].fetch_add(1, Ordering::Relaxed);
         LIVE[1].fetch_add(len, Ordering::Relaxed);
+        LIVE_PAD[0].fetch_add(pad_of(len), Ordering::Relaxed);
+        LIVE_PAD[1].fetch_add(u64::from(len < 64 << 10), Ordering::Relaxed);
         Shadow {
             buffer,
             host_shape: std::sync::OnceLock::new(),
@@ -2098,6 +2132,7 @@ impl Shadow {
         let gpu = unsafe { buffer.GetGPUVirtualAddress() };
         let mut shadow = Shadow::new(buffer, std::ptr::null_mut(), gpu, start, 0);
         LIVE[0].fetch_sub(1, Ordering::Relaxed);
+        LIVE_PAD[1].fetch_sub(1, Ordering::Relaxed);
         shadow.len = len;
         *shadow.watched.get_mut() = NOT_WATCHED;
         shadow.owned = true;
@@ -2331,7 +2366,7 @@ impl Shadow {
     /// apart from the copies of memory the GPU owns.
     fn uploaded_copy(object: Arc<crate::bufobj::Object>) -> Option<Shadow> {
         let (start, len) = (object.start as u64, object.len as u64);
-        let size = len.next_multiple_of(1 << 16);
+        let size = crate::copyslab::card_step(len);
         // `LARP_COPY_SLABS=verify|1`: a standing card piece, else committed.
         let slab = crate::copyslab::take_card(size);
         let (buffer, card_made) = match &slab {

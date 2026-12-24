@@ -35,6 +35,25 @@ pub(super) fn connected(on: bool) {
     }
 }
 
+/// Whether a pad whose light bar follows the title is connected: a DualSense or a DualShock 4.
+static LIGHT_NOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// From the pad thread, as the first pad with a light bar comes or the last one goes. Only the
+/// colours are read for it: triggers, notch, rumble curve and haptics stay [`connected`]'s.
+pub(super) fn light_connected(on: bool) {
+    LIGHT_NOW.store(on, std::sync::atomic::Ordering::Release);
+    if !on {
+        *TITLE_LIGHTBAR
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    }
+}
+
+/// Whether the title's light bar colours are wanted now.
+fn light_enabled() -> bool {
+    LIGHT_NOW.load(std::sync::atomic::Ordering::Acquire) && hooks_enabled()
+}
+
 /// Before the process ends: the triggers are let go.
 pub(super) fn release() {
     RELEASING.store(true, std::sync::atomic::Ordering::Release);
@@ -161,9 +180,6 @@ fn clear_effects() {
     *LEVELS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = Triggers::default();
-    *TITLE_LIGHTBAR
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
 }
 
 /// Cleanly disables an adaptive trigger motor (DualSense mode `0x05`).
@@ -428,12 +444,13 @@ unsafe extern "system" fn apply_hook(
         unsafe { std::mem::transmute(original) };
     // SAFETY: forwarded from the title's call.
     let result = unsafe { original(pad, list) };
-    if enabled()
+    let triggers = enabled();
+    if (triggers || light_enabled())
         && !RELEASING.load(Ordering::Acquire)
         && let Some(base) = crate::runtime::main_image()
     {
         // SAFETY: the list is the title's, and `capture` checks every pointer.
-        unsafe { capture(base, list) };
+        unsafe { capture(base, list, triggers) };
     }
     result
 }
@@ -449,8 +466,9 @@ fn note_target(ty: i32, target: u32) {
 }
 
 /// Reads the effect objects the title built and keeps the last one of each
-/// trigger. The list is `{ pointer, count }` at `list`.
-unsafe fn capture(base: usize, list: *const std::ffi::c_void) {
+/// trigger, and the light bar's colour; without `triggers` the colour only.
+/// The list is `{ pointer, count }` at `list`.
+unsafe fn capture(base: usize, list: *const std::ffi::c_void, triggers: bool) {
     // The title sends an effect when it changes, not every frame: a trigger
     // keeps its effect until the title sends another or releases it.
     if list.is_null() {
@@ -506,6 +524,9 @@ unsafe fn capture(base: usize, list: *const std::ffi::c_void) {
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(colour);
             }
+            continue;
+        }
+        if !triggers {
             continue;
         }
         let slot = match target {

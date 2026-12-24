@@ -34,6 +34,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, TranslateMessage,
 };
 
+use super::padlight::{Light, Rgb};
 use super::{
     A, B, DOWN, KeyState, LEFT, LEFT_SHOULDER, LEFT_STICK, MENU, PADS, Packets, PadState, RIGHT,
     RIGHT_SHOULDER, RIGHT_STICK, Rumbler, Source, UP, VIEW, X, Y, host, lock,
@@ -135,6 +136,8 @@ api! {
     close_gamepad: c"SDL_CloseGamepad" => unsafe extern "C" fn(Gamepad),
     gamepad_connected: c"SDL_GamepadConnected" => unsafe extern "C" fn(Gamepad) -> bool,
     get_gamepad_name: c"SDL_GetGamepadName" => unsafe extern "C" fn(Gamepad) -> *const c_char,
+    get_gamepad_vendor: c"SDL_GetGamepadVendor" => unsafe extern "C" fn(Gamepad) -> u16,
+    get_gamepad_product: c"SDL_GetGamepadProduct" => unsafe extern "C" fn(Gamepad) -> u16,
     get_gamepad_button: c"SDL_GetGamepadButton" => unsafe extern "C" fn(Gamepad, c_int) -> bool,
     get_gamepad_axis: c"SDL_GetGamepadAxis" => unsafe extern "C" fn(Gamepad, c_int) -> i16,
     rumble_gamepad: c"SDL_RumbleGamepad" => unsafe extern "C" fn(Gamepad, u16, u16, u32) -> bool,
@@ -142,20 +145,40 @@ api! {
     send_gamepad_effect: c"SDL_SendGamepadEffect" => unsafe extern "C" fn(Gamepad, *const c_void, c_int) -> bool,
 }
 
-/// GIMZZY: DualSense extras, `LARP_DS_LIGHTBAR=RRGGBB` sets the
-/// lightbar at the connect; the title's own effects follow it ([`Pads::effects`]).
-fn dualsense_extras(api: &Api, gamepad: Gamepad, name: &str) {
-    if !name.to_ascii_lowercase().contains("dualsense") {
-        return;
+/// A PlayStation pad, by what it takes from the title.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Sony {
+    /// Trigger effects and a light bar.
+    DualSense,
+    /// A light bar only: it is never sent a DualSense effect.
+    DualShock4,
+}
+
+impl Sony {
+    /// A DualSense by its name, a DualShock 4 (both versions) by its USB ids: SDL's name for it may
+    /// be any "Wireless Controller". `None`: another pad, which gets neither.
+    fn of(name: &str, vendor: u16, product: u16) -> Option<Sony> {
+        if name.to_ascii_lowercase().contains("dualsense") {
+            Some(Sony::DualSense)
+        } else if vendor == 0x054c && matches!(product, 0x05c4 | 0x09cc) {
+            Some(Sony::DualShock4)
+        } else {
+            None
+        }
     }
+}
+
+/// `LARP_DS_LIGHTBAR=RRGGBB` sets the light bar at the connect; the title's own effects follow it
+/// ([`Thread::effects`]). Gives the colour the bar now shows, when it was set.
+fn first_light(api: &Api, gamepad: Gamepad, sony: Sony) -> Option<Rgb> {
     // Unset: the PlayStation version's magenta; `off` leaves the bar alone.
     let hex = std::env::var("LARP_DS_LIGHTBAR").unwrap_or_else(|_| "ff0090".to_owned());
-    if let Ok(rgb) = u32::from_str_radix(hex.trim().trim_start_matches('#'), 16)
-    {
-        // SAFETY: an open gamepad.
-        let ok = unsafe { (api.set_gamepad_led)(gamepad, (rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8) };
-        tracing::info!(ok, "host pads: DualSense lightbar {hex}");
-    }
+    let rgb = u32::from_str_radix(hex.trim().trim_start_matches('#'), 16).ok()?;
+    let colour @ [r, g, b] = [(rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8];
+    // SAFETY: an open gamepad.
+    let ok = unsafe { (api.set_gamepad_led)(gamepad, r, g, b) };
+    tracing::info!(ok, "host pads: {sony:?} lightbar {hex}");
+    ok.then_some(colour)
 }
 
 impl Api {
@@ -342,9 +365,9 @@ struct Pad {
     raw: Raw,
     /// The speeds being held, and when they were last sent.
     rumble: Option<((u16, u16), Instant)>,
-    dualsense: bool,
+    sony: Option<Sony>,
     triggers: super::playstation::Triggers,
-    lightbar: Option<[u8; 3]>,
+    light: Light,
 }
 
 /// A pad's state as SDL gives it: our button bits, the axes.
@@ -476,11 +499,15 @@ impl Thread<'_> {
             tracing::info!(slot, "host pads: disconnected: {}", pad.name);
             // SAFETY: an open gamepad, closed once.
             unsafe { (self.api.close_gamepad)(pad.gamepad) };
-            let was_dualsense = self.pads[slot].as_ref().is_some_and(|p| p.dualsense);
+            let was = pad.sony;
             self.pads[slot] = None;
             lock(&self.shared.pads)[slot] = None;
-            if was_dualsense && !self.pads.iter().flatten().any(|p| p.dualsense) {
+            let left = |kind| self.pads.iter().flatten().any(|p| p.sony == Some(kind));
+            if was == Some(Sony::DualSense) && !left(Sony::DualSense) {
                 super::playstation::connected(false);
+            }
+            if was.is_some() && !left(Sony::DualSense) && !left(Sony::DualShock4) {
+                super::playstation::light_connected(false);
             }
         }
         self.refused.retain(|id| listed.contains(id));
@@ -505,9 +532,16 @@ impl Thread<'_> {
             // SAFETY: an open gamepad; its name or null.
             let name = unsafe { text((self.api.get_gamepad_name)(gamepad)) };
             tracing::info!(slot, "host pads: connected: {name}");
-            dualsense_extras(&self.api, gamepad, &name);
-            let dualsense = name.to_ascii_lowercase().contains("dualsense");
-            if dualsense {
+            // SAFETY: an open gamepad.
+            let (vendor, product) = unsafe {
+                ((self.api.get_gamepad_vendor)(gamepad), (self.api.get_gamepad_product)(gamepad))
+            };
+            let sony = Sony::of(&name, vendor, product);
+            let shown = sony.and_then(|sony| first_light(&self.api, gamepad, sony));
+            if sony.is_some() {
+                super::playstation::light_connected(true);
+            }
+            if sony == Some(Sony::DualSense) {
                 super::playstation::connected(true);
             }
             let raw = Raw::read(&self.api, gamepad);
@@ -517,9 +551,9 @@ impl Thread<'_> {
                 name,
                 raw,
                 rumble: None,
-                dualsense,
+                sony,
                 triggers: Default::default(),
-                lightbar: None,
+                light: Light::new(shown),
             });
             self.changes[slot] = self.changes[slot].wrapping_add(1);
             lock(&self.shared.pads)[slot] = Some(Snapshot {
@@ -595,35 +629,46 @@ impl Thread<'_> {
         }
     }
 
-    /// The title's trigger effects and light bar colour to each DualSense, when they change.
+    /// The title's trigger effects to each DualSense when they change, and its light bar colour to
+    /// each pad with a light bar, faded ([`Light`]). SDL hands both to its own writing thread, so
+    /// neither waits for the pad here.
     fn effects(&mut self) {
         let wanted = super::playstation::triggers();
         let colour = super::playstation::lightbar();
-        for pad in self.pads.iter_mut().flatten().filter(|p| p.dualsense) {
-            let send = super::playstation::resolve_trigger_transition(pad.triggers, wanted);
-            if send != pad.triggers {
-                pad.triggers = send;
-                // The report's effects state (47 bytes): enable bits at 0 (0x04 right trigger,
-                // 0x08 left), the right effect at 10, the left at 21.
-                let mut effects = [0u8; 47];
-                for (bit, at, effect) in [(0x04u8, 10usize, send.right), (0x08, 21, send.left)] {
-                    if effect[0] != 0 {
-                        effects[0] |= bit;
-                        effects[at..at + 11].copy_from_slice(&effect);
-                    }
-                }
-                if effects[0] != 0 {
-                    // SAFETY: an open gamepad; 47 bytes.
-                    unsafe { (self.api.send_gamepad_effect)(pad.gamepad, effects.as_ptr().cast(), 47) };
-                }
+        let fade = super::padlight::fades();
+        for pad in self.pads.iter_mut().flatten() {
+            let Some(sony) = pad.sony else {
+                continue;
+            };
+            if sony == Sony::DualSense {
+                Self::send_triggers(&self.api, pad, wanted);
             }
-            if let Some([r, g, b]) = colour
-                && pad.lightbar != colour
-            {
-                pad.lightbar = colour;
+            if let Some([r, g, b]) = pad.light.step(colour, Instant::now(), fade) {
                 // SAFETY: an open gamepad.
                 unsafe { (self.api.set_gamepad_led)(pad.gamepad, r, g, b) };
             }
+        }
+    }
+
+    /// The trigger effects to a DualSense, when they change.
+    fn send_triggers(api: &Api, pad: &mut Pad, wanted: super::playstation::Triggers) {
+        let send = super::playstation::resolve_trigger_transition(pad.triggers, wanted);
+        if send == pad.triggers {
+            return;
+        }
+        pad.triggers = send;
+        // The report's effects state (47 bytes): enable bits at 0 (0x04 right trigger,
+        // 0x08 left), the right effect at 10, the left at 21.
+        let mut effects = [0u8; 47];
+        for (bit, at, effect) in [(0x04u8, 10usize, send.right), (0x08, 21, send.left)] {
+            if effect[0] != 0 {
+                effects[0] |= bit;
+                effects[at..at + 11].copy_from_slice(&effect);
+            }
+        }
+        if effects[0] != 0 {
+            // SAFETY: an open gamepad; 47 bytes.
+            unsafe { (api.send_gamepad_effect)(pad.gamepad, effects.as_ptr().cast(), 47) };
         }
     }
 
@@ -674,6 +719,20 @@ mod tests {
         assert_eq!(raw.state().buttons, VIEW);
         // XINPUT_GAMEPAD_BACK (0x0020) is reflected in edge-line `down()`.
         assert_eq!(raw.down(), 0x0020);
+    }
+
+    #[test]
+    fn sony_pads_are_told_apart() {
+        for product in [0x05c4, 0x09cc] {
+            assert_eq!(Sony::of("PS4 Controller", 0x054c, product), Some(Sony::DualShock4));
+            assert_eq!(Sony::of("Wireless Controller", 0x054c, product), Some(Sony::DualShock4));
+            // Another maker's pad with the same product id.
+            assert_eq!(Sony::of("Wireless Controller", 0x045e, product), None);
+        }
+        assert_eq!(Sony::of("DualSense Wireless Controller", 0x054c, 0x0ce6), Some(Sony::DualSense));
+        assert_eq!(Sony::of("DualSense Edge Wireless Controller", 0x054c, 0x0df2), Some(Sony::DualSense));
+        assert_eq!(Sony::of("PS3 Controller", 0x054c, 0x0268), None);
+        assert_eq!(Sony::of("Xbox Series X Controller", 0x045e, 0x0b12), None);
     }
 
     #[test]

@@ -25,6 +25,7 @@ pub mod rainrange;
 /// own lock (a hang the title's watchdog ends).
 pub mod rangelock;
 pub mod recguard;
+pub mod rawreflect;
 pub mod recset;
 pub mod runtime;
 pub mod settings;
@@ -40,6 +41,7 @@ pub use larp_gpu::dlss;
 pub use larp_gpu::dlssfg;
 pub use larp_gpu::ffx;
 pub use larp_gpu::fsr;
+pub use larp_gpu::xess;
 pub use larp_gpu::sharpen;
 pub use larp_gpu::console;
 pub use larp_gpu::copyback;

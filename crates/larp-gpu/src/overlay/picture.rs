@@ -15,15 +15,21 @@ pub(crate) struct Image {
     pub(crate) width: u32,
     pub(crate) height: u32,
     pub(crate) pixels: Vec<[u8; 3]>,
+    /// The artist's line (`credit.txt` beside the picture), shown wherever the picture is.
+    pub(crate) credit: Option<String>,
+    /// One more at each picture read.
+    pub(crate) number: u64,
 }
 
 impl Image {
     /// The pixel for `(x, y)` of a panel `w` x `h`: the picture sized to
-    /// fill the panel, its shape and its middle kept.
+    /// fill the panel, its shape kept, and its middle; or, for one that
+    /// names its artist, the bottom right corner, where the signature is.
     pub(crate) fn fit(&self, x: u32, y: u32, w: u32, h: u32) -> [u8; 3] {
         let k = (w as f32 / self.width as f32).max(h as f32 / self.height as f32);
+        let hold = if self.credit.is_some() { 1.0 } else { 0.5 };
         let at = |p: u32, panel: u32, image: u32| {
-            let v = (p as f32 + 0.5 - panel as f32 / 2.0) / k + image as f32 / 2.0;
+            let v = (p as f32 + 0.5 - panel as f32 * hold) / k + image as f32 * hold;
             (v.max(0.0) as u32).min(image - 1)
         };
         self.pixels[(at(y, h, self.height) * self.width + at(x, w, self.width)) as usize]
@@ -78,11 +84,16 @@ fn find() -> Option<PathBuf> {
     }
     let exe = std::env::current_exe().ok()?;
     let bin = exe.parent()?;
-    [Some(bin), bin.parent()]
-        .into_iter()
-        .flatten()
-        .flat_map(|folder| NAMES.map(|name| folder.join(name)))
-        .find(|path| path.is_file())
+    let own = [Some(bin), bin.parent()].into_iter().flatten().flat_map(|folder| NAMES.map(|name| folder.join(name)));
+    // Else the launcher's, where its folder has one.
+    let launchers = bin.parent().into_iter().flat_map(|root| ["jpg", "png", "webp"].map(|end| root.join("launcher-art").join(format!("wallpaper.{end}"))));
+    own.chain(launchers).find(|path| path.is_file())
+}
+
+/// The artist's line kept beside the picture at `path`.
+fn credit(path: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(path.parent()?.join("credit.txt")).ok()?;
+    text.lines().next().map(|l| l.trim_start_matches('\u{feff}').trim().to_owned()).filter(|l| !l.is_empty())
 }
 
 /// Reads the picture, on a thread of its own (COM's apartment is the thread's).
@@ -131,6 +142,23 @@ pub(crate) fn decode(path: &Path) -> windows::core::Result<Image> {
         let mut bytes = vec![0u8; (width * height * 4) as usize];
         converter.CopyPixels(std::ptr::null(), width * 4, &mut bytes)?;
         let pixels = bytes.chunks_exact(4).map(|p| [p[0], p[1], p[2]]).collect();
-        Ok(Image { width, height, pixels })
+        static NUMBER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let number = NUMBER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Ok(Image { width, height, pixels, credit: credit(path), number })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_with_an_artist_keeps_its_signed_corner() {
+        // A row of four pixels in a square panel: its middle, or its right end.
+        let pixels = vec![[0; 3], [1; 3], [2; 3], [3; 3]];
+        let mut image = Image { width: 4, height: 1, pixels, credit: None, number: 0 };
+        assert_eq!(image.fit(9, 5, 10, 10), [2; 3]);
+        image.credit = Some("Art: someone".into());
+        assert_eq!(image.fit(9, 9, 10, 10), [3; 3]);
     }
 }

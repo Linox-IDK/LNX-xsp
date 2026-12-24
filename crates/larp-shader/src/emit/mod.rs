@@ -207,10 +207,12 @@ pub fn shader_opt() -> u32 {
     static PASSES: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     let all = *PASSES.get_or_init(|| parse_shader_opt(std::env::var("LARP_SHADER_OPT").ok().as_deref()));
     // A program [`by_hash`]'s `OPT_PASSES` names: held to its entry's passes too.
-    match by_hash::opt_passes_of(by_hash::current_hash()) {
+    let all = match by_hash::opt_passes_of(by_hash::current_hash()) {
         Some(passes) => all & passes,
         None => all,
-    }
+    };
+    // (`LARP_WATER_EXACT=2`)
+    if by_hash::current_water() == by_hash::Water::Bare { all & 127 } else { all }
 }
 
 /// How the console's legacy multiplies are translated (`v_mul_legacy_f32`,
@@ -229,7 +231,8 @@ pub fn shader_opt() -> u32 {
 /// - unset or `exact`: the legacy rule everywhere.
 /// - `near`: the legacy rule where a source is the result of a console instruction that
 ///   makes infinities out of finite values (`v_rcp*`, `v_rsq*`, `v_sqrt*`, `v_log*`,
-///   `v_exp*`, `v_div_*`, `v_ldexp*`), is a literal that is not finite, or is read in a way
+///   `v_exp*`, `v_div_*`, `v_ldexp*`), or of arithmetic on one (`LARP_NEAR_FOLLOWS=0`: of
+///   copies only, as before), is a literal that is not finite, or is read in a way
 ///   the lowering does not follow (a replaced or sub-dword source); a plain product
 ///   elsewhere, and `v_mac_legacy_f32` a multiply-add the driver may fuse (the console's
 ///   own, `v_fmac_legacy_f32` on its GPU generation, is fused). The idioms that meet a
@@ -245,8 +248,21 @@ pub enum LegacyMul {
     Plain,
 }
 
-/// [`LegacyMul`]'s setting, read once.
+/// [`LegacyMul`] for the program being emitted on this thread: the setting, and exact for the
+/// water's own programs (`by_hash::WATER_SIM`) and, in place of `near`, for those that read their
+/// infinities (`by_hash::LOADED_INFINITIES`).
 pub fn legacy_mul() -> LegacyMul {
+    legacy_mul_of(legacy_mul_asked())
+}
+
+/// [`legacy_mul`] with the setting at `asked`.
+fn legacy_mul_of(asked: LegacyMul) -> LegacyMul {
+    let near = asked == LegacyMul::Near && by_hash::current_loaded_infinities();
+    if near || by_hash::current_water() != by_hash::Water::Plain { LegacyMul::Exact } else { asked }
+}
+
+/// [`LegacyMul`]'s setting, read once.
+fn legacy_mul_asked() -> LegacyMul {
     static MODE: std::sync::OnceLock<LegacyMul> = std::sync::OnceLock::new();
     *MODE.get_or_init(|| parse_legacy_mul(std::env::var("LARP_LEGACY_MUL").ok().as_deref()))
 }
@@ -854,6 +870,7 @@ fn emit_forms(
     // the rules of this one program, for every form of it tried below
     let _rules = by_hash::enter(by_hash::rules(c));
     let _hash = by_hash::enter_hash(by_hash::hash(c));
+    let _water = by_hash::enter_water(&native.code);
     // and its lowering details by its own hash ([`by_hash::Lowering`])
     let _lowering = by_hash::enter_lowering(by_hash::lowering(c));
     // A program named in [`by_hash`]: each host wave as a wave of its own, where its wave-wide

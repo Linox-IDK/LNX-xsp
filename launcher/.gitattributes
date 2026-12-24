@@ -1,2 +1,2 @@
-# Kept byte for byte: cmd.exe wants CRLF.
+# Kept byte for byte: the scripts and the files they read have the line ends Windows wants.
 * -text

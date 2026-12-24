@@ -1974,11 +1974,13 @@ fn lds_left_out(p: &Program, st: &Structured, all: &[bool], meet: Option<&[Meeti
 /// The values of `p` that may be infinite or NaN where every source is finite, for
 /// [`super::LegacyMul::Near`]: what the console's reciprocals, square roots, logarithms,
 /// exponentials, divide steps and `ldexp` write, followed through copies, lane selects,
-/// width conversions and phis.
-// shortcut: not through arithmetic (an infinity times a constant, then times zero, is a NaN
-// here and +0 on the console); the title's legacy multiplies meet infinities where its
-// compiler made them so (`x * rsq(dot(x, x))`, `exp(y * log(x))`), right at such a result.
-fn non_finite_makers(p: &Program) -> HashSet<Value> {
+/// width conversions and phis; with `follow`, through float arithmetic and bit operations too
+/// (an infinity times a constant is one still), up to a result held within finite bounds
+/// ([`Held::finite`]), and not from a maker whose source is held where it makes none
+/// ([`Held::tame`]).
+// shortcut: not infinities the program reads (a texture's, a buffer's: `by_hash` has a list),
+// nor a finite sum or product past the largest float.
+fn non_finite_makers(p: &Program, follow: bool) -> HashSet<Value> {
     const MAKERS: &[&str] = &[
         "v_rcp_f32", "v_rcp_iflag_f32", "v_rsq_f32", "v_sqrt_f32", "v_log_f32", "v_exp_f32",
         "v_rcp_f16", "v_rsq_f16", "v_sqrt_f16", "v_log_f16", "v_exp_f16",
@@ -1994,11 +1996,27 @@ fn non_finite_makers(p: &Program) -> HashSet<Value> {
         "v_movreld_b32", "s_movk_i32", "v_cvt_f32_f16", "v_cvt_f16_f32", "v_cvt_f32_f64",
         "v_cvt_f64_f32",
     ];
+    // signs, and halves put together
+    const BITS: &[&str] = &[
+        "v_and_b32", "v_or_b32", "v_xor_b32", "v_bfi_b32", "v_and_or_b32", "v_lshl_or_b32",
+        "v_lshlrev_b32", "v_lshrrev_b32", "v_pack_b32_f16", "v_cvt_pkrtz_f16_f32", "s_and_b32",
+        "s_or_b32", "s_xor_b32", "s_bitset0_b32", "s_bitset1_b32",
+    ];
+    let float = |name: &str| {
+        name.starts_with("v_")
+            && ["_f32", "_f16", "_f64"].iter().any(|t| name.ends_with(t))
+            && !["v_cmp", "v_cvt_", "v_interp_", "v_frexp_exp_"].iter().any(|t| name.starts_with(t))
+    };
+    let held = Held::of(p);
+    let carries = |i: &Inst| {
+        COPIES.contains(&i.name())
+            || follow && (BITS.contains(&i.name()) || float(i.name()) && !held.finite(i))
+    };
     let mut set: HashSet<Value> = p
         .blocks
         .iter()
         .flat_map(|b| &b.insts)
-        .filter(|i| MAKERS.contains(&i.name()))
+        .filter(|i| MAKERS.contains(&i.name()) && !(follow && (held.tame(i) || held.finite(i))))
         .flat_map(|i| i.writes.iter().map(|w| w.1))
         .collect();
     loop {
@@ -2010,7 +2028,7 @@ fn non_finite_makers(p: &Program) -> HashSet<Value> {
                 }
             }
             for i in &b.insts {
-                if COPIES.contains(&i.name()) && i.reads.iter().any(|r| set.contains(&r.1)) {
+                if i.reads.iter().any(|r| set.contains(&r.1)) && carries(i) {
                     set.extend(i.writes.iter().map(|w| w.1));
                 }
             }
@@ -2019,6 +2037,116 @@ fn non_finite_makers(p: &Program) -> HashSet<Value> {
             return set;
         }
     }
+}
+
+/// What a `v_max_f32` or `v_min_f32` with a finite constant holds its result above or below: the
+/// constant also where the other source is a NaN.
+struct Held(HashMap<Value, (Option<f32>, Option<f32>)>);
+
+impl Held {
+    fn of(p: &Program) -> Self {
+        let mut held = HashMap::new();
+        for i in p.blocks.iter().flat_map(|b| &b.insts) {
+            let above = match i.name() {
+                "v_max_f32" => true,
+                "v_min_f32" => false,
+                _ => continue,
+            };
+            let Some(v) = Self::plain(i) else { continue };
+            let k = v.src.iter().find_map(Self::constant);
+            if let (Some(k), [w]) = (k, &i.writes[..]) {
+                held.insert(w.1, if above { (Some(k), None) } else { (None, Some(k)) });
+            }
+        }
+        Self(held)
+    }
+
+    /// The fields of `i` where nothing changes its sources or its result on the way.
+    fn plain(i: &Inst) -> Option<&crate::gfx10::Valu> {
+        let Fields::Valu(v) = &i.fields else { return None };
+        (v.neg == 0 && v.abs == 0 && v.omod == 0 && v.sdwa.is_none() && v.dpp.is_none()).then_some(v)
+    }
+
+    fn constant(o: &Operand) -> Option<f32> {
+        let bits = match *o {
+            Operand::Const(code) => crate::resource::inline(code)?,
+            Operand::Literal(bits) => bits,
+            _ => return None,
+        };
+        Some(f32::from_bits(bits)).filter(|k| k.is_finite())
+    }
+
+    /// The bounds of the VGPR source `o` of `i`.
+    fn bounds(&self, i: &Inst, o: &Operand) -> (Option<f32>, Option<f32>) {
+        let Operand::Vector { reg, .. } = *o else { return (None, None) };
+        i.read(Reg::V(reg)).and_then(|v| self.0.get(&v)).copied().unwrap_or_default()
+    }
+
+    /// Whether what `i` writes is finite whatever it reads: clamped to 0..=1, or held between two
+    /// constants.
+    fn finite(&self, i: &Inst) -> bool {
+        if let Fields::Valu(v) = &i.fields
+            && v.clamp
+        {
+            return true;
+        }
+        let Some(v) = Self::plain(i) else { return false };
+        match i.name() {
+            "v_med3_f32" => v.src.iter().filter_map(Self::constant).count() >= 2,
+            name @ ("v_max_f32" | "v_min_f32") => {
+                v.src.iter().any(|o| Self::constant(o).is_some())
+                    && v.src.iter().any(|o| {
+                        let (low, high) = self.bounds(i, o);
+                        if name == "v_max_f32" { high.is_some() } else { low.is_some() }
+                    })
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether the maker `i` makes no infinity and no NaN, its source being held: `1 / x` and
+    /// `1 / sqrt(x)` above a normal number, a power below the largest exponent (these are finite
+    /// whatever is held); a root above zero and a logarithm above a normal number (these follow
+    /// their source).
+    fn tame(&self, i: &Inst) -> bool {
+        let Some([o]) = Self::plain(i).map(|v| &v.src[..]) else { return false };
+        let (low, high) = self.bounds(i, o);
+        match i.name() {
+            "v_rcp_f32" | "v_rsq_f32" | "v_log_f32" => low.is_some_and(|k| k >= f32::MIN_POSITIVE),
+            "v_sqrt_f32" => low.is_some_and(|k| k >= 0.0),
+            "v_exp_f32" => high.is_some_and(|k| k <= 127.0),
+            _ => false,
+        }
+    }
+}
+
+/// `LARP_NEAR_FOLLOWS` (default on; `0` as before): `LARP_LEGACY_MUL=near` follows an infinity
+/// through arithmetic. Read once.
+fn near_follows() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LARP_NEAR_FOLLOWS").ok().is_none_or(|v| v.trim() != "0"))
+}
+
+/// Which of sources 0 and 1 of the multiply `inst` may be infinite or NaN with finite inputs: in
+/// `non_finite`, a literal that is not finite, or read in a way the lowering does not follow (a
+/// sub-dword or LDS-direct source).
+fn wild_sources(inst: &Inst, non_finite: &HashSet<Value>) -> [bool; 2] {
+    let Fields::Valu(v) = &inst.fields else { return [true; 2] };
+    let read = |r: Reg| inst.read(r).is_none_or(|val| non_finite.contains(&val));
+    [0, 1].map(|k| {
+        if v.sdwa.is_some_and(|s| s.src_sel.get(k).is_some_and(|&sel| sel < 6)) {
+            return true;
+        }
+        match v.src.get(k) {
+            Some(Operand::Vector { reg, .. }) => read(Reg::V(*reg)),
+            Some(Operand::Scalar { code: NULL, .. }) => false,
+            Some(Operand::Scalar { code, .. }) => read(Reg::S(*code)),
+            // lds_direct reads memory; the rest are finite constants
+            Some(Operand::Const(code)) => *code == 254,
+            Some(Operand::Literal(bits)) => bits >> 23 & 0xFF == 0xFF,
+            _ => true,
+        }
+    })
 }
 
 /// The value of the lanes' numbers (0..63) in a console wave64 compute program whose thread
@@ -2903,7 +3031,7 @@ impl<'a> Lower<'a> {
             readers: Readers::of(p, x.res),
             legacy: super::legacy_mul(),
             non_finite: match super::legacy_mul() {
-                super::LegacyMul::Near => non_finite_makers(p),
+                super::LegacyMul::Near => non_finite_makers(p, near_follows()),
                 _ => HashSet::new(),
             },
             mask_phis: HashMap::new(),
@@ -5450,51 +5578,46 @@ impl<'a> Lower<'a> {
     /// flushes or not); everywhere else the legacy product is the plain one.
     ///
     /// With `LARP_LEGACY_MUL` at `near` or `plain` ([`super::LegacyMul`]) the plain product
-    /// where [`Self::legacy_rule`] says the rule is not kept.
+    /// where [`Self::legacy_wild`] says the rule is not kept.
     fn legacy_mul(&mut self, inst: &Inst, a: V, b: V) -> V {
         let c = self.cur;
         if self.same_fsrc(inst, 0, 1) {
             return self.s.m.bin(c, Bin::Mul, a, a);
         }
-        if !self.legacy_rule(inst) {
-            return self.s.m.bin(c, Bin::Mul, a, b);
-        }
+        let wild = self.legacy_wild(inst);
         let m = self.s.m.bin(c, Bin::Mul, a, b);
+        // A finite source times a zero is a zero as it is: only what may be infinite or NaN needs
+        // the other source looked at.
         let zero = self.s.m.f32(0);
-        let az = self.s.m.cmp(c, pred::OEQ, a, zero);
-        let bz = self.s.m.cmp(c, pred::OEQ, b, zero);
-        let z = self.s.m.bin(c, Bin::Or, az, bz);
+        let z = match (wild, near_follows()) {
+            ([false, false], _) => return m,
+            ([true, false], true) => self.s.m.cmp(c, pred::OEQ, b, zero),
+            ([false, true], true) => self.s.m.cmp(c, pred::OEQ, a, zero),
+            _ => {
+                let az = self.s.m.cmp(c, pred::OEQ, a, zero);
+                let bz = self.s.m.cmp(c, pred::OEQ, b, zero);
+                self.s.m.bin(c, Bin::Or, az, bz)
+            }
+        };
         self.s.m.select(c, z, zero, m)
     }
 
-    /// Whether the legacy multiply `inst` (sources 0 and 1) keeps the `0 × anything = +0`
-    /// rule ([`super::LegacyMul`]): always when exact, never when plain; when near, where a
-    /// source may be infinite or NaN with finite inputs (in [`Self::non_finite`]), is a
-    /// literal that is not finite or a source the lowering reads another way (another
-    /// lane's, a sub-dword or LDS-direct one).
+    /// Whether the legacy multiply `inst` keeps the `0 × anything = +0` rule at all.
     fn legacy_rule(&self, inst: &Inst) -> bool {
+        self.legacy_wild(inst) != [false; 2]
+    }
+
+    /// Which of the two sources of the legacy multiply `inst` the `0 × anything = +0` rule is
+    /// kept for ([`super::LegacyMul`]): both when exact, none when plain; when near, those that
+    /// may be infinite or NaN with finite inputs ([`wild_sources`]), and another lane's
+    /// ([`Self::src0`]).
+    fn legacy_wild(&self, inst: &Inst) -> [bool; 2] {
         match self.legacy {
-            super::LegacyMul::Exact => true,
-            super::LegacyMul::Plain => false,
+            super::LegacyMul::Exact => [true; 2],
+            super::LegacyMul::Plain => [false; 2],
             super::LegacyMul::Near => {
-                let Fields::Valu(v) = &inst.fields else {
-                    return true;
-                };
-                (0..2).any(|k| {
-                    if (k == 0 && self.src0.is_some()) || Self::sdwa_src(inst, k).is_some() {
-                        return true;
-                    }
-                    let read = |r: Reg| inst.read(r).map_or(true, |val| self.non_finite.contains(&val));
-                    match v.src.get(k) {
-                        Some(Operand::Vector { reg, .. }) => read(Reg::V(*reg)),
-                        Some(Operand::Scalar { code: NULL, .. }) => false,
-                        Some(Operand::Scalar { code, .. }) => read(Reg::S(*code)),
-                        // lds_direct reads memory; the rest are finite constants
-                        Some(Operand::Const(code)) => *code == 254,
-                        Some(Operand::Literal(bits)) => bits >> 23 & 0xFF == 0xFF,
-                        _ => true,
-                    }
-                })
+                let [a, b] = wild_sources(inst, &self.non_finite);
+                [a || self.src0.is_some(), b]
             }
         }
     }
@@ -15509,6 +15632,76 @@ mod rcp_tests {
     }
 }
 
+#[cfg(test)]
+mod near_tests {
+    use super::*;
+
+    /// VOP1 `op` from and to VGPRs, VOP2 `op` with an inline constant, a literal or a VGPR first.
+    fn one(op: u32, dst: u32, src: u32) -> Vec<u32> {
+        vec![0x7E00_0000 | dst << 17 | op << 9 | 256 + src]
+    }
+    fn two(op: u32, dst: u32, a: u32, b: u32) -> Vec<u32> {
+        vec![op << 25 | dst << 17 | b << 9 | 256 + a]
+    }
+    fn by(op: u32, dst: u32, k: f32, b: u32) -> Vec<u32> {
+        vec![op << 25 | dst << 17 | b << 9 | 255, k.to_bits()]
+    }
+    const ADD: u32 = 3;
+    const MUL: u32 = 7;
+    const MIN: u32 = 15;
+    const MAX: u32 = 16;
+    const EXP: u32 = 0x25;
+    const LOG: u32 = 0x27;
+    const RCP: u32 = 0x2A;
+    const SQRT: u32 = 0x33;
+
+    /// Which sources of the last instruction of `code` may not be finite.
+    fn wild(code: &[Vec<u32>], follow: bool) -> [bool; 2] {
+        let end = vec![0xBF81_0000];
+        let bytes: Vec<u8> = code.iter().chain([&end]).flatten().flat_map(|w| w.to_le_bytes()).collect();
+        let p = crate::ir::build(&bytes, false, 16).unwrap();
+        let last = &p.blocks[0].insts[code.len() - 1];
+        assert_eq!(last.name(), "v_mul_legacy_f32");
+        wild_sources(last, &non_finite_makers(&p, follow))
+    }
+
+    /// `1 / x`, by a constant or with a term added, times something: the infinity comes through.
+    #[test]
+    fn near_follows_an_infinity_through_arithmetic() {
+        let scaled = [one(RCP, 1, 0), by(MUL, 2, 0.25, 1), two(MUL, 3, 2, 0)];
+        let shifted = [one(LOG, 1, 0), two(ADD, 2, 0, 1), two(MUL, 3, 2, 0)];
+        for code in [&scaled, &shifted] {
+            assert_eq!(wild(code, true), [true, false]);
+            assert_eq!(wild(code, false), [false, false], "as before");
+        }
+        // straight from the reciprocal, as before
+        assert_eq!(wild(&[one(RCP, 1, 0), two(MUL, 3, 0, 1)], true), [false, true]);
+        assert_eq!(wild(&[by(MUL, 2, 0.25, 1), two(MUL, 3, 2, 0)], true), [false, false]);
+    }
+
+    /// A clamped result is in 0..=1 whatever went in.
+    #[test]
+    fn near_stops_at_a_clamp() {
+        let clamped = vec![0xD507_8002, 0x0002_0300 | 0x100]; // v_mul_legacy_f32 v2, v0, v1 clamp
+        let code = [one(RCP, 1, 0), clamped, by(MUL, 4, 3.0, 2), two(MUL, 3, 4, 0)];
+        assert_eq!(wild(&code, true), [false, false]);
+    }
+
+    /// The reciprocal of something held above a constant, a root of something held above zero and
+    /// a power of something held below a constant stay finite.
+    #[test]
+    fn near_drops_makers_whose_source_is_held() {
+        let of = |hold: Vec<u32>, op| wild(&[hold, one(op, 2, 1), two(MUL, 3, 2, 0)], true);
+        assert_eq!(of(by(MAX, 1, 0.001, 0), RCP), [false, false]);
+        assert_eq!(of(by(MAX, 1, 1.0e-42, 0), RCP), [true, false], "a denormal's is infinite");
+        assert_eq!(of(by(MAX, 1, 0.0, 0), RCP), [true, false]);
+        assert_eq!(of(by(MAX, 1, 0.0, 0), SQRT), [false, false]);
+        assert_eq!(of(by(MIN, 1, 0.0, 0), SQRT), [true, false]);
+        assert_eq!(of(by(MIN, 1, 10.0, 0), EXP), [false, false]);
+        assert_eq!(of(by(MIN, 1, 200.0, 0), EXP), [true, false]);
+        assert_eq!(of(by(MAX, 1, 10.0, 0), EXP), [true, false]);
+    }
+}
 
 #[cfg(test)]
 mod point_rounds_tests {

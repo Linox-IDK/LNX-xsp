@@ -10,6 +10,9 @@
 //! at +0x4E0 and its video part at +0x628. Offsets here are of the
 //! block, as read in the title's code.
 
+pub mod file;
+pub mod groups;
+
 /// The size of a settings block.
 pub const BLOCK_SIZE: usize = 0x6F8;
 
@@ -64,7 +67,7 @@ pub enum Target {
     MfgUnlocker,
     /// GIMZZY: lone bright or dark pixels cleaned from the picture (`larp_gpu::planes`): 0 off, 1 on.
     Speckle,
-    /// The panels' background (0) or colour (1).
+    /// The panels' background (0) or language (1).
     Theme(u8),
     /// Most megabytes of old textures kept on the card (0: no cap).
     TextureCache,
@@ -110,8 +113,7 @@ impl Target {
             Target::Speckle => Some("on"),
             Target::TextureCache => Some("no cap"),
             Target::Theme(0) => Some("dark"),
-            Target::Theme(2) => Some("english"),
-            Target::Theme(_) => Some("magenta"),
+            Target::Theme(_) => Some("english"),
             Target::FirstPerson => Some("off"),
             Target::Fov => Some("100%"),
             Target::KeyIcons => Some("keyboard"),
@@ -360,6 +362,60 @@ const fn untested(
     Setting { key, page, label, about, target: field(at, kind), choices, when, env: None }
 }
 
+/// An option's value: one of its choices, or `None`, the title's own (the
+/// layer's, for one of the layer's options).
+pub type Pick = Option<usize>;
+
+/// `def`, with every step of an HDR level among its choices; any other option as it is. The copy is
+/// kept for the life of the program: call it once an option.
+pub fn setting_with_hdr_steps(def: &'static Setting) -> &'static Setting {
+    let (start, end) = match def.key {
+        "hdr_paper_white" => (80, 2000),
+        "hdr_peak" => (200, 2000),
+        "hdr_full_frame" => (100, 2000),
+        "hdr_black_floor" => (0, 1000),
+        _ => return def,
+    };
+    let black_floor = def.key == "hdr_black_floor";
+    let is_switch = matches!(def.target, Target::Switch(..));
+    let choices: Vec<Choice> = (start..=end).enumerate().map(|(index, nits)| {
+        let text = if black_floor { format!("{:.4}", f64::from(nits) / 10_000.0) } else { nits.to_string() };
+        Choice {
+            text: Box::leak(text.into_boxed_str()),
+            value: if is_switch { index as f64 } else { f64::from(nits) },
+        }
+    }).collect();
+    let mut def = *def;
+    if let Target::Switch(var, _, default) = def.target {
+        let values: Vec<&'static str> = choices.iter().map(|choice| choice.text).collect();
+        def.target = Target::Switch(var, Box::leak(values.into_boxed_slice()), default);
+    }
+    def.choices = Box::leak(choices.into_boxed_slice());
+    Box::leak(Box::new(def))
+}
+
+/// The choice of `s` whose text is `value` (any case) or whose number it
+/// is; `Some(None)` for `default`, `None` if it is neither.
+pub fn parse(s: &Setting, value: &str) -> Option<Pick> {
+    if value.eq_ignore_ascii_case("default") {
+        return Some(None);
+    }
+    // GIMZZY: the Xbox icons were called `off` before V4.5.
+    let value = if s.key == "key_icons" && value.eq_ignore_ascii_case("off") { "xbox" } else { value };
+    if let Some(i) = s
+        .choices
+        .iter()
+        .position(|c| c.text.eq_ignore_ascii_case(value))
+    {
+        return Some(Some(i));
+    }
+    let n = value.parse::<f64>().ok()?;
+    s.choices
+        .iter()
+        .position(|c| (c.value - n).abs() < 1e-4)
+        .map(Some)
+}
+
 /// Every option: those of the file and the menu in their order there, and
 /// the one given at the launch alone. Left out of the
 /// title's graphics, advanced graphics and video parts: what the layer's
@@ -407,9 +463,9 @@ pub const SETTINGS: &[Setting] = &[
         key: "upscaler",
         page: Page::Upscaling,
         label: "Upscaler",
-        about: "What upscales the picture: NVIDIA DLSS, or AMD FSR (FSR 4 on the AMD cards that have it, else FSR 3.1), in place of the title's own, which renders at two thirds of the output size (off). dlss-rr: DLSS Ray Reconstruction (denoises and upscales from the G-buffer's guides; Super Resolution stands in where they or the camera are missing).",
+        about: "What upscales the picture: NVIDIA DLSS, or AMD FSR (FSR 4 on the AMD cards that have it, else FSR 3.1), in place of the title's own, which renders at two thirds of the output size (off). dlss-rr: DLSS Ray Reconstruction (denoises and upscales from the G-buffer's guides; Super Resolution stands in where they or the camera are missing). xess: Intel XeSS, on any card, untested; needs libxess.dll of Intel's XeSS SDK in a folder xess beside this program.",
         target: Target::Upscaler,
-        choices: &[c("off", 0.0), c("dlss", 1.0), c("fsr", 2.0), c("dlss-rr", 3.0)],
+        choices: &[c("off", 0.0), c("dlss", 1.0), c("fsr", 2.0), c("dlss-rr", 3.0), c("xess", 4.0)],
         when: When::Reset,
         env: Some("LARP_UPSCALER"),
     },
@@ -616,6 +672,56 @@ pub const SETTINGS: &[Setting] = &[
         choices: &[c("keyboard", 1.0), c("playstation", 2.0), c("xbox", 0.0)],
         when: When::Now,
         env: Some("LARP_KEY_ICONS"),
+    },
+    Setting {
+        key: "anisotropic_filtering",
+        page: Page::Picture,
+        label: "Anisotropic filtering",
+        about: "16x keeps signs, roads, floors and walls sharp when seen at a low angle, for a little GPU time (LNX_ANISO). Off: the game's own, lower levels. Takes effect at the next start.",
+        target: Target::Switch("LNX_ANISO", &["0", "8", "16"], "off"),
+        choices: &[c("off", 0.0), c("8x", 1.0), c("16x", 2.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "save_vram",
+        page: Page::Extras,
+        label: "Save video memory",
+        about: "For cards short of video memory: small buffers and geometry are packed tighter (LNX_SAVE_VRAM). Loading is slower for it, so a fast drive may stop to wait. Takes effect at the next start.",
+        target: Target::Switch("LNX_SAVE_VRAM", &["0", "1"], "off"),
+        choices: &[c("off", 0.0), c("on", 1.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "frame_warp",
+        page: Page::Extras,
+        label: "Frame warp (Reflex 2)",
+        about: "Experimental (LNX_FRAME_WARP): turns each shown frame by the newest mouse or stick input, for less delay. Needs NVIDIA's nvngx_latewarp.dll in the dlss folder and a GeForce RTX card; not with frame generation. Takes effect at the next start.",
+        target: Target::Switch("LNX_FRAME_WARP", &["0", "1"], "off"),
+        choices: &[c("off", 0.0), c("on", 1.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "compile_threads",
+        page: Page::Extras,
+        label: "Shader compile threads",
+        about: "How many processor threads build shaders (LARP_PIPELINE_THREADS), like make -j. Default: all of them, the fastest; the PC is slow meanwhile, a lower number leaves room. A number above your processor's count means all. Every shader is still built. Takes effect at the next start.",
+        target: Target::Switch("LARP_PIPELINE_THREADS", &["all", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32"], "all"),
+        choices: &[c("all", 0.0), c("2", 1.0), c("3", 2.0), c("4", 3.0), c("5", 4.0), c("6", 5.0), c("7", 6.0), c("8", 7.0), c("9", 8.0), c("10", 9.0), c("11", 10.0), c("12", 11.0), c("13", 12.0), c("14", 13.0), c("15", 14.0), c("16", 15.0), c("17", 16.0), c("18", 17.0), c("19", 18.0), c("20", 19.0), c("21", 20.0), c("22", 21.0), c("23", 22.0), c("24", 23.0), c("25", 24.0), c("26", 25.0), c("27", 26.0), c("28", 27.0), c("29", 28.0), c("30", 29.0), c("31", 30.0), c("32", 31.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "fps_mode",
+        page: Page::Extras,
+        label: "FPS mode",
+        about: "For more frames a second (LNX_FPS_MODE): fewer people and cars, local shadows, reflections and mirrors at their lowest, small objects not drawn. On: 60 % of people and cars. Max: 35 % of people, 40 % of cars. An option you set yourself stays. Takes effect at the next start.",
+        target: Target::Switch("LNX_FPS_MODE", &["0", "1", "2"], "off"),
+        choices: &[c("off", 0.0), c("on", 1.0), c("max", 2.0)],
+        when: When::Now,
+        env: None,
     },
     Setting {
         key: "ds_triggers",
@@ -841,18 +947,8 @@ pub const SETTINGS: &[Setting] = &[
         page: Page::Settings,
         label: "Menu language",
         about: "Language of the F10 menu (not the game's: Game language).",
-        target: Target::Theme(2),
-        choices: &[c("english", 0.0), c("french", 1.0), c("romanian", 2.0), c("spanish", 3.0), c("portuguese", 4.0), c("german", 5.0), c("italian", 6.0)],
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "menu_color",
-        page: Page::Settings,
-        label: "Menu color",
-        about: "Colour of the tabs, bars and values in the F10 menu, the compiling screen and the F9 panel.",
         target: Target::Theme(1),
-        choices: &[c("magenta", 0.0), c("blue", 1.0), c("cyan", 2.0), c("green", 3.0), c("red", 4.0), c("orange", 5.0), c("purple", 6.0), c("white", 7.0)],
+        choices: &[c("english", 0.0), c("french", 1.0), c("romanian", 2.0), c("spanish", 3.0), c("portuguese", 4.0), c("german", 5.0), c("italian", 6.0)],
         when: When::Now,
         env: None,
     },
@@ -913,6 +1009,26 @@ pub const SETTINGS: &[Setting] = &[
         about: "Experimental (vodka). Off: skips heat shimmer distortion while keeping sky and atmosphere intact. Takes effect at the next start; the shaders it changes are translated again once.",
         target: Target::Switch("LARP_NO_HEAT_HAZE", &["0", "1"], "on"),
         choices: &[c("on", 0.0), c("off", 1.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "frame_pacing",
+        page: Page::Picture,
+        label: "Smooth frame pacing",
+        about: "When the PC does not reach the frame-rate cap, frames are shown at an even interval instead of each when it is ready: less stutter for a little of the frame rate, 8 % at the worst (LNX_FRAME_PACING). Rests while frame generation runs.",
+        target: Target::Switch("LNX_FRAME_PACING", &["0", "1"], "off"),
+        choices: &[c("off", 0.0), c("on", 1.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "raw_reflections",
+        page: Page::Lighting,
+        label: "Raw reflections",
+        about: "Untested. For strong cards, and only with the upscaler on dlss-rr: reflections are traced at the full render size and cleaned by DLSS Ray Reconstruction alone, not by the game's own filter, for sharper ones. Costs frame rate and video memory (LNX_RAW_REFLECTIONS). Takes effect at the next start.",
+        target: Target::Switch("LNX_RAW_REFLECTIONS", &["0", "1"], "off"),
+        choices: &[c("off", 0.0), c("on", 1.0)],
         when: When::Now,
         env: None,
     },
@@ -1386,3 +1502,36 @@ pub const SETTINGS: &[Setting] = &[
     untested(Page::Engine, "sharpen_intensity", "Sharpening strength (adv.)", "A second sharpening strength, of the advanced part; no reader of it was found.", 0x5b4, Kind::F32, &[c("0", 0.0), c("0.25", 0.25), c("0.5", 0.5), c("0.75", 0.75), c("1", 1.0), c("1.25", 1.25), c("1.5", 1.5), c("2", 2.0)], When::Now),
 ];
 
+/// `LNX_FPS_MODE`: the part of the people and of the cars kept (`None`: the
+/// mode is off).
+pub fn fps_factors(asked: Option<&str>) -> Option<(f32, f32)> {
+    match asked.map(str::trim) {
+        Some("1") => Some((0.6, 0.6)),
+        Some("2") => Some((0.35, 0.4)),
+        _ => None,
+    }
+}
+
+/// The value FPS mode gives the title's option `key`, while the settings file
+/// leaves it at default.
+pub fn fps_option(key: &str) -> Option<f64> {
+    match key {
+        "local_shadow_quality" | "reflection_quality" | "mirror_quality" => Some(0.0),
+        "small_cull_threshold" => Some(1.0),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod fps_tests {
+    #[test]
+    fn fps_mode_follows_the_switch() {
+        use super::{fps_factors, fps_option};
+        assert_eq!(fps_factors(None), None);
+        assert_eq!(fps_factors(Some("0")), None);
+        assert_eq!(fps_factors(Some("1")), Some((0.6, 0.6)));
+        assert_eq!(fps_factors(Some(" 2 ")), Some((0.35, 0.4)));
+        assert_eq!(fps_option("mirror_quality"), Some(0.0));
+        assert_eq!(fps_option("tree_quality"), None);
+    }
+}

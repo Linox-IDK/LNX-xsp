@@ -39,6 +39,9 @@
 namespace D3D12MA { namespace lnx_draining {
 static std::atomic<ID3D12Heap*> heaps[16];
 static std::atomic<UINT64> skipped{0};
+// This thread's allocation is a move's (LNX_VRAM_GENTLE): it takes no empty heap, since from one
+// heap into an empty one nothing comes back.
+static thread_local bool fitting = false;
 static bool has(ID3D12Heap* heap) {
     for (auto& h : heaps)
         if (h.load(std::memory_order_relaxed) == heap) return true;
@@ -9103,6 +9106,8 @@ HRESULT BlockVector::AllocatePage(
                 lnx_draining::skipped.fetch_add(1, std::memory_order_relaxed);
                 continue;
             }
+            if (lnx_draining::fitting && pCurrBlock->m_pMetadata->IsEmpty())
+                continue;
             HRESULT hr = AllocateFromBlock(
                 pCurrBlock,
                 size,
@@ -10914,6 +10919,7 @@ VirtualBlock::~VirtualBlock()
 
 // larp (LARP_TEX_SPARES): the switch, the card's pressure and the counts, for `d3d12ma/shim.cpp`
 // and `larp_gpu::texheap::spares`. Set the mode before the first allocation.
+extern "C" void lnx_d3d12ma_set_fitting(int on) { D3D12MA::lnx_draining::fitting = on != 0; }
 extern "C" void larp_d3d12ma_spares_mode(UINT32 mode, UINT64 cap) {
     D3D12MA::larp_spares::cap.store(cap, std::memory_order_relaxed);
     D3D12MA::larp_spares::mode.store(mode, std::memory_order_relaxed);

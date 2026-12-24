@@ -54,6 +54,7 @@ pub fn sources() -> &'static [&'static str] {
         include_str!("dxil.rs"),
         include_str!("emit/alike.rs"),
         include_str!("emit/bitcode.rs"),
+        include_str!("emit/bitcode/loops.rs"),
         include_str!("emit/bitcode/opt.rs"),
         include_str!("emit/bitcode/pairs.rs"),
         include_str!("emit/by_hash.rs"),
@@ -116,7 +117,36 @@ pub const SWITCHES: &[&str] = &[
     "LARP_LOOP_REPORT",
     "LARP_MESH_EDGE_FLAGS",
     "LARP_MESH_EXACT",
+    "LARP_NEAR_FOLLOWS",
     "LARP_NO_VIGNETTE",
     "LARP_SHADER_LOOP_LIMIT",
     "LARP_SHADER_OPT",
+    "LARP_UNIFORM_LOOPS",
 ];
+
+#[cfg(test)]
+mod source_tests {
+    /// A translator file left out of [`super::sources`] lets the shader cache serve what an older
+    /// build translated. Left out on purpose: the tables by hash (each program's key takes its
+    /// own, `emit::rules_for`) and the tests.
+    #[test]
+    fn every_translator_source_is_in_the_cache_key() {
+        fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for e in std::fs::read_dir(dir).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() { walk(&p, out) } else { out.push(p) }
+            }
+        }
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = Vec::new();
+        walk(&src, &mut files);
+        let missing: Vec<String> = files
+            .iter()
+            .filter(|p| p.extension().is_some_and(|x| x == "rs"))
+            .filter(|p| !super::sources().contains(&std::fs::read_to_string(p).unwrap().as_str()))
+            .map(|p| p.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/"))
+            .filter(|p| !p.starts_with("emit/by_hash/") && !p.starts_with("emit/sites/") && !p.ends_with("tests.rs"))
+            .collect();
+        assert!(missing.is_empty(), "{missing:?}");
+    }
+}

@@ -2793,18 +2793,52 @@ fn scratch_buffer(host: &Host, size: u64) -> Option<(ID3D12Resource, *mut u8)> {
 struct Spare<T> {
     kept: Vec<(T, u64)>,
     bytes: u64,
+    /// The fewest things of each size kept since the last [`Spare::idle`]:
+    /// that many were wanted by nobody in between.
+    fewest: std::collections::BTreeMap<u64, usize>,
 }
+
+/// The things of each size [`Spare::idle`] leaves whatever their use.
+const IDLE_LEFT: usize = 2;
 
 impl<T> Spare<T> {
     const fn new() -> Self {
-        Spare { kept: Vec::new(), bytes: 0 }
+        Spare { kept: Vec::new(), bytes: 0, fewest: std::collections::BTreeMap::new() }
+    }
+
+    /// The things nobody wanted since the last call, taken out, the longest
+    /// kept first; all but [`IDLE_LEFT`] of each size.
+    fn idle(&mut self) -> Vec<(T, u64)> {
+        let mut to_go: std::collections::BTreeMap<u64, usize> =
+            self.fewest.iter().map(|(&size, &n)| (size, n.saturating_sub(IDLE_LEFT))).collect();
+        self.fewest.clear();
+        let (mut gone, mut stay) = (Vec::new(), Vec::new());
+        for (thing, size) in self.kept.drain(..) {
+            match to_go.get_mut(&size) {
+                Some(n) if *n > 0 => {
+                    *n -= 1;
+                    self.bytes -= size;
+                    gone.push((thing, size));
+                }
+                _ => {
+                    *self.fewest.entry(size).or_default() += 1;
+                    stay.push((thing, size));
+                }
+            }
+        }
+        self.kept = stay;
+        gone
     }
 
     /// A kept thing of `size` bytes, the one given last.
     fn take(&mut self, size: u64) -> Option<T> {
         let at = self.kept.iter().rposition(|(_, s)| *s == size)?;
         self.bytes -= size;
-        Some(self.kept.remove(at).0)
+        let thing = self.kept.remove(at).0;
+        if let Some(fewest) = self.fewest.get_mut(&size) {
+            *fewest = (*fewest).min(self.kept.iter().filter(|(_, s)| *s == size).count());
+        }
+        Some(thing)
     }
 
     /// Keeps `thing` (`size` bytes) unless that takes the kept bytes past
@@ -2876,6 +2910,98 @@ fn give_chunks(chunks: Vec<(Chunk, u64)>) {
     }
     // Freed outside the lock.
     drop(freed);
+}
+
+/// `LNX_SCRATCH_TRIM` (on unless `0`): scratch chunks no list wanted for
+/// [`TRIM_EVERY`] go. A burst's stay in the card's memory for the run else.
+/// Called often by a worker of ours (`crate::copyslab`), never on a frame's
+/// thread.
+pub(crate) fn trim_scratch() {
+    const TRIM_EVERY: std::time::Duration = std::time::Duration::from_secs(20);
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static LAST: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+    let on = *ON.get_or_init(|| {
+        let on = !std::env::var("LNX_SCRATCH_TRIM").is_ok_and(|v| v.trim() == "0");
+        tracing::info!(on, "list scratch: chunks nobody wanted for 20 s go (LNX_SCRATCH_TRIM)");
+        on
+    });
+    if !on {
+        return;
+    }
+    {
+        let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+        if last.get_or_insert_with(std::time::Instant::now).elapsed() < TRIM_EVERY {
+            return;
+        }
+        *last = Some(std::time::Instant::now());
+    }
+    let gone = SPARE.lock().unwrap_or_else(|e| e.into_inner()).idle();
+    if gone.is_empty() {
+        return;
+    }
+    let bytes: u64 = gone.iter().map(|g| g.1).sum();
+    let n = gone.len() as u64;
+    ALIVE[1].fetch_sub(n, Ordering::Relaxed);
+    ALIVE[2].fetch_sub(bytes, Ordering::Relaxed);
+    ALIVE[3].fetch_sub(n, Ordering::Relaxed);
+    ALIVE[4].fetch_sub(bytes, Ordering::Relaxed);
+    tracing::debug!(chunks = n, mb = bytes >> 20, kept_mb = ALIVE[4].load(Ordering::Relaxed) >> 20, "list scratch: idle chunks let go");
+    drop(gone);
+}
+
+#[cfg(test)]
+mod spare_tests {
+    use super::{IDLE_LEFT, Spare};
+
+    fn kept(sizes: &[u64]) -> Spare<usize> {
+        let mut s = Spare::new();
+        for (i, &size) in sizes.iter().enumerate() {
+            assert!(s.give(i, size, u64::MAX).is_none());
+        }
+        // What was kept in this window counts from the next.
+        s.idle();
+        s
+    }
+
+    #[test]
+    fn what_nobody_wanted_goes_the_longest_kept_first() {
+        let mut s = kept(&[4; 10]);
+        // Three were in use at once.
+        let used: Vec<usize> = (0..3).map(|_| s.take(4).unwrap()).collect();
+        assert_eq!(used, [9, 8, 7]);
+        for u in used {
+            s.give(u, 4, u64::MAX);
+        }
+        let gone: Vec<usize> = s.idle().into_iter().map(|g| g.0).collect();
+        assert_eq!(gone, (0..7 - IDLE_LEFT).collect::<Vec<_>>());
+        assert_eq!(s.bytes, 4 * (3 + IDLE_LEFT) as u64);
+    }
+
+    #[test]
+    fn what_came_in_since_is_not_idle_yet() {
+        let mut s: Spare<usize> = Spare::new();
+        for i in 0..10 {
+            s.give(i, 4, u64::MAX);
+        }
+        assert!(s.idle().is_empty());
+        assert_eq!(s.idle().len(), 10 - IDLE_LEFT);
+    }
+
+    #[test]
+    fn each_size_is_counted_apart() {
+        let mut s = kept(&[4, 1, 4, 1, 4, 1, 4, 1]);
+        for _ in 0..4 {
+            let one = s.take(1).unwrap();
+            s.give(one, 1, u64::MAX);
+        }
+        let all: Vec<usize> = (0..4).map(|_| s.take(4).unwrap()).collect();
+        for a in all {
+            s.give(a, 4, u64::MAX);
+        }
+        let gone = s.idle();
+        assert!(gone.iter().all(|g| g.1 == 1), "every one of size 4 was wanted");
+        assert_eq!(gone.len(), 3 - IDLE_LEFT);
+    }
 }
 
 /// What the host keeps for copies in the card's own memory
@@ -5673,9 +5799,11 @@ fn relay_wait(why: usize, done: impl Fn(&Line) -> bool) {
     let zone = crate::submitzones::within(crate::submitzones::Kind::Landings);
     let waiting = std::time::Instant::now();
     let noted = crate::stall::doing(crate::stall::Doing::LineWait, why as u64);
+    let stutter = crate::stutters::wait(crate::stutters::Wait::Card);
     while !done(&line) {
         line = LINE_LANDED.wait(line).unwrap_or_else(|e| e.into_inner());
     }
+    drop(stutter);
     drop(noted);
     drop(line);
     drop(zone);
@@ -7349,7 +7477,9 @@ impl Host {
         let _ = unsafe { self.with_queue(queue, |q| q.Signal(&clock.fences[queue], state.sent[queue])) };
         if state.idle[queue].take().is_some() {
             if let Some((since, worked_then)) = state.none.take() {
-                CARD_CLOCK_US[0].fetch_add(since.elapsed().as_micros() as u64, Ordering::Relaxed);
+                let idle = since.elapsed().as_micros() as u64;
+                CARD_CLOCK_US[0].fetch_add(idle, Ordering::Relaxed);
+                crate::stutters::card_idle(idle);
                 CARD_CLOCK_US[1].fetch_add(worked().saturating_sub(worked_then), Ordering::Relaxed);
             }
             clock_both(&mut state);
@@ -9956,6 +10086,7 @@ impl Host {
                         {
                             let _waiting = crate::submitzones::within(crate::submitzones::Kind::Landings);
                             let _timed = crate::stallstacks::card_wait(); // `LARP_STALL_STACKS`: card_wait_*_ms
+                            let _stutter = crate::stutters::wait(crate::stutters::Wait::Card);
                             if cardwait::mode() == 0 {
                                 WaitForSingleObject(self.event, INFINITE);
                             } else {
@@ -12667,6 +12798,7 @@ fn wait_long(event: HANDLE, what: &str) {
 fn wait_card(event: HANDLE, what: &'static str) {
     let _noted = crate::stall::doing(crate::stall::Doing::CardWait, 0);
     let _timed = crate::stallstacks::card_wait(); // `LARP_STALL_STACKS`: card_wait_*_ms
+    let _stutter = crate::stutters::wait(crate::stutters::Wait::Card);
     #[cfg(feature = "diagnostics")]
     {
         let started = std::time::Instant::now();
@@ -13715,10 +13847,10 @@ impl Host {
             // (`LARP_PRESENT_QUEUE=1`: the present queue's presents too.)
             presentq::idle(self);
             // SAFETY: no back buffer is held; every submission was waited for.
-            let resized = unsafe {
+            let resized = crate::vramwho::measure(crate::vramwho::Who::SwapChain, || unsafe {
                 p.swap_chain
                     .ResizeBuffers(swap_chain_buffer_count(), width, height, format, swap_chain_flags())
-            };
+            });
             match resized {
                 Ok(()) => {
                     (p.width, p.height, p.format) = (width, height, format);
@@ -13781,6 +13913,38 @@ impl Host {
             // Its card time under its own name; it goes with the
             // submission made of it below (`crate::cardzones::layer`).
             crate::cardzones::layer(list, false, "layer: the present's copy");
+            // LNX-xsp: `LNX_FRAME_WARP=1`, the picture turned by the input newer than it, before the
+            // panel and the planes are drawn over it. Not on a saved frame or a scaled picture. The
+            // speckle filter and the exposure are drawn before the warp, so a warped frame has them
+            // too and is copied whole.
+            let warped = if crate::framewarp::active() {
+                use crate::framewarp::{Miss, WarpPath, WarpWork};
+                let inputs = if crate::dlssfg::generated_each() != 0 {
+                    Err(Miss::FrameGeneration)
+                } else if crate::dlssnr::wanted() {
+                    Err(Miss::NeuralRendering) // (it reads the same inputs, later)
+                } else {
+                    crate::dlssfg::take_for_framewarp()
+                };
+                let out = inputs.and_then(|inputs| {
+                    if read_now {
+                        return Err(Miss::SavedFrame);
+                    }
+                    if own != (width, height) {
+                        return Err(Miss::Scaled);
+                    }
+                    let mut work = WarpWork::default();
+                    let target = crate::framewarp::record_warp(self, list, shown, [width, height], format, &inputs, WarpPath::Direct, &mut work);
+                    let out = target.and_then(|_| work.output.clone().ok_or(Miss::Refused));
+                    copy.hold(Box::new((inputs.depth, work)));
+                    out
+                });
+                crate::framewarp::presented(out.as_ref().err().copied(), !over.is_empty());
+                out.ok()
+            } else {
+                None
+            };
+            let whole = whole || warped.is_some();
             // LNX-xsp: `LNX_DLSS_NR=1` with the picture drawn (speckle filter, exposure) at its own
             // size: the model reads it by a copy, and its picture is drawn in its place.
             let nr = !whole && own == (width, height) && crate::dlssnr::wanted() && !crate::dlssnr::given_up();
@@ -13804,7 +13968,7 @@ impl Host {
                 // LNX-xsp: `LNX_DLSS_NR=1`, the model's picture in place of the title's.
                 let enhanced = crate::dlssnr::run(self, list, texture);
                 to(&mut state, D3D12_RESOURCE_STATE_COPY_DEST);
-                list.CopyResource(&back, enhanced.as_ref().unwrap_or(texture));
+                list.CopyResource(&back, warped.as_ref().or(enhanced.as_ref()).unwrap_or(texture));
             }
             let enhanced_drawn = if nr { crate::dlssnr::run(self, list, texture) } else { None };
             if nr && enhanced_drawn.is_none() {
@@ -13878,6 +14042,7 @@ impl Host {
                 presentq::before_present(self);
                 let called = std::time::Instant::now();
                 let _call = crate::stallstacks::present_call(); // `LARP_STALL_STACKS`: present_call_ms
+                let _stutter = crate::stutters::wait(crate::stutters::Wait::Display);
                 presented(self.present_swap_chain(&p.swap_chain));
                 let took = called.elapsed();
                 presentq::after_present(self);
@@ -13892,6 +14057,12 @@ impl Host {
             #[cfg(not(feature = "diagnostics"))]
             Some(false)
         }
+    }
+
+    /// The graphics queue's timestamps a second (`framewarp`'s GPU time).
+    pub(crate) fn graphics_timestamp_frequency(&self) -> Option<u64> {
+        // SAFETY: a live queue.
+        unsafe { self.queues[crate::queues::GRAPHICS].GetTimestampFrequency() }.ok().filter(|&f| f > 0)
     }
 
     fn presenter(
@@ -13973,7 +14144,7 @@ impl Host {
             let proxied = crate::skodar::swap_chain_factory(&factory).map(|(proxy, queue)| {
                 proxy.CreateSwapChainForHwnd(&queue, hwnd, &desc, None, None).and_then(|s| s.cast::<IDXGISwapChain3>())
             });
-            let swap_chain = match proxied {
+            let swap_chain = crate::vramwho::measure(crate::vramwho::Who::SwapChain, || -> windows::core::Result<_> { Ok(match proxied {
                 Some(Ok(swap_chain)) => {
                     crate::skodar::swap_chain_made(true, None);
                     swap_chain
@@ -13986,7 +14157,7 @@ impl Host {
                         .CreateSwapChainForHwnd(&self.swap_chain_queue(), hwnd, &desc, None, None)?
                         .cast::<IDXGISwapChain3>()?
                 }
-            };
+            }) })?;
             crate::hdr::apply_swap_chain(&swap_chain, format);
             // DXGI's own Alt+Enter puts the swap chain into its full-screen
             // state, where a flip-model swap chain presents nothing until
@@ -14319,6 +14490,7 @@ impl Host {
             );
             self.log_video_memory("right after that change");
         }
+        crate::stutters::memory(own.Budget, own.CurrentUsage, shared.CurrentUsage);
         Some([own.Budget, own.CurrentUsage, shared.Budget, shared.CurrentUsage])
     }
 

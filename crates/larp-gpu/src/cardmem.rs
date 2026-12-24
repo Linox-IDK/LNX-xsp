@@ -21,7 +21,10 @@
 //! **The target** is the budget less a margin ([`Figures::target`]): the
 //! system's budget moves by hundreds of MB while a title runs, and what no
 //! pool names (the runtime's and the driver's own) grows with it. The layer
-//! aims to keep the use at or under the target.
+//! aims to keep the use at or under the target. `LNX_CARD_TARGET_PCT` names
+//! the target as a share of the budget instead ([`target_pct`]).
+//! `LNX_CARD_CAP_MB` names a use the target is not to fall under, whatever
+//! the system's budget ([`Cap`]).
 //!
 //! **The classes.** A pool is of one class ([`Class`]), which says what is
 //! done with it when the use nears the target, in this order:
@@ -133,19 +136,33 @@ pub fn ask(budget: Option<u64>) {
 /// The card's memory as the layer goes by it, in bytes.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Figures {
-    /// The budget: the system's, or the launch's where that is lower.
+    /// The budget the layer works by: the system's, lifted where
+    /// `LNX_CARD_CAP_MB` asks for more ([`working`]), or the launch's where
+    /// that is lower.
     pub(crate) budget: u64,
     /// The system's own budget.
     pub(crate) system: u64,
     /// The card's own memory in use, by the system's count.
     pub(crate) used: u64,
+    /// The least target, with `LNX_CARD_CAP_MB` in effect; else 0.
+    least_target: u64,
 }
 
 impl Figures {
     /// What the layer aims to stay under: the budget less a sixteenth of
-    /// it, at least [`MARGIN_LEAST`].
+    /// it, at least [`MARGIN_LEAST`]; with `LNX_CARD_TARGET_PCT`, that share
+    /// of the budget. Not under `LNX_CARD_CAP_MB` where that is in effect.
     pub(crate) fn target(&self) -> u64 {
-        self.budget.saturating_sub((self.budget / 16).max(MARGIN_LEAST))
+        target_for(self.budget, target_pct()).max(self.least_target)
+    }
+
+    /// Where the budget comes from, when it is not the system's own.
+    pub(crate) fn budget_note(&self) -> String {
+        match self.budget.cmp(&self.system) {
+            std::cmp::Ordering::Less => " (--card-budget)".to_owned(),
+            std::cmp::Ordering::Equal => String::new(),
+            std::cmp::Ordering::Greater => format!(" (LNX_CARD_CAP_MB; the system's {})", self.system >> 20),
+        }
     }
 
     /// The free space the streamed textures' heaps are held at while the
@@ -165,6 +182,223 @@ impl Figures {
         static SMALL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         let small = crate::host::host().is_some_and(|h| *SMALL.get_or_init(|| small_card(h.adapter_memory())));
         reserve_for(self.budget, small)
+    }
+}
+
+/// The target of `budget`: `pct` percent of it where a share is named (the
+/// margin is then what is left, with no least), else the budget less a
+/// sixteenth, at least [`MARGIN_LEAST`].
+fn target_for(budget: u64, pct: Option<u8>) -> u64 {
+    match pct {
+        Some(pct) => (u128::from(budget) * u128::from(pct) / 100) as u64,
+        None => budget.saturating_sub((budget / 16).max(MARGIN_LEAST)),
+    }
+}
+
+/// The shares `LNX_CARD_TARGET_PCT` takes, in percent of the budget.
+const TARGET_PCT: std::ops::RangeInclusive<u8> = 90..=98;
+
+/// The share `v` names; `None`: not a whole number in [`TARGET_PCT`].
+fn parse_target_pct(v: &str) -> Option<u8> {
+    v.trim().parse().ok().filter(|pct| TARGET_PCT.contains(pct))
+}
+
+/// `LNX_CARD_TARGET_PCT=90..98`: the target as a share of the budget, read
+/// once. Unset, empty or anything else: `None`, the usual margin.
+fn target_pct() -> Option<u8> {
+    static SET: std::sync::OnceLock<Option<u8>> = std::sync::OnceLock::new();
+    *SET.get_or_init(|| {
+        let v = std::env::var("LNX_CARD_TARGET_PCT").unwrap_or_default();
+        let pct = parse_target_pct(&v);
+        if let Some(pct) = pct {
+            tracing::info!("card memory: the target is {pct} % of the budget (LNX_CARD_TARGET_PCT)");
+        } else if !v.trim().is_empty() {
+            tracing::warn!("LNX_CARD_TARGET_PCT: {v:?} is not a whole number from 90 to 98; the usual target holds");
+        }
+        pct
+    })
+}
+
+/// `LNX_CARD_CAP_MB=<n>`: the use the layer may always aim for, in bytes.
+///
+/// The system's budget is advice, not a wall: a card with 7890 MB of its own
+/// has a budget of 7123 MB at the start that falls by hundreds of MB while
+/// the title runs, and the layer would follow it down. With the switch the
+/// target stays at `use_to` (the budget is lifted to go with it, so every
+/// line drawn from the budget moves too). It is a floor: a budget whose own
+/// target is higher is left as it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Cap {
+    use_to: u64,
+    /// The card's own memory: the lifted budget is not past it.
+    card: u64,
+}
+
+/// What `LNX_CARD_CAP_MB` leaves of the card's own memory to the system and
+/// other programs. It is what the system itself holds back when nothing
+/// presses it (7890 MB of memory, 7123 MB of budget), so the switch asks for
+/// no more than the system gave at the start.
+const CAP_LEAVES: u64 = 768 << 20;
+
+/// The cap `mb` names on a card with `card` bytes of its own; `None` where
+/// the card is too small for one, or its memory is not known.
+fn cap_for(mb: u64, card: u64) -> Option<Cap> {
+    let most = card.saturating_sub(CAP_LEAVES);
+    let use_to = mb.saturating_mul(1 << 20).min(most);
+    (use_to > 0).then_some(Cap { use_to, card })
+}
+
+/// The number of MB `v` names; `None`: not a whole number over 0.
+fn parse_cap_mb(v: &str) -> Option<u64> {
+    v.trim().parse().ok().filter(|&mb| mb > 0)
+}
+
+/// The budget whose target (at `pct`) is `target`, rounded down: its own
+/// target is never past `target` ([`Figures::target`] makes up the rest).
+fn budget_for(target: u64, pct: Option<u8>) -> u64 {
+    let share = |parts: u128, whole: u128| (u128::from(target) * whole / parts) as u64;
+    match pct {
+        Some(pct) => share(pct.into(), 100),
+        None => share(15, 16).max(target.saturating_add(MARGIN_LEAST)),
+    }
+}
+
+/// The budget the layer works by and the least target that goes with it,
+/// from the system's budget, the launch's (`asked`, 0: none) and the cap.
+/// The launch's budget is an upper bound of everything: where it is under
+/// the lifted budget, the cap is not in effect.
+fn working(system: u64, asked: u64, cap: Option<Cap>, pct: Option<u8>) -> (u64, u64) {
+    let bound = |budget: u64| if asked == 0 { budget } else { budget.min(asked) };
+    let Some(cap) = cap.filter(|c| target_for(system, pct) < c.use_to) else { return (bound(system), 0) };
+    let lifted = budget_for(cap.use_to, pct).min(cap.card).max(system);
+    if bound(lifted) < lifted { (bound(system), 0) } else { (lifted, cap.use_to) }
+}
+
+/// `LNX_CARD_CAP_MB`, read once, with `card` bytes of the card's own memory.
+/// Unset, empty or invalid: `None`.
+fn cap(card: impl FnOnce() -> u64) -> Option<Cap> {
+    static SET: std::sync::OnceLock<Option<Cap>> = std::sync::OnceLock::new();
+    *SET.get_or_init(|| {
+        let v = std::env::var("LNX_CARD_CAP_MB").unwrap_or_default();
+        if v.trim().is_empty() {
+            return None;
+        }
+        let Some(mb) = parse_cap_mb(&v) else {
+            tracing::warn!("LNX_CARD_CAP_MB: {v:?} is not a whole number of MB; off");
+            return None;
+        };
+        let card = card();
+        let cap = cap_for(mb, card);
+        match cap {
+            Some(c) => tracing::info!(
+                "card memory: the target is at least {} MB whatever the system's budget (LNX_CARD_CAP_MB={mb}; the card \
+                 has {} MB, {} of them left to the system)",
+                c.use_to >> 20,
+                card >> 20,
+                CAP_LEAVES >> 20
+            ),
+            None => tracing::warn!("LNX_CARD_CAP_MB={mb}: off, the card has {} MB of its own", card >> 20),
+        }
+        cap
+    })
+}
+
+#[cfg(test)]
+mod cap_tests {
+    use super::*;
+
+    const MB: u64 = 1 << 20;
+
+    fn figures(system: u64, asked: u64, cap: Option<Cap>, pct: Option<u8>) -> (u64, u64) {
+        let (budget, least) = working(system, asked, cap, pct);
+        (budget, target_for(budget, pct).max(least))
+    }
+
+    #[test]
+    fn the_cap_leaves_768_mb_of_the_card() {
+        assert_eq!(cap_for(7000, 7890 * MB).map(|c| c.use_to), Some(7000 * MB));
+        assert_eq!(cap_for(7800, 7890 * MB).map(|c| c.use_to), Some(7122 * MB));
+        assert_eq!(cap_for(u64::MAX, 7890 * MB).map(|c| c.use_to), Some(7122 * MB));
+        assert_eq!(cap_for(7000, 512 * MB), None);
+        assert_eq!(cap_for(7000, 0), None);
+    }
+
+    #[test]
+    fn the_target_is_the_cap_while_the_system_gives_less() {
+        let cap = cap_for(7000, 7890 * MB);
+        for pct in [None, Some(90), Some(95), Some(98)] {
+            for system in [0, 3000, 6500, 6800, 7123] {
+                let (budget, target) = figures(system * MB, 0, cap, pct);
+                assert_eq!(target, 7000 * MB, "{pct:?} {system}");
+                assert!(budget > target && budget <= 7890 * MB, "{pct:?} {system}");
+            }
+        }
+        // The lifted budget stops at the card's own memory; the target holds.
+        let big = cap_for(23_000, 24_000 * MB);
+        assert_eq!(figures(20_000 * MB, 0, big, None), (24_000 * MB, 23_000 * MB));
+    }
+
+    #[test]
+    fn a_budget_with_a_higher_target_is_left_alone() {
+        let cap = cap_for(5000, 7890 * MB);
+        assert_eq!(working(7123 * MB, 0, cap, None), (7123 * MB, 0));
+        assert_eq!(working(6500 * MB, 0, None, None), (6500 * MB, 0));
+    }
+
+    #[test]
+    fn a_lower_launch_budget_wins() {
+        let cap = cap_for(7000, 7890 * MB);
+        assert_eq!(working(6600 * MB, 4000 * MB, cap, None), (4000 * MB, 0));
+        assert_eq!(working(6600 * MB, 7200 * MB, cap, None), (6600 * MB, 0));
+        assert_eq!(figures(6600 * MB, 7800 * MB, cap, None).1, 7000 * MB);
+        assert_eq!(working(6600 * MB, 7200 * MB, None, None), (6600 * MB, 0));
+    }
+
+    #[test]
+    fn the_budget_for_a_target_gives_it_and_never_more() {
+        for pct in [None, Some(90), Some(97)] {
+            for target in [1, 300 * MB, 3840 * MB, 7000 * MB, 7001 * MB + 3] {
+                let given = target_for(budget_for(target, pct), pct);
+                assert!(given <= target && target - given <= 1, "{pct:?} {target} {given}");
+            }
+        }
+    }
+
+    #[test]
+    fn only_whole_numbers_of_mb_are_taken() {
+        assert_eq!(parse_cap_mb(" 7000 "), Some(7000));
+        for v in ["", "0", "-1", "7.1", "7GB", "on"] {
+            assert_eq!(parse_cap_mb(v), None, "{v:?}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod target_tests {
+    use super::*;
+
+    #[test]
+    fn with_no_share_the_margin_is_a_sixteenth_and_at_least_256_mb() {
+        assert_eq!(target_for(8 << 30, None), (8 << 30) - (512 << 20));
+        assert_eq!(target_for(2 << 30, None), (2 << 30) - MARGIN_LEAST);
+        assert_eq!(target_for(100 << 20, None), 0);
+    }
+
+    #[test]
+    fn a_named_share_is_the_target_at_any_budget() {
+        assert_eq!(target_for(10_000 << 20, Some(97)), 9_700 << 20);
+        assert_eq!(target_for(1_000 << 20, Some(98)), 980 << 20);
+        assert_eq!(target_for(0, Some(98)), 0);
+        assert!(target_for(u64::MAX, Some(98)) < u64::MAX);
+    }
+
+    #[test]
+    fn only_whole_shares_from_90_to_98_are_taken() {
+        assert_eq!(parse_target_pct("90"), Some(90));
+        assert_eq!(parse_target_pct(" 98 "), Some(98));
+        for v in ["", " ", "89", "99", "100", "0", "-95", "95.5", "95%", "300", "on"] {
+            assert_eq!(parse_target_pct(v), None, "{v:?}");
+        }
     }
 }
 
@@ -314,7 +548,8 @@ fn reserve_line(exit: bool) {
     );
 }
 
-/// The least margin between the budget and the target.
+/// The least margin between the budget and the target, where
+/// `LNX_CARD_TARGET_PCT` names none.
 const MARGIN_LEAST: u64 = 256 << 20;
 /// The bounds of [`Figures::reserve`].
 const RESERVE_LEAST: u64 = 256 << 20;
@@ -348,10 +583,10 @@ fn look() -> (Option<Figures>, u64) {
         return (l.figures, l.heaps);
     }
     let asked = ASKED.load(Relaxed);
-    l.figures = crate::host::host().and_then(|h| h.video_memory()).map(|[system, used, ..]| Figures {
-        budget: if asked == 0 { system } else { system.min(asked) },
-        system,
-        used,
+    l.figures = crate::host::host().and_then(|h| {
+        let [system, used, ..] = h.video_memory()?;
+        let (budget, least_target) = working(system, asked, cap(|| h.adapter_memory()), target_pct());
+        Some(Figures { budget, system, used, least_target })
     });
     l.heaps = crate::texheap::bytes().map_or(0, |[heaps, _]| heaps);
     ROOM.store(l.figures.map_or(u64::MAX, |f| f.target().saturating_sub(f.used)), Relaxed);
@@ -739,7 +974,7 @@ pub(crate) fn line(a: &crate::hostmem::Account, kept: u64) -> String {
          placed {} on 4 KiB, {} MB less than at 64 KiB",
         mb(f.target()),
         mb(f.budget),
-        if f.budget < f.system { " (--card-budget)" } else { "" },
+        f.budget_note(),
         if f.used > f.target() { "over" } else { "under" },
         mb(f.used.abs_diff(f.target())),
         c[LOOKS_OVER],

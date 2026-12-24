@@ -271,8 +271,21 @@ fn the_classifier_reads_and_marks_the_tile_list_as_unsigned_words() {
     );
     let all = lines.join("\n");
     assert!(!all.contains("RWBuffer<float4>"), "a float4 typed view");
-    assert!(
-        !all.contains("asfloat(uint4("),
-        "a word replicated into floats"
-    );
+    assert_eq!(replicated(&all), None, "a word replicated into floats");
+}
+
+/// The first `asfloat(uint4(w, w, w, w))` of `code`: one word in all four channels, as a store
+/// to a float4 view of a one-word buffer writes it. Four different words are an image's texel.
+fn replicated(code: &str) -> Option<&str> {
+    code.split("asfloat(uint4(").skip(1).filter_map(|rest| rest.split_once("))").map(|r| r.0)).find(|words| {
+        let mut words = words.split(',').map(str::trim);
+        words.next().is_some_and(|first| words.clone().count() == 3 && words.all(|w| w == first))
+    })
+}
+
+#[test]
+fn a_replicated_word_is_told_from_a_texel() {
+    assert_eq!(replicated("b[i] = asfloat(uint4(w, w, w, w));"), Some("w, w, w, w"));
+    assert_eq!(replicated("t[p] = asfloat(uint4(v7, v8, v9, v10));"), None);
+    assert_eq!(replicated("t[p] = asfloat(uint4(a, b, c, d)); b[i] = asfloat(uint4(w, w, w, w));"), Some("w, w, w, w"));
 }

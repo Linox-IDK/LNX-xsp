@@ -143,6 +143,9 @@ pub fn run(
     // The driving camera's auto-centre (LARP_VEHICLE_AUTO_CENTER).
     // SAFETY: the mapped title image, and no title thread runs yet.
     unsafe { larp_hle::vehicle::install(&hash, image.base()) };
+    // `LNX_RAW_REFLECTIONS`: reflections cleaned by Ray Reconstruction alone.
+    // SAFETY: as above.
+    unsafe { larp_hle::rawreflect::install(&hash, image.base()) };
     larp_hle::hookguard::start();
     larp_loader::crash_lines_from(larp_hle::hookguard::crash_lines);
     larp_hle::modules::kernel::report_host_aborts();
@@ -214,9 +217,12 @@ pub fn run(
     // SAFETY: the image is mapped at its base and no title code runs yet.
     unsafe { crate::weather::install(&hash, image.base()) };
     // Falling rain in free roam (`LNX_RAIN_FIX=1`; unset: nothing placed).
+    crate::population::install(&hash, image.base()); // `LNX_FPS_MODE`
     crate::rain::install(&hash, image.base(), image.info().size_of_image as usize, crate::weather::installed());
     // No vignette when aiming or moving fast, no lens flare (LARP_NO_AIM_VIGNETTE, LARP_NO_LENS_FLARE).
     crate::effects::install(image.base(), image.info().size_of_image as usize);
+    // Hair shadowed by its own programs in the sun (`LNX_HAIR_SHADOWS=0`: not).
+    crate::hair::install(image.base(), image.info().size_of_image as usize);
     larp_hle::modules::gameinput::install_dualsense();
     // The moving benchmark (`LARP_DRIVE_BENCH=1`; unset: nothing installed or started).
     // SAFETY: the image is mapped at its base and no title code runs yet.
@@ -380,7 +386,7 @@ fn dlss(hash: &str, image: &larp_loader::LoadedImage) -> Result<()> {
     }
     // Each upscaler readied by itself: one missing leaves the other.
     let mut ready = false;
-    for (upscaler, name, prepared) in [(dlss::DLSS, "DLSS", dlss::prepare()), (dlss::FSR, "FSR", larp_hle::fsr::prepare())] {
+    for (upscaler, name, prepared) in [(dlss::DLSS, "DLSS", dlss::prepare()), (dlss::FSR, "FSR", larp_hle::fsr::prepare()), (dlss::XESS, "XeSS", larp_hle::xess::prepare())] {
         match prepared {
             Ok(line) => {
                 println!("dlss           {name}: {line}");
@@ -393,7 +399,7 @@ fn dlss(hash: &str, image: &larp_loader::LoadedImage) -> Result<()> {
         }
     }
     if !ready {
-        not_used("neither DLSS nor FSR is there");
+        not_used("none of DLSS, FSR and XeSS is there");
         return Ok(());
     }
     // The imports first: only the FidelityFX path calls them, and it is not

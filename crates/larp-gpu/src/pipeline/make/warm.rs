@@ -118,12 +118,13 @@ fn stamp() -> Option<String> {
         include_str!("../../../../larp-shader/src/emit/by_hash/stripped_gone.rs"),
         include_str!("../../../../larp-shader/src/emit/by_hash/opt_passes.rs"),
         include_str!("../../../../larp-shader/src/emit/by_hash/rules.rs"),
+        include_str!("../../../../larp-shader/src/emit/by_hash/water_sim.rs"),
     ];
     for source in larp_shader::sources().iter().copied().chain(rules) {
         hash.update(&(source.len() as u64).to_le_bytes());
         hash.update(source.as_bytes());
     }
-    for name in larp_shader::SWITCHES.iter().copied().chain(["LARP_SAMPLER_ORDER", "LARP_SHADER_REPLACE", "LARP_VODKA_SHADERS", "LARP_SHADER_SKIP"]) {
+    for name in larp_shader::SWITCHES.iter().copied().chain(["LARP_SAMPLER_ORDER", "LARP_SHADER_REPLACE", "LARP_VODKA_SHADERS", "LNX_WITHDRAWN_SHADERS", "LARP_SHADER_SKIP", "LARP_WATER_EXACT"]) {
         hash.update(name.as_bytes());
         if let Some(value) = std::env::var_os(name) {
             hash.update(value.as_encoded_bytes());

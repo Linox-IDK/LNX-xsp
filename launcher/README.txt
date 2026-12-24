@@ -1,0 +1,34 @@
+LNX-xsp
+=======
+
+Start LNX-xsp.exe. It does everything: the game's folder, the shader cache, settings, keys, checks and reports.
+
+1. Unpack the whole zip into a folder of its own first (right-click it, Extract All). Do not start it from
+   inside the zip.
+2. Start LNX-xsp.exe and choose the game's folder (the one with MicrosoftGame.config).
+3. Choose where the shader cache goes. It grows to several GB.
+4. Press Play. The first start builds the shaders at the menu, which takes about 30 minutes. Wait there.
+
+In the game: F10 settings and keys, F9 performance, F2 frees the mouse, F6 first person.
+
+Needs
+-----
+- Windows 10 22H2 or Windows 11, 64-bit.
+- An NVIDIA RTX card (20 series or newer) with a current driver.
+- Microsoft Edge WebView2 Runtime, for the launcher's window. Windows 11 has it, and so do most Windows 10 PCs.
+  Without it the launcher says so and opens Microsoft's download page.
+
+If something is wrong
+---------------------
+- The game closes at once: Help & tools, Check this PC. Then Help & tools, NVIDIA setting.
+- After an update: Play page, Safe start.
+- To report it: Help & tools, Report a problem. You see everything before it is sent.
+- The launcher itself does not start: your antivirus may have taken files away, or the zip was not fully unpacked.
+
+Where things are
+----------------
+Saves, settings and logs: %APPDATA%\GimzzyLarp. The shader cache: where you chose. The program: bin\.
+
+To update: unpack the new package into a new folder and start its launcher. Your saves, settings and the shader
+cache's folder are found by themselves (a cache in the old package's own folder: pick that folder under Help & tools,
+Shaders). Choose the game's folder again.

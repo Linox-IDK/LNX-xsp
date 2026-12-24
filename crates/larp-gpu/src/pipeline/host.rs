@@ -6,7 +6,7 @@
 //! the immediate samplers, and directly indexed heaps.
 
 use std::ffi::{CStr, CString};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use larp_shader::emit::{ROOT_CBV_SPACE, SAMPLER_SPACE, USER_DATA_SPACE};
 use windows::Win32::Graphics::Direct3D::ID3DBlob;
@@ -27,6 +27,10 @@ pub(crate) struct GraphicsState {
     blend: D3D12_BLEND_DESC,
     sample_mask: u32,
     rasterizer: D3D12_RASTERIZER_DESC,
+    /// The depth bias as the title wrote it, and whether its depth is 16-bit
+    /// (`set_depth_bias`).
+    title_bias: i32,
+    short_depth: bool,
     depth: D3D12_DEPTH_STENCIL_DESC,
     depth_bounds: bool,
     /// Input elements, their names pointing into `names`.
@@ -70,6 +74,8 @@ impl Default for GraphicsState {
                 DepthClipEnable: true.into(),
                 ..Default::default()
             },
+            title_bias: 0,
+            short_depth: false,
             depth: D3D12_DEPTH_STENCIL_DESC {
                 DepthEnable: true.into(),
                 DepthWriteMask: D3D12_DEPTH_WRITE_MASK_ALL,
@@ -92,6 +98,23 @@ impl Default for GraphicsState {
                 Quality: 0,
             },
         }
+    }
+}
+
+/// The console's 16-bit depth with stencil, hosted as D24_UNORM_S8_UINT.
+const SHORT_DEPTH_STENCIL: u32 = 118;
+
+/// The host depth bias for the title's. A bias step is one unit of the depth
+/// format, and a 16-bit unit is 256 units of the 24-bit host format: unscaled,
+/// the bias all but vanishes and lamps shadow their own surfaces in rings.
+/// `LNX_D16_BIAS=0` passes the title's number through. Method from LBM.
+fn host_bias(title: i32, short_depth: bool) -> i32 {
+    static ON: OnceLock<bool> = OnceLock::new();
+    let on = *ON.get_or_init(|| !std::env::var("LNX_D16_BIAS").is_ok_and(|v| v.trim() == "0"));
+    if short_depth && on {
+        title.saturating_mul(256)
+    } else {
+        title
     }
 }
 
@@ -167,7 +190,11 @@ impl GraphicsState {
             match kind {
                 8 => self.blend = data.cast::<D3D12_BLEND_DESC>().read_unaligned(),
                 9 => self.sample_mask = data.cast::<u32>().read_unaligned(),
-                10 => self.rasterizer = data.cast::<D3D12_RASTERIZER_DESC>().read_unaligned(),
+                10 => {
+                    self.rasterizer = data.cast::<D3D12_RASTERIZER_DESC>().read_unaligned();
+                    self.title_bias = self.rasterizer.DepthBias;
+                    self.set_depth_bias();
+                }
                 11 => {
                     self.depth = data.cast::<D3D12_DEPTH_STENCIL_DESC>().read_unaligned();
                     self.depth_bounds = false;
@@ -230,12 +257,20 @@ impl GraphicsState {
                 16 => {
                     let f = data.cast::<u32>().read_unaligned();
                     self.depth_format = DXGI_FORMAT(crate::resource::pc_format(f) as i32);
+                    self.short_depth = f == SHORT_DEPTH_STENCIL;
+                    self.set_depth_bias();
                 }
                 17 => self.samples = data.cast::<DXGI_SAMPLE_DESC>().read_unaligned(),
                 _ => return false,
             }
         }
         true
+    }
+
+    /// Run after either subobject: a stream may give the rasterizer or the
+    /// depth format first.
+    fn set_depth_bias(&mut self) {
+        self.rasterizer.DepthBias = host_bias(self.title_bias, self.short_depth);
     }
 
     /// Everything the state holds, as text: part of a pipeline's name in
@@ -558,6 +593,8 @@ pub(crate) struct HostPipeline {
     /// A mesh pipeline (graphics without vertex input).
     pub(crate) mesh: bool,
     pub(crate) pso: ID3D12PipelineState,
+    /// Set once the first bind of `pso` has returned ([`HostPipeline::bind`]).
+    pub(crate) bound: std::sync::OnceLock<()>,
     pub(crate) root: ID3D12RootSignature,
     /// Vertex, then pixel stage, or the compute stage.
     pub(crate) stages: Vec<Stage>,
@@ -641,6 +678,30 @@ fn refuse(reason: &'static str, shaders: &[Arc<Shader>]) -> Option<HostPipeline>
 }
 
 impl HostPipeline {
+    /// `SetPipelineState` of `pso` on `list`. LNX-xsp: the first bind of a
+    /// pipeline runs on one thread alone, the others waiting for it: NVIDIA's
+    /// driver (621.24, 621.47) can fault when two threads first bind one
+    /// pipeline at the same moment. Found and fixed first in VODKA
+    /// (GPL-3.0-or-later, 42d8d128); this is our own. `LNX_FIRST_BIND_LOCK=0` off.
+    ///
+    /// # Safety
+    /// `list` is open and of the pipeline's device.
+    pub(crate) unsafe fn bind(&self, list: &windows::Win32::Graphics::Direct3D12::ID3D12GraphicsCommandList) {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let mut done = false;
+        if self.bound.get().is_none() && *ON.get_or_init(|| std::env::var("LNX_FIRST_BIND_LOCK").map_or(true, |v| v.trim() != "0")) {
+            self.bound.get_or_init(|| {
+                // SAFETY: the caller's.
+                unsafe { list.SetPipelineState(&self.pso) };
+                done = true;
+            });
+        }
+        if !done {
+            // SAFETY: the caller's.
+            unsafe { list.SetPipelineState(&self.pso) };
+        }
+    }
+
     /// A host pipeline for vertex and pixel shaders with the graphics
     /// state `g`, or for one compute shader. With `quad`, the quad mask
     /// variant of the graphics one (`super::quad_pipeline`).
@@ -899,6 +960,7 @@ impl HostPipeline {
                 slots: 0,
                 inputs: Vec::new().into(),
                 input_ranges: [(0, 0); 32],
+                bound: Default::default(),
                 rects: false,
                 state: String::new(),
                 samples: 1,
@@ -962,6 +1024,7 @@ impl HostPipeline {
                 slots: 0,
                 inputs: Vec::new().into(),
                 input_ranges: [(0, 0); 32],
+                bound: Default::default(),
                 rects: false,
                 state: String::new(),
                 samples: g.samples.Count.max(1),
@@ -1101,6 +1164,7 @@ impl HostPipeline {
             slots: g.slots(),
             inputs,
             input_ranges,
+            bound: Default::default(),
             rects: rect_gs.is_some(),
             samples: g.samples.Count.max(1),
             sample_mask: g.sample_mask,

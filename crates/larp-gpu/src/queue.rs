@@ -1175,6 +1175,7 @@ extern "system" fn present(
     if let Some(hook) = ON_PRESENT.get() {
         hook();
     }
+    crate::stutters::frame(frame); // `LNX_STUTTERS`
     // The profiler's frame: from present to present.
     larp_tracy::frame_mark();
     S_OK

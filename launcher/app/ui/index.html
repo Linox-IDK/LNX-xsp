@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>LNX-xsp</title>
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<div id="back" aria-hidden="true"><img id="art" alt=""><div class="shade"></div><div class="shade wide"></div></div>
+
+<header data-tauri-drag-region>
+  <span class="mark" data-tauri-drag-region>LNX-XSP</span>
+  <button id="return" title="Back (Alt+Left)" disabled><i aria-hidden="true"></i>Back</button>
+  <nav id="tabs" aria-label="Places"></nav>
+  <span class="grow" data-tauri-drag-region></span>
+  <label id="finder" hidden><span class="off">Find a setting or a tool</span><input type="search" id="find" placeholder="Find a setting or a tool" autocomplete="off" spellcheck="false"><kbd>Ctrl F</kbd></label>
+  <div id="window">
+    <button data-do="minimize" aria-label="Minimize"><i class="g min"></i></button>
+    <button data-do="toggleMaximize" aria-label="Maximize"><i class="g max"></i></button>
+    <button data-do="close" aria-label="Close"><i class="g x"></i></button>
+  </div>
+</header>
+
+<main id="page"></main>
+
+<div id="bar" hidden>
+  <span id="pending"></span>
+  <button class="plain" id="undo">Discard</button>
+  <button class="blade" id="save">Save changes</button>
+</div>
+<div id="job" role="status" hidden>
+  <span></span>
+  <progress max="1" value="0"></progress>
+  <button class="link">Stop</button>
+</div>
+<dialog id="ask"></dialog>
+<div id="toast" role="status"></div>
+<p id="credit" hidden></p>
+</body>
+</html>

@@ -347,7 +347,9 @@ impl Shader {
         timed(
             &self.quad,
             || {
-                if self.stage != "pixel" || self.translated()?.replaced {
+                // LNX-xsp: the road's replacement keeps the translation's variant, so its draws that
+                // fade between detail levels are not drawn whole.
+                if self.stage != "pixel" || (self.translated()?.replaced && self.hash.to_string() != "d4f7cbbbf181e452") {
                     if self.stage == "pixel" {
                         tracing::warn!(
                             hash = %self.hash,

@@ -121,6 +121,10 @@ static UINT64 heap_bytes(Heaps* heaps) {
     return own.Stats.BlockBytes;
 }
 
+// LNX-xsp LNX_VRAM_GENTLE: `grow` for a texture placed only in a heap in use that has room for it.
+static const BOOL FIT_ONLY = 2;
+extern "C" void lnx_d3d12ma_set_fitting(int on);
+
 static HRESULT place(Heaps* heaps, ID3D12Device* device, const D3D12_RESOURCE_DESC* desc,
                      const D3D12_RESOURCE_ALLOCATION_INFO* info, bool on_small, D3D12_RESOURCE_STATES state, BOOL grow,
                      ID3D12Resource** texture, UINT32* how, UINT64* timed = nullptr) {
@@ -131,7 +135,15 @@ static HRESULT place(Heaps* heaps, ID3D12Device* device, const D3D12_RESOURCE_DE
     HRESULT hr;
     const UINT64 blocks_before = timed ? heap_bytes(heaps) : 0;
     const UINT64 alloc_from = timed ? now_ns() : 0;
-    if (info->SizeInBytes > heaps->block) {
+    if (grow == FIT_ONLY) {
+        if (info->SizeInBytes > heaps->block) return E_OUTOFMEMORY;
+        D3D12MA::ALLOCATION_DESC in = {};
+        in.CustomPool = heaps->pools[on_small ? 2 : target];
+        in.Flags = (D3D12MA::ALLOCATION_FLAGS)(D3D12MA::ALLOCATION_FLAG_NEVER_ALLOCATE | heaps->strategy);
+        lnx_d3d12ma_set_fitting(1);
+        hr = heaps->allocator->AllocateMemory(&in, info, &piece);
+        lnx_d3d12ma_set_fitting(0);
+    } else if (info->SizeInBytes > heaps->block) {
         D3D12MA::ALLOCATION_DESC own = {};
         own.HeapType = D3D12_HEAP_TYPE_DEFAULT;
         own.ExtraHeapFlags = holds(target);
@@ -197,6 +209,7 @@ static HRESULT texture_of(Heaps* heaps, ID3D12Device* device, const D3D12_RESOUR
             *saved = whole.SizeInBytes - info.SizeInBytes;
             return S_OK;
         }
+        if (grow == FIT_ONLY) return E_OUTOFMEMORY; // (at the default alignment it would take more)
         desc.Alignment = 0;
     }
     *bytes = whole.SizeInBytes;
@@ -239,12 +252,13 @@ extern "C" void larp_d3d12ma_blocks(Heaps* heaps, UINT64* count, UINT64* bytes) 
 }
 
 // LNX-xsp `LNX_VRAM` (`larp_gpu::lnxvram`): the bytes taken in each heap of the three pools, in
-// pool order, up to `cap` values into `taken`; the heaps there are (may be more than `cap`).
-extern "C" UINT32 lnx_d3d12ma_block_fills(Heaps* heaps, UINT64* taken, ID3D12Heap** blocks, UINT32 cap) {
+// pool order, up to `cap` values into `taken` (their heaps and pools beside); the heaps there are (may be more than `cap`).
+extern "C" UINT32 lnx_d3d12ma_block_fills(Heaps* heaps, UINT64* taken, ID3D12Heap** blocks, UINT32* pools, UINT32 cap) {
     UINT32 all = 0;
-    for (D3D12MA::Pool* pool : heaps->pools) {
+    for (UINT32 i = 0; i < 3; ++i) {
         const UINT32 at = all < cap ? all : cap;
-        all += pool->LnxBlockFills(taken + at, blocks + at, cap - at);
+        all += heaps->pools[i]->LnxBlockFills(taken + at, blocks + at, cap - at);
+        for (UINT32 k = at; k < all && k < cap; ++k) pools[k] = i;
     }
     return all;
 }

@@ -28,32 +28,6 @@
 > Ray tracing
 = Engine
 > Motore
-= Controller, camera and mouse.
-> Controller, telecamera e mouse.
-= Off unless turned on here. Takes effect at the next start.
-> Spento se non attivato qui. Vale dal prossimo avvio.
-= Other things.
-> Altre cose.
-= How the menu and panels look.
-> Aspetto del menu e dei pannelli.
-= Read in the title's code.
-> Letto nel codice del gioco.
-= LNX-xsp fixes. Default: as extra-env.txt. Next start.
-> Fix di LNX-xsp. Predefinito: come in extra-env.txt. Prossimo avvio.
-= The game's shadows. Effect not confirmed for all.
-> Le ombre del gioco. Effetto non confermato per tutte.
-= Lighting, fog and reflections. Effect not confirmed for all.
-> Luce, nebbia e riflessi. Effetto non confermato per tutti.
-= Textures and their distances. Effect not confirmed for all.
-> Texture e loro distanze. Effetto non confermato per tutte.
-= Objects, trees, hair, vehicles. Effect not confirmed for all.
-> Oggetti, alberi, capelli, veicoli. Effetto non confermato per tutti.
-= The game's water. Effect not confirmed for all.
-> L'acqua del gioco. Effetto non confermato per tutte.
-= The game's ray tracing. Effect not confirmed for all.
-> Il ray tracing del gioco. Effetto non confermato per tutti.
-= The game's engine switches. Effect not confirmed for all.
-> Opzioni del motore del gioco. Effetto non confermato per tutte.
 = Restart now
 > Riavvia ora
 = Click again to restart
@@ -62,18 +36,12 @@
 > Esci dal gioco
 = Click again to quit
 > Riclicca per uscire
-= settings
-> impostazioni
 = environment
 > ambiente
 = now, resets
 > ora, si azzera
 = next start
 > prossimo avvio
-= Up/Down move     Left/Right tab     Enter change     Esc close
-> Su/Giù muovi   Sin/Des scheda   Invio cambia   Esc chiudi
-= Left/Right choose     Enter set     Esc cancel
-> Sin/Des scegli     Invio imposta     Esc annulla
 = Closes the game. Unsaved progress is lost: save in the game first.
 > Chiude il gioco. I progressi non salvati vanno persi: salva prima nel gioco.
 = Closes the game and starts it again, for settings that wait for the next start. Unsaved progress is lost: save in the game first.
@@ -218,10 +186,6 @@
 > immagine
 = blue
 > blu
-= cyan
-> ciano
-= orange
-> arancione
 = white
 > bianco
 = magenta
@@ -252,8 +216,8 @@
 > Fotogrammi al secondo a cui punta il gioco: l'intervallo che chiede e il passo minimo del suo orologio.
 = Upscaler
 > Upscaler
-= What upscales the picture: NVIDIA DLSS, or AMD FSR (FSR 4 on the AMD cards that have it, else FSR 3.1), in place of the title's own, which renders at two thirds of the output size (off). dlss-rr: DLSS Ray Reconstruction (denoises and upscales from the G-buffer's guides; Super Resolution stands in where they or the camera are missing).
-> Cosa ingrandisce l'immagine: NVIDIA DLSS o AMD FSR (FSR 4 sulle schede AMD che lo hanno, altrimenti FSR 3.1), al posto di quello del gioco, che renderizza a due terzi dell'uscita (spento). dlss-rr: DLSS Ray Reconstruction (pulisce e ingrandisce con le guide del G-buffer; Super Resolution subentra dove mancano loro o la telecamera).
+= What upscales the picture: NVIDIA DLSS, or AMD FSR (FSR 4 on the AMD cards that have it, else FSR 3.1), in place of the title's own, which renders at two thirds of the output size (off). dlss-rr: DLSS Ray Reconstruction (denoises and upscales from the G-buffer's guides; Super Resolution stands in where they or the camera are missing). xess: Intel XeSS, on any card, untested; needs libxess.dll of Intel's XeSS SDK in a folder xess beside this program.
+> Cosa ingrandisce l'immagine: NVIDIA DLSS o AMD FSR (FSR 4 sulle schede AMD che lo hanno, altrimenti FSR 3.1), al posto di quello del gioco, che renderizza a due terzi dell'uscita (spento). dlss-rr: DLSS Ray Reconstruction (pulisce e ingrandisce con le guide del G-buffer; Super Resolution subentra dove mancano loro o la telecamera). xess: Intel XeSS, su ogni scheda, non provato; serve libxess.dll dell'SDK XeSS di Intel in una cartella xess accanto a questo programma.
 = Upscaler mode
 > Modalità upscaler
 = Render size while DLSS or FSR upscales, each side as a part of the output's: native (DLAA with DLSS, native AA with FSR) 1, quality 0.667, balanced 0.58, performance 0.5, ultra performance 0.333, to the nearest multiple of 16 pixels. Native looks best and costs the most.
@@ -386,10 +350,6 @@
 > Sfondo del menu
 = Background of the F10 menu, the compiling screen and the F9 panel. picture: opens a window to pick your own picture, any size.
 > Sfondo del menu F10, della schermata di compilazione e del pannello F9. immagine: apre una finestra per scegliere la tua immagine, di qualsiasi misura.
-= Menu color
-> Colore del menu
-= Colour of the tabs, bars and values in the F10 menu, the compiling screen and the F9 panel.
-> Colore delle schede, barre e valori nel menu F10, nella schermata di compilazione e nel pannello F9.
 = Lens flare
 > Riflesso lente
 = Turns the lens flare off. Takes effect at the next start.
@@ -888,8 +848,8 @@
 > MB/fotog.
 = CPU (game)
 > CPU (gioco)
-=   limited by
->   limitato da
+= limited by
+> limitato da
 = CPU / sync
 > CPU / sync
 = FG off
@@ -902,10 +862,10 @@
 > RAM (usata)
 = VRAM used
 > VRAM usata
-=   aim / budget
->   obiettivo / budget
-= ! OVER BUDGET BY
-> ! OLTRE IL BUDGET DI
+= aim / budget
+> obiettivo / budget
+= OVER BUDGET BY
+> OLTRE IL BUDGET DI
 = lower textures or res
 > abbassa texture o risol.
 = shared
@@ -964,8 +924,6 @@
 > 8 GB
 = 12 GB
 > 12 GB
-= Compiling pipelines
-> Compilazione pipeline
 = Language of the F10 menu (not the game's: Game language).
 > Lingua del menu F10 (non quella del gioco: Lingua del gioco).
 = spanish
@@ -976,3 +934,109 @@
 > tedesco
 = italian
 > italiano
+= Performance
+> Prestazioni
+= Video memory
+> Memoria video
+= Picture effects
+> Effetti immagine
+= World detail
+> Dettaglio del mondo
+= Menu & language
+> Menu e lingua
+= Fixes
+> Correzioni
+= The game's own setting: its effect is not confirmed.
+> Impostazione del gioco: effetto non confermato.
+= Building shaders
+> Creazione degli shader
+= Almost done
+> Quasi finito
+= less than a minute left
+> meno di un minuto
+= about {} min left
+> circa {} min rimasti
+= The menu answers when this is done.
+> Il menu risponde al termine.
+= Load
+> Carico
+= Memory
+> Memoria
+= Anisotropic filtering
+> Filtro anisotropico
+= 16x keeps signs, roads, floors and walls sharp when seen at a low angle, for a little GPU time (LNX_ANISO). Off: the game's own, lower levels. Takes effect at the next start.
+> 16x mantiene nitidi cartelli, strade, pavimenti e muri visti di taglio, per un po' di tempo GPU (LNX_ANISO). Spento: i livelli del gioco, più bassi. Vale dal prossimo avvio.
+= Smooth frame pacing
+> Ritmo dei frame regolare
+= When the PC does not reach the frame-rate cap, frames are shown at an even interval instead of each when it is ready: less stutter for a little of the frame rate, 8 % at the worst (LNX_FRAME_PACING). Rests while frame generation runs.
+> Quando il PC non raggiunge il limite di frame, vengono mostrati a intervalli uguali e non appena pronti: meno scatti per un po' di frame al secondo, l'8 % al massimo (LNX_FRAME_PACING). In pausa mentre la generazione di frame è attiva.
+= Raw reflections
+> Riflessi grezzi
+= Untested. For strong cards, and only with the upscaler on dlss-rr: reflections are traced at the full render size and cleaned by DLSS Ray Reconstruction alone, not by the game's own filter, for sharper ones. Costs frame rate and video memory (LNX_RAW_REFLECTIONS). Takes effect at the next start.
+> Non provato. Per schede potenti, e solo con l'upscaler su dlss-rr: i riflessi sono tracciati alla dimensione di rendering piena e puliti dal solo DLSS Ray Reconstruction, non dal filtro del gioco, per averli più nitidi. Costa frame e memoria video (LNX_RAW_REFLECTIONS). Vale dal prossimo avvio.
+= Basics
+> Essenziali
+= World & light
+> Mondo e luce
+= Speed & memory
+> Velocità e memoria
+= Screen & HDR
+> Schermo e HDR
+= Upscaling
+> Upscaling
+= Frames & delay
+> Fotogrammi e ritardo
+= Frame cap, field of view, brightness, HDR
+> Limite FPS, campo visivo, luminosità, HDR
+= DLSS, FSR, XeSS, sharpening
+> DLSS, FSR, XeSS, nitidezza
+= Frame generation, Reflex, pacing
+> Generazione fotogrammi, Reflex, ritmo
+= Blur, bloom, vignette, sharpness, colour
+> Sfocatura, bloom, vignettatura, nitidezza, colore
+= Global light, fog, reflections, mirrors
+> Luce globale, nebbia, riflessi, specchi
+= Sun, lamps, grass, softness
+> Sole, lampade, erba, morbidezza
+= Reflections and shadows by ray
+> Riflessi e ombre con raggi
+= Sharpness near and far
+> Nitidezza da vicino e da lontano
+= Distance, trees, hair, particles
+> Distanza, alberi, capelli, particelle
+= Waves and reflections
+> Onde e riflessi
+= Presets, processor, shader building
+> Preset, processore, shader
+= Texture detail, for 8 to 12 GB cards
+> Dettaglio texture, schede da 8 a 12 GB
+= Driving camera, controller, first person
+> Camera di guida, controller, prima persona
+= Languages, button icons, background
+> Lingue, icone dei pulsanti, sfondo
+= For bugs: leave them unless told
+> Contro i bug: da cambiare solo se serve
+= Most used
+> Più usate
+= What most players change. Each one is in its own category too.
+> Ciò che cambiano quasi tutti. Ognuna è anche nella sua categoria.
+= Keyboard and mouse
+> Tastiera e mouse
+= Search
+> Cerca
+= Type what you look for: shadow, DLSS, memory.
+> Scrivi cosa cerchi: ombra, DLSS, memoria.
+= Find a setting
+> Cerca un'opzione
+= Type a word: it is looked for in every setting's name and explanation.
+> Scrivi una parola: viene cercata nel nome e nella spiegazione di ogni opzione.
+= Nothing found
+> Nessun risultato
+= No setting matches. Try one word, such as shadow or DLSS.
+> Nessuna opzione corrisponde. Prova una parola, come ombra o DLSS.
+= Up/Down move     Left/Right category     Tab, LB/RB section     Enter change     F find     Esc close
+> Su/Giù muovi     Sinistra/Destra categoria     Tab, LB/RB sezione     Invio cambia     F cerca     Esc chiudi
+= Type a word     Up/Down move     Enter change     Esc back
+> Scrivi     Su/Giù muovi     Invio cambia     Esc indietro
+= Left/Right choose     Enter set     Esc cancel
+> Sinistra/Destra scegli     Invio imposta     Esc annulla

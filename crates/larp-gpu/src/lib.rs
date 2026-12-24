@@ -36,6 +36,7 @@ pub mod cardmem;
 /// LNX-xsp's own video memory manager (`LNX_VRAM`; docs/lnx-vram.md).
 mod lnxvram;
 mod hostmem;
+mod vramwho;
 // `LARP_RAM_ACCOUNT=report|walk`, `LARP_DRIVER_CACHE_TRIM=report|1`,
 // `LARP_RAM_KEEP_FREE_MB=report`, `LARP_RAM_TRIM=report|1` (off when unset).
 mod ramacct;
@@ -70,6 +71,7 @@ pub mod tableslots;
 pub mod bvh;
 pub mod dlss;
 pub mod dlssfg;
+pub mod framewarp;
 mod dlssnr;
 mod gbuffer;
 mod rrdecode;
@@ -173,10 +175,12 @@ mod cullfirst;
 mod stall;
 mod submitphases;
 pub mod stallstacks;
+pub mod stutters;
 pub mod streamed;
 pub mod tablefill;
 mod vmcalls;
 mod watch;
+pub mod xess;
 pub mod wcheap;
 pub mod wcdemand;
 #[cfg(feature = "diagnostics")]

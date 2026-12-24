@@ -547,6 +547,8 @@ struct Inputs {
     vectors_jittered: bool,
     vectors_at_output: bool,
     camera: Option<Camera>,
+    /// LNX-xsp: the input the title's camera had read (`crate::framewarp`).
+    consumed: crate::framewarp::ConsumedInput,
 }
 
 static COPIES: Mutex<Option<Arc<InputCopies>>> = Mutex::new(None);
@@ -678,7 +680,8 @@ fn input_copies(depth: &ID3D12Resource, vectors: &ID3D12Resource) -> Option<Arc<
 /// dispatch stands, and its camera is read.
 pub(crate) fn dispatched(list: &HostList, title_list: This, d: &Dispatched) {
     // LNX-xsp: DLSS neural rendering reads the same copies (`crate::dlssnr`).
-    if generated_each() == 0 && !crate::dlssnr::wanted() {
+    let warps = crate::framewarp::mode() != crate::framewarp::Mode::Off; // `LNX_FRAME_WARP`
+    if generated_each() == 0 && !crate::dlssnr::wanted() && !warps {
         return;
     }
     let _zone = larp_tracy::zone!("frame generation: copy the frame's inputs");
@@ -721,7 +724,12 @@ pub(crate) fn dispatched(list: &HostList, title_list: This, d: &Dispatched) {
         vectors_jittered: d.vectors_jittered,
         vectors_at_output: d.vectors_at_output,
         camera: CAMERA_SOURCE.get().and_then(|read| read()),
+        consumed: crate::framewarp::snapshot_consumed(),
     };
+    if warps {
+        let view = inputs.camera.as_ref().filter(|_| !inputs.reset).and_then(|c| View::of(c, inputs.planes, inputs.fov, inputs.depth_inverted));
+        crate::framewarp::publish_view(view, inputs.consumed);
+    }
     let pack = |s: [u32; 2]| u64::from(s[0]) << 32 | u64::from(s[1]);
     LAST_RENDER.store(pack(inputs.render), Relaxed);
     LAST_VECTORS.store(pack(inputs.vectors_size), Relaxed);
@@ -738,6 +746,23 @@ pub(crate) fn dispatched(list: &HostList, title_list: This, d: &Dispatched) {
     }
     pending.push((key, inputs));
     PENDING_ANY.store(true, Relaxed);
+}
+
+/// The submitted dispatch's depth and camera, for the frame warp of a frame
+/// shown without frame generation; else why there are none. Taken at every
+/// such present, warped or not: a later one must not find this frame's.
+pub(crate) fn take_for_framewarp() -> Result<crate::framewarp::WarpFrameInputs, crate::framewarp::Miss> {
+    use crate::framewarp::Miss;
+    let i = held(&SUBMITTED).take().ok_or(Miss::NoDispatch)?;
+    let view = i.camera.as_ref().and_then(|c| View::of(c, i.planes, i.fov, i.depth_inverted)).ok_or(Miss::NoCamera)?;
+    Ok(crate::framewarp::WarpFrameInputs {
+        depth: i.copies.depth.clone(),
+        depth_size: i.render,
+        depth_inverted: i.depth_inverted,
+        reset: i.reset,
+        view,
+        consumed: i.consumed,
+    })
 }
 
 /// DelusionFix: the title throws this recording away (list reset or destroyed), so its inputs
@@ -765,6 +790,9 @@ pub(crate) fn submitted(lists: &[This]) {
             let mut submitted = held(&SUBMITTED);
             // A dispatch no present took: its reset still counts.
             inputs.reset |= submitted.as_ref().is_some_and(|earlier| earlier.reset);
+            if submitted.is_some() {
+                crate::framewarp::dispatch_replaced();
+            }
             *submitted = Some(inputs);
         }
     }
@@ -801,18 +829,18 @@ fn single(m: &M4) -> [[f32; 4]; 4] {
 /// A camera as the feature wants it. Vectors are rows and a matrix stands
 /// to their right, as in the title: translation in the fourth row.
 #[derive(Clone, Copy)]
-struct View {
+pub(crate) struct View {
     /// Camera space to the world, and back.
-    to_world: M4,
-    from_world: M4,
+    pub(crate) to_world: M4,
+    pub(crate) from_world: M4,
     /// Camera space to clip space without jitter, and back.
-    to_clip: M4,
-    from_clip: M4,
-    near: f32,
-    far: f32,
+    pub(crate) to_clip: M4,
+    pub(crate) from_clip: M4,
+    pub(crate) near: f32,
+    pub(crate) far: f32,
     /// Radians.
-    fov: f32,
-    aspect: f32,
+    pub(crate) fov: f32,
+    pub(crate) aspect: f32,
 }
 
 impl View {
@@ -874,7 +902,7 @@ impl View {
     }
 
     /// This camera's clip space to `other`'s.
-    fn clip_to_clip_of(&self, other: &View) -> M4 {
+    pub(crate) fn clip_to_clip_of(&self, other: &View) -> M4 {
         mul(&mul(&mul(&self.from_clip, &self.to_world), &other.from_world), &other.to_clip)
     }
 
@@ -2261,6 +2289,7 @@ fn present_skodar(
 /// The swap chain's buffers are about to be made again: nothing of ours
 /// waits to be shown, and no list of ours that names a buffer still runs.
 pub(crate) fn before_resize() {
+    crate::framewarp::before_resize();
     crate::skodar::resizing();
     if crate::streamline::active() && SL_EACH.load(Relaxed) != 0 {
         // Off for the resize (DLSS-G presents on a thread of its own while

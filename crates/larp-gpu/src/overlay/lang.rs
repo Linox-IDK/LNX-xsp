@@ -1,7 +1,7 @@
 //! LNX-xsp: the F10 menu in other languages. Each file pairs an English
 //! text (`= `) with its translation on the next line (`> `); what a file
 //! does not have stays in English. The language is picked in F10 >
-//! Settings > Menu language (`set_theme(2, ..)`).
+//! Controls > Menu & language (`set_theme(1, ..)`).
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -37,7 +37,7 @@ fn tables() -> &'static [HashMap<&'static str, &'static str>; FILES.len()] {
 
 /// `english` in the menu's language, or as it is.
 pub fn tr(english: &str) -> &str {
-    tr_in(super::picked(2), english)
+    tr_in(super::picked(1), english)
 }
 
 /// `english` in language `lang` (0 English, then `FILES` in order).

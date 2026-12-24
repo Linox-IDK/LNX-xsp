@@ -555,9 +555,9 @@ pub(super) fn down_now(keys: &[KeyState]) -> Vec<u8> {
     down
 }
 
-/// The F10 menu's header button the left button was just pressed on (the cursor is free while
-/// the menu is open).
-pub(super) fn clicked_menu_button() -> Option<usize> {
+/// What of the F10 menu the left button was just pressed on, by the menu's number for it (the
+/// cursor is free while the menu is open).
+pub(super) fn clicked_on_menu() -> Option<u32> {
     static WAS_DOWN: AtomicBool = AtomicBool::new(false);
     // SAFETY: plain Win32 queries.
     let down = unsafe { GetAsyncKeyState(1) } < 0;
@@ -579,7 +579,7 @@ pub(super) fn clicked_menu_button() -> Option<usize> {
             return None;
         }
     }
-    larp_gpu::overlay::on_header_button(at.x, at.y, (client.right, client.bottom))
+    larp_gpu::overlay::hit(at.x, at.y, (client.right, client.bottom))
 }
 
 /// A wheel notch while the F10 menu is open: kept for the key capture.

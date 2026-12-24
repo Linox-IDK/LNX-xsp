@@ -145,7 +145,7 @@ impl Pending {
     /// ([`start`]): an ask before the choice is seen by it, and one after
     /// finds the pipeline not queued.
     fn make(&self) {
-        self.catch_make(|| self.make_inner());
+        crate::vramwho::measure(crate::vramwho::Who::Pipelines, || self.catch_make(|| self.make_inner()));
     }
 
     /// LarpCity #1586: a panic while making must not kill a worker or leave
@@ -611,6 +611,7 @@ fn wait_for(p: &Arc<Pending>, frame: u64, urgent: bool) {
     }
     let started = Instant::now();
     let here = !urgent && claim(p);
+    let stutter = crate::stutters::wait(crate::stutters::Wait::Shader);
     if here {
         let _noted = crate::stall::doing(crate::stall::Doing::PipelineMake, frame);
         make_here(p);
@@ -632,6 +633,7 @@ fn wait_for(p: &Arc<Pending>, frame: u64, urgent: bool) {
             }
         }
     }
+    drop(stutter);
     let waited = started.elapsed();
     if urgent {
         first::urgent_waited(p, waited);
@@ -1268,6 +1270,8 @@ fn progress() {
         let mut batch_from = FINISHED.load(Ordering::Relaxed);
         let mut empty_since: Option<Instant> = None;
         let mut shown: Option<(u64, u64)> = None;
+        // The last half minute's counts, for the time left.
+        let mut seen: std::collections::VecDeque<(Instant, u64)> = std::collections::VecDeque::new();
         loop {
             std::thread::sleep(Duration::from_millis(250));
             let waiting = WAITING.load(Ordering::Relaxed);
@@ -1289,6 +1293,7 @@ fn progress() {
                 }
                 if !HOLD.load(Ordering::Relaxed) {
                     batch_from = FINISHED.load(Ordering::Relaxed);
+                    seen.clear();
                     if shown.take().is_some() {
                         crate::overlay::hide_top();
                     }
@@ -1299,34 +1304,18 @@ fn progress() {
             }
             if (hold || of >= SHOWN_FROM) && shown != Some((made, of)) {
                 shown = Some((made, of));
-                crate::overlay::show_at_top(progress_panel(made, of));
+                seen.push_back((Instant::now(), made));
+                while seen.len() > 1 && seen[0].0.elapsed() > Duration::from_secs(30) {
+                    seen.pop_front();
+                }
+                let left = crate::overlay::notice::time_left(&seen, waiting);
+                crate::overlay::show_at_top(crate::overlay::notice::progress(made, of, left, hold));
             }
         }
     });
     if let Err(e) = spawned {
         tracing::warn!(error = %e, "pipelines: no thread for their progress, the title is not held at its menu");
         HOLD.store(false, Ordering::Relaxed);
-    }
-}
-
-/// The progress panel: the count, and a bar under it.
-fn progress_panel(made: u64, of: u64) -> crate::overlay::Panel {
-    use crate::overlay::{Band, Panel, Row, Span, Tone};
-    const COLUMNS: u16 = 40;
-    let count = format!("{made} / {of}");
-    let filled = if of == 0 { u16::MAX } else { (made * u64::from(u16::MAX) / of) as u16 };
-    Panel {
-        columns: COLUMNS,
-        rows: vec![
-            Row {
-                band: Band::Plain,
-                spans: vec![
-                    Span { column: 0, text: crate::overlay::tr("Compiling pipelines").into(), tone: Tone::Text },
-                    Span { column: COLUMNS - count.chars().count() as u16, text: count, tone: Tone::Value },
-                ],
-            },
-            Row { band: Band::Meter { parts: vec![(filled, [120, 170, 255])], mark: None, thick: 4 }, spans: Vec::new() },
-        ],
     }
 }
 
@@ -1576,7 +1565,7 @@ fn warm_mesh(p: &HostPipeline) {
         // SAFETY: an open list of ours that is closed below and never executed; live objects.
         unsafe {
             list.SetGraphicsRootSignature(&p.root);
-            list.SetPipelineState(&p.pso);
+            p.bind(&list);
             if let Ok(l6) = list.cast::<windows::Win32::Graphics::Direct3D12::ID3D12GraphicsCommandList6>() {
                 l6.DispatchMesh(1, 1, 1);
             }
@@ -1612,11 +1601,34 @@ fn warm_mesh(p: &HostPipeline) {
 /// 83,579 listed pipelines anew in 253 s.
 fn worker_count() -> usize {
     let logical = std::thread::available_parallelism().map_or(4, |n| n.get());
-    // GIMZZY: `LARP_PIPELINE_THREADS=<n>` asks for another count (2 to the logical processors).
-    let asked = std::env::var("LARP_PIPELINE_THREADS").ok().and_then(|v| v.trim().parse::<usize>().ok());
-    let workers = asked.map_or((logical * 3 / 4).clamp(2, 24), |n| n.clamp(2, logical.max(2)));
+    let workers = workers_for(logical, std::env::var("LARP_PIPELINE_THREADS").ok().as_deref());
     tracing::info!(workers, "host pipeline workers: started");
     workers
+}
+
+/// GIMZZY: `LARP_PIPELINE_THREADS=<n|all>` asks for another count (2 to the logical processors;
+/// default: all of them, like `make -j$(nproc)`).
+fn workers_for(logical: usize, asked: Option<&str>) -> usize {
+    let most = logical.max(2);
+    match asked.map(str::trim) {
+        Some(v) if v.eq_ignore_ascii_case("all") => most,
+        v => v
+            .and_then(|v| v.parse::<usize>().ok())
+            .map_or(most, |n| n.clamp(2, most)),
+    }
+}
+
+#[cfg(test)]
+mod worker_tests {
+    #[test]
+    fn compile_threads_follow_the_switch() {
+        use super::workers_for;
+        assert_eq!(workers_for(12, None), 12);
+        assert_eq!(workers_for(12, Some("all")), 12);
+        assert_eq!(workers_for(12, Some("6")), 6);
+        assert_eq!(workers_for(12, Some("32")), 12);
+        assert_eq!(workers_for(12, Some("junk")), 12);
+    }
 }
 
 /// Warmed graphics pipelines that draws ask for, kept (`LARP_KEEP_DRAWN`).

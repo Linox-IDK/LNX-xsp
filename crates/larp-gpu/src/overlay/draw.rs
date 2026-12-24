@@ -1,0 +1,352 @@
+//! A panel as a list of shapes and texts, and its drawing into pixels.
+//!
+//! Lengths are before scaling. A shape's edges fall between pixels where the
+//! scale puts them there: a pixel takes as much of the shape's colour as the
+//! shape covers of it.
+
+use super::face::{self, Face};
+use std::sync::Mutex;
+
+use super::{ACCENT, Picture, back, ground_of, shade};
+
+/// A colour of the panels' set.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Ink {
+    /// The background, so many steps lighter.
+    Shade(u8),
+    /// The picked colour: what is chosen, what acts.
+    Accent,
+    /// Text on [`Ink::Accent`].
+    OnAccent,
+    White,
+    Silver,
+    Dim,
+    Muted,
+    /// "Takes effect at once"; all is well.
+    Good,
+    /// "Takes effect at the next start"; fixed elsewhere.
+    Wait,
+    /// Something is wrong.
+    Bad,
+    Rgb([u8; 3]),
+}
+
+impl Ink {
+    pub(super) fn rgb(self) -> [u8; 3] {
+        match self {
+            Ink::Shade(by) => shade(by),
+            Ink::Accent => ACCENT,
+            Ink::OnAccent => {
+                let [r, g, b] = ACCENT.map(u32::from);
+                if (r * 3 + g * 6 + b) / 10 > 150 { [22, 19, 26] } else { [255, 255, 255] }
+            }
+            Ink::White => [242, 238, 244],
+            Ink::Silver => [216, 213, 220],
+            Ink::Dim => [168, 161, 174],
+            Ink::Muted => [125, 118, 131],
+            Ink::Good => [132, 204, 148],
+            Ink::Wait => [226, 178, 108],
+            Ink::Bad => [255, 84, 84],
+            Ink::Rgb(c) => c,
+        }
+    }
+}
+
+/// How a leaning edge falls: this much to the left for each length down.
+pub const LEAN: f32 = 0.26;
+
+/// Where a text's `x` is in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Align {
+    Left,
+    Right,
+    Middle,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Item {
+    /// A shape with a level top and bottom: `at` is left, top, right, bottom,
+    /// the sides where the bottom has them; `lean` is how far right of that
+    /// the top's left and right ends are. Its colour runs from the first paint
+    /// at the left to the second at the right; a paint is a colour and how
+    /// much of it is laid on (0 to 1).
+    Slab { at: [f32; 4], lean: [f32; 2], paint: [(Ink, f32); 2] },
+    /// A cut: a line thickest in its middle, its ends points.
+    Cut { from: [f32; 2], to: [f32; 2], thick: f32, ink: Ink },
+    /// A line of text; `y` is the middle of its capitals.
+    Text { x: f32, y: f32, text: String, face: Face, size: f32, track: f32, ink: Ink, align: Align },
+}
+
+/// A panel: its size, what is on it (later over earlier), and the parts of
+/// it a click means something on, by the caller's number for each.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Panel {
+    pub width: f32,
+    pub height: f32,
+    pub items: Vec<Item>,
+    pub hot: Vec<([f32; 4], u32)>,
+    /// Drawn over the user's picture, if one is chosen.
+    pub pictured: bool,
+    /// The first so many items are its ground: the same at the next drawing,
+    /// most likely, and so kept drawn.
+    pub ground: usize,
+    /// Comes in behind a blade, in place of the panel before it.
+    pub wipe: Option<super::Wipe>,
+}
+
+impl Panel {
+    pub fn new(width: f32, height: f32) -> Panel {
+        Panel { width, height, ..Panel::default() }
+    }
+
+    /// An upright box of one colour.
+    pub fn fill(&mut self, at: [f32; 4], ink: Ink) {
+        self.items.push(Item::Slab { at, lean: [0.0; 2], paint: [(ink, 1.0); 2] });
+    }
+
+    /// A box whose sides lean with the blade; `at` is the box it stands in.
+    pub fn blade(&mut self, at: [f32; 4], ink: Ink) {
+        let lean = (at[3] - at[1]) * LEAN;
+        self.items.push(Item::Slab { at: [at[0], at[1], at[2] - lean, at[3]], lean: [lean; 2], paint: [(ink, 1.0); 2] });
+    }
+
+    pub fn text(&mut self, x: f32, y: f32, text: impl Into<String>, face: Face, size: f32, ink: Ink) {
+        self.items.push(Item::Text { x, y, text: text.into(), face, size, track: 0.0, ink, align: Align::Left });
+    }
+
+    pub fn right(&mut self, x: f32, y: f32, text: impl Into<String>, face: Face, size: f32, ink: Ink) {
+        self.items.push(Item::Text { x, y, text: text.into(), face, size, track: 0.0, ink, align: Align::Right });
+    }
+
+    pub fn middle(&mut self, x: f32, y: f32, text: impl Into<String>, face: Face, size: f32, ink: Ink) {
+        self.items.push(Item::Text { x, y, text: text.into(), face, size, track: 0.0, ink, align: Align::Middle });
+    }
+
+    /// A small wide-set heading in capitals.
+    pub fn heading(&mut self, x: f32, y: f32, text: &str, size: f32, ink: Ink) {
+        self.items.push(Item::Text { x, y, text: text.to_uppercase(), face: Face::Strong, size, track: size * 0.16, ink, align: Align::Left });
+    }
+
+    /// The caller's number of what is at `(x, y)`, the last put there first.
+    pub(super) fn hit(&self, x: f32, y: f32) -> Option<u32> {
+        self.hot.iter().rev().find(|([l, t, r, b], _)| (*l..*r).contains(&x) && (*t..*b).contains(&y)).map(|h| h.1)
+    }
+}
+
+struct Canvas {
+    width: usize,
+    height: usize,
+    pixels: Vec<[u8; 3]>,
+}
+
+fn mix(under: [u8; 3], over: [u8; 3], by: f32) -> [u8; 3] {
+    std::array::from_fn(|n| (f32::from(under[n]) + (f32::from(over[n]) - f32::from(under[n])) * by + 0.5) as u8)
+}
+
+/// How much of pixel `p` lies between `from` and `to`.
+fn within(p: usize, from: f32, to: f32) -> f32 {
+    ((p as f32 + 1.0).min(to) - (p as f32).max(from)).clamp(0.0, 1.0)
+}
+
+impl Canvas {
+    fn draw(&mut self, items: &[Item], scale: f32) {
+        for item in items {
+            match item {
+                Item::Slab { at, lean, paint } => self.slab(at.map(|v| v * scale), lean.map(|v| v * scale), *paint),
+                Item::Cut { from, to, thick, ink } => self.cut(from.map(|v| v * scale), to.map(|v| v * scale), thick * scale, *ink),
+                Item::Text { x, y, text, face, size, track, ink, align } => {
+                    let wide = match align {
+                        Align::Left => 0.0,
+                        Align::Right => face::measure(text, *face, *size, *track),
+                        Align::Middle => face::measure(text, *face, *size, *track) / 2.0,
+                    };
+                    self.text((x - wide) * scale, y * scale, text, *face, size * scale, track * scale, *ink);
+                }
+            }
+        }
+    }
+
+    fn slab(&mut self, at: [f32; 4], lean: [f32; 2], paint: [(Ink, f32); 2]) {
+        let [x0, y0, x1, y1] = at;
+        let [from, to] = paint.map(|(ink, much)| (ink.rgb(), much));
+        for y in y0.max(0.0) as usize..(y1.ceil().max(0.0) as usize).min(self.height) {
+            let tall = within(y, y0, y1);
+            let up = 1.0 - ((y as f32 + 0.5 - y0) / (y1 - y0)).clamp(0.0, 1.0);
+            let (l, r) = (x0 + lean[0] * up, x1 + lean[1] * up);
+            let (first, last) = (l.max(0.0) as usize, (r.ceil().max(0.0) as usize).min(self.width));
+            if first >= last {
+                continue;
+            }
+            let row = &mut self.pixels[y * self.width + first..y * self.width + last];
+            if from == to && from.1 >= 1.0 && tall >= 1.0 && row.len() > 2 {
+                // The two ends, and all between them whole.
+                let n = row.len();
+                row[0] = mix(row[0], from.0, within(first, l, r));
+                row[n - 1] = mix(row[n - 1], from.0, within(last - 1, l, r));
+                row[1..n - 1].fill(from.0);
+                continue;
+            }
+            for (i, pixel) in row.iter_mut().enumerate() {
+                let x = first + i;
+                // In steps: fewer colours for the HDR encoder to work out.
+                let along = (((x as f32 + 0.5 - l) / (r - l)).clamp(0.0, 1.0) * 48.0).round() / 48.0;
+                let much = (from.1 + (to.1 - from.1) * along) * tall * within(x, l, r);
+                if much > 0.0 {
+                    *pixel = mix(*pixel, mix(from.0, to.0, along), much);
+                }
+            }
+        }
+    }
+
+    fn cut(&mut self, from: [f32; 2], to: [f32; 2], thick: f32, ink: Ink) {
+        let colour = ink.rgb();
+        let (dx, dy) = (to[0] - from[0], to[1] - from[1]);
+        if dx <= 0.0 {
+            return;
+        }
+        for x in from[0].max(0.0) as usize..(to[0].ceil().max(0.0) as usize).min(self.width) {
+            let t = ((x as f32 + 0.5 - from[0]) / dx).clamp(0.0, 1.0);
+            let half = thick / 2.0 * (1.0 - (2.0 * t - 1.0).abs().powi(3));
+            let mid = from[1] + dy * t;
+            for y in (mid - half).max(0.0) as usize..((mid + half).ceil().max(0.0) as usize).min(self.height) {
+                let at = y * self.width + x;
+                self.pixels[at] = mix(self.pixels[at], colour, within(y, mid - half, mid + half));
+            }
+        }
+    }
+
+    fn text(&mut self, x: f32, y: f32, text: &str, face: Face, px: f32, track: f32, ink: Ink) {
+        let colour = ink.rgb();
+        // Capitals are 0.7 of the em: the baseline is half that below their middle.
+        let base = (y + px * 0.35).round() as i32;
+        for (pen, glyph) in face::glyphs(text, face, px, track) {
+            let from = ((x + pen) * face::FINE as f32).round() as i32 + glyph.left;
+            let (left, inset) = (from.div_euclid(face::FINE as i32), from.rem_euclid(face::FINE as i32) as usize);
+            let columns = (inset + glyph.width as usize).div_ceil(face::FINE);
+            for (gy, map) in glyph.cover.chunks((glyph.width as usize).max(1)).enumerate() {
+                let py = base - glyph.up + gy as i32;
+                if !(0..self.height as i32).contains(&py) {
+                    continue;
+                }
+                for gx in 0..columns {
+                    let px = left + gx as i32;
+                    if !(0..self.width as i32).contains(&px) {
+                        continue;
+                    }
+                    let fine = (gx * face::FINE).saturating_sub(inset)..((gx + 1) * face::FINE - inset).min(map.len());
+                    let cover: u32 = map[fine].iter().map(|&c| u32::from(c.min(64))).sum();
+                    if cover > 0 {
+                        let at = py as usize * self.width + px as usize;
+                        self.pixels[at] = mix(self.pixels[at], colour, cover as f32 / (64 * face::FINE) as f32);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Draws `panel`, `scale` pixels for a length of one.
+pub(super) fn raster(panel: &Panel, scale: f32) -> Picture {
+    let (width, height) = ((panel.width * scale).round().max(1.0) as u32, (panel.height * scale).round().max(1.0) as u32);
+    let mut c = Canvas { width: width as usize, height: height as usize, pixels: Vec::new() };
+    let (ground, over) = panel.items.split_at(panel.ground.min(panel.items.len()));
+    if ground.is_empty() {
+        c.pixels = back(width, height, panel.pictured);
+    } else {
+        static KEPT: Mutex<Option<Kept>> = Mutex::new(None);
+        let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+        let of = (width, height, ground_of());
+        match kept.as_ref().filter(|k| k.of == of && k.items == ground) {
+            Some(k) => c.pixels.clone_from(&k.pixels),
+            None => {
+                c.pixels = back(width, height, panel.pictured);
+                c.draw(ground, scale);
+                *kept = Some(Kept { of, items: ground.to_vec(), pixels: c.pixels.clone() });
+            }
+        }
+    }
+    c.draw(over, scale);
+    Picture { width, height, pixels: c.pixels }
+}
+
+/// A ground as it was drawn last, and what it was drawn from.
+struct Kept {
+    of: (u32, u32, (usize, Option<u64>)),
+    items: Vec<Item>,
+    pixels: Vec<[u8; 3]>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(p: &Picture, x: u32, y: u32) -> [u8; 3] {
+        p.pixels[(y * p.width + x) as usize]
+    }
+
+    #[test]
+    fn a_blade_leans_and_its_edges_are_shared() {
+        const RED: Ink = Ink::Rgb([200, 0, 0]);
+        let mut panel = Panel::new(100.0, 40.0);
+        panel.blade([10.0, 0.0, 90.0, 40.0], RED);
+        panel.fill([0.0, 0.0, 1.5, 1.0], Ink::Rgb([255, 255, 255]));
+        for scale in [1.0, 1.5] {
+            let p = raster(&panel, scale);
+            assert_eq!((p.width, p.height), ((100.0 * scale) as u32, (40.0 * scale) as u32));
+            let px = |x: f32, y: f32| at(&p, (x * scale) as u32, (y * scale) as u32);
+            assert_eq!(px(50.0, 20.0), [200, 0, 0]);
+            assert_eq!(px(12.0, 38.0), [200, 0, 0], "the bottom reaches left");
+            assert_ne!(px(12.0, 2.0), [200, 0, 0], "the top does not");
+            assert_eq!(px(87.0, 1.0), [200, 0, 0], "the top reaches right");
+            assert_ne!(px(87.0, 38.0), [200, 0, 0], "the bottom does not");
+        }
+        let half = at(&raster(&panel, 1.0), 1, 0);
+        assert!(half[0] > 100 && half[0] < 160, "half covered: {half:?}");
+    }
+
+    #[test]
+    fn a_kept_ground_is_drawn_anew_when_it_changes() {
+        let draw = |ground: Ink, size: f32| {
+            let mut panel = Panel::new(size, 10.0);
+            panel.fill([0.0, 0.0, size, 10.0], ground);
+            panel.ground = 1;
+            panel.fill([0.0, 0.0, 5.0, 10.0], Ink::Rgb([1, 2, 3]));
+            let p = raster(&panel, 1.0);
+            assert_eq!(at(&p, 2, 5), [1, 2, 3]);
+            at(&p, 15, 5)
+        };
+        assert_eq!(draw(Ink::Rgb([9, 9, 9]), 20.0), [9, 9, 9]);
+        assert_eq!(draw(Ink::Rgb([9, 9, 9]), 20.0), [9, 9, 9]);
+        assert_eq!(draw(Ink::Rgb([70, 0, 0]), 20.0), [70, 0, 0]);
+        assert_eq!(draw(Ink::Rgb([70, 0, 0]), 30.0), [70, 0, 0]);
+    }
+
+    #[test]
+    fn what_reaches_past_the_panel_is_cut() {
+        let mut panel = Panel::new(30.0, 20.0);
+        panel.fill([-20.0, -20.0, 200.0, 200.0], Ink::White);
+        panel.blade([-5.0, 10.0, 90.0, 60.0], Ink::Accent);
+        panel.items.push(Item::Cut { from: [-10.0, -4.0], to: [70.0, 44.0], thick: 6.0, ink: Ink::Good });
+        panel.text(-8.0, 2.0, "over all edges", Face::Name, 40.0, Ink::Silver);
+        assert_eq!(raster(&panel, 1.3).pixels.len(), 39 * 26);
+    }
+
+    #[test]
+    fn the_last_put_down_is_what_a_click_hits() {
+        let mut panel = Panel::new(100.0, 100.0);
+        panel.hot = vec![([0.0, 0.0, 100.0, 50.0], 1), ([40.0, 10.0, 60.0, 20.0], 2)];
+        assert_eq!(panel.hit(50.0, 15.0), Some(2));
+        assert_eq!(panel.hit(10.0, 15.0), Some(1));
+        assert_eq!(panel.hit(10.0, 80.0), None);
+    }
+
+    #[test]
+    fn text_is_drawn_and_ends_where_it_is_told_to() {
+        let mut panel = Panel::new(200.0, 30.0);
+        panel.right(190.0, 15.0, "60 fps", Face::Strong, 18.0, Ink::Rgb([255, 255, 255]));
+        let p = raster(&panel, 1.0);
+        let lit: Vec<u32> = (0..200).filter(|&x| (0..30).any(|y| at(&p, x, y)[1] > 200)).collect();
+        assert!(lit.first().is_some_and(|&x| x > 120), "{lit:?}");
+        assert!(lit.last().is_some_and(|&x| (182..=191).contains(&x)), "{lit:?}");
+    }
+}

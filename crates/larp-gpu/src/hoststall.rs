@@ -294,8 +294,15 @@ fn keep_longest(list: &Mutex<Vec<Long>>, l: &Long) -> u64 {
     if v.len() == 3 { v[2].ns } else { 0 }
 }
 
-/// A timed call; ends when dropped.
+/// A timed call; ends when dropped. The stutter recorder's note of it
+/// (`crate::stutters`) ends with it; that one is there with this switch off.
 pub(crate) struct Timed {
+    _stutter: crate::stutters::Waiting,
+    _call: Option<Call>,
+}
+
+/// The call as this module times it.
+struct Call {
     kind: Kind,
     size: u64,
     began: Instant,
@@ -306,10 +313,18 @@ pub(crate) struct Timed {
     done_at: u64,
 }
 
-/// Begins timing a call of `kind` on `size` bytes; `None` with the switch
-/// off (one cached load).
+/// Begins timing a call of `kind` on `size` bytes, for this module and for
+/// the stutter recorder; `None` with neither.
 #[inline]
 pub(crate) fn begin(kind: Kind, size: u64) -> Option<Timed> {
+    let stutter = crate::stutters::wait(crate::stutters::Wait::Memory);
+    let call = begin_call(kind, size);
+    (stutter.noted() || call.is_some()).then_some(Timed { _stutter: stutter, _call: call })
+}
+
+/// `None` with the switch off (one cached load).
+#[inline]
+fn begin_call(kind: Kind, size: u64) -> Option<Call> {
     if !on() {
         return None;
     }
@@ -327,7 +342,7 @@ pub(crate) fn begin(kind: Kind, size: u64) -> Option<Timed> {
         Kind::InlineDrop => None,
         _ => Some(page_faults()),
     };
-    Some(Timed {
+    Some(Call {
         kind,
         size,
         began: Instant::now(),
@@ -358,7 +373,7 @@ pub(crate) fn copy_lost() {
     }
 }
 
-impl Drop for Timed {
+impl Drop for Call {
     fn drop(&mut self) {
         let ns = self.began.elapsed().as_nanos() as u64;
         let cycles = thread_cycles().saturating_sub(self.cycles);

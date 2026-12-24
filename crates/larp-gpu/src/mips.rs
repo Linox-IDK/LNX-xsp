@@ -801,8 +801,49 @@ pub fn set_levels(handle: u64, first: u32) {
         let Ok(r) = record_in(&mut m.slots, handle) else { return };
         let before = r.target;
         add(if first < before { GROWN } else { SHRUNK }, 1);
-        open_change(&mut m.store, r, first, (first, before.max(first)));
+        let new = levels_to_bring(r, first);
+        open_change(&mut m.store, r, first, new);
     });
+}
+
+/// `LNX_MIP_REPAIR=0`: no repair of textures left with missing levels, and
+/// an incomplete texture replaces a whole one, as before. Method from LBM
+/// (from Vodka).
+fn mip_repair() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("LNX_MIP_REPAIR").is_ok_and(|v| v.trim() == "0"))
+}
+
+/// The levels a change to `first` brings. A volume that may have a gap (a
+/// change failed or still queued) reads every level from `first` down.
+fn levels_to_bring(r: &Record, first: u32) -> (u32, u32) {
+    let before = r.target;
+    let gap = !r.shown_whole
+        || r.shown.as_ref().is_none_or(|(base, ..)| *base > before)
+        || r.changes.iter().any(|c| c.first > before);
+    let volume = r.key[0] == D3D12_RESOURCE_DIMENSION_TEXTURE3D.0 as u32;
+    if mip_repair() && first < before && volume && gap {
+        return (first, levels_of(r).max(first));
+    }
+    (first, before.max(first))
+}
+
+/// The levels a landed read may fill. A read of a whole, unshifted 2D
+/// texture holds every level, so it can fill what the shown one lacks.
+fn levels_in_read(r: &Record, c: &Change, shape: &Shape, offset: u64, len: u64) -> (u32, u32) {
+    let layout = shape.layout();
+    let whole_read = offset == 0
+        && len >= layout.size as u64
+        && matches!(r.range.kind, Kind::InPlace)
+        && !r.range.shifted
+        && layout.desc.dimension == larp_formats::texture::Dimension::Tex2d;
+    let lacking = !r.shown_whole
+        || r.shown.as_ref().is_none_or(|(base, ..)| *base > c.new.1)
+        || r.changes.front().is_some_and(|front| front.id != c.id);
+    if mip_repair() && whole_read && lacking && !c.found && c.new.0 < c.new.1 && c.new.1 < layout.desc.mips {
+        return (c.first, layout.desc.mips);
+    }
+    c.new
 }
 
 /// Whether the front end makes the storage reads of the handle's open
@@ -1169,13 +1210,15 @@ pub fn landed(into: Destination, ok: bool) {
         let id = b.change?;
         let cpu = r.range.cpu_read;
         let origin = (r.range.kind, r.range.shifted);
-        let c = r.changes.iter_mut().find(|c| c.id == id)?;
+        let i = r.changes.iter().position(|c| c.id == id)?;
+        let c = &r.changes[i];
         if let (Some(shape), Some(hosted), false) = (c.shape.clone(), c.hosted.clone(), b.failed) {
             let image = (r.range.shifted && c.first > 0).then(|| (shifted_layout(&r.key, c.first), c.first));
-            return Some((b, Work::Change { id, shape, hosted, new: c.new, cpu, image, origin }));
+            let new = levels_in_read(r, c, &shape, b.offset, b.memory.len as u64);
+            return Some((b, Work::Change { id, shape, hosted, new, cpu, image, origin }));
         }
         // (Nothing to detile: the change goes on without it.)
-        c.open -= 1;
+        r.changes[i].open -= 1;
         advance(&mut m.store, handle, r);
         None
     });
@@ -1253,6 +1296,14 @@ pub fn landed(into: Destination, ok: bool) {
         }
         let Some(c) = r.changes.iter_mut().find(|c| c.id == id) else { return };
         c.done.extend(d.done);
+        // A widened read counts only once every piece of it is in.
+        if new.1 > c.new.1 {
+            let layout = shape.layout();
+            let all = (new.0..new.1).all(|level| (0..layout.slices).all(|slice| c.done.contains(&(level, slice))));
+            if all {
+                c.new = new;
+            }
+        }
         c.hashes.extend(d.hashes.into_iter().map(|(piece, hash)| (piece, (hash, origin.0, origin.1))));
         c.open -= 1;
         advance(&mut m.store, handle, r);
@@ -1642,6 +1693,12 @@ fn complete(store: &mut Store, handle: u64, r: &mut Record, c: Change) {
                 });
             }
         }
+    }
+    // A whole texture (or a volume) is not replaced by one missing levels
+    // or slices: it stays shown, and later changes copy from it.
+    let three_d = layout.desc.dimension == larp_formats::texture::Dimension::Tex3d;
+    if mip_repair() && (three_d || r.shown_whole) && (!whole || c.first >= layout.desc.mips) {
+        return;
     }
     exchange(handle, r, c.first, shape.clone(), hosted.clone(), ops);
     let hashes = kept_check().then(|| Arc::new(hashes));
@@ -3436,7 +3493,7 @@ pub(crate) fn movable_by_heap() -> std::collections::HashMap<usize, u64> {
     let mut by = std::collections::HashMap::new();
     with_mips(|m| {
         let mut note = |h: &Hosted| {
-            if let (Some(id), Some(bytes)) = (h.made().and_then(crate::texheap::heap_of), h.bytes()) {
+            if let (Some(id), Some(bytes)) = (h.heap(), h.bytes()) {
                 *by.entry(id).or_insert(0) += bytes;
             }
         };
@@ -3445,21 +3502,191 @@ pub(crate) fn movable_by_heap() -> std::collections::HashMap<usize, u64> {
                 note(&s.hosted);
             }
         }
-        for r in m.slots.iter().filter_map(|s| s.record.as_ref()) {
-            if movable(&m.store, r)
-                && let Some((_, _, h)) = &r.shown
-            {
-                note(h);
-            }
+    });
+    each_shown(|store, _, r, h| {
+        if movable(store, r)
+            && let (Some(id), Some(bytes)) = (h.heap(), h.bytes())
+        {
+            *by.entry(id).or_insert(0) += bytes;
         }
     });
     by
 }
 
+/// Handles looked at under one hold of the handles' lock.
+const AT_ONCE: usize = 1024;
+
+/// `f` for every handle that shows a texture, the handles' lock let go
+/// between each [`AT_ONCE`] of them: the title's threads wait for it.
+fn each_shown(mut f: impl FnMut(&Store, u64, &Record, &Hosted)) {
+    let mut from = 0;
+    loop {
+        let more = with_mips(|m| {
+            let to = (from + AT_ONCE).min(m.slots.len());
+            for (index, slot) in m.slots[from.min(to)..to].iter().enumerate() {
+                if let Some(r) = &slot.record
+                    && let Some((_, _, h)) = &r.shown
+                {
+                    f(&m.store, handle_of((from + index) as u32, slot.generation), r, h);
+                }
+            }
+            to < m.slots.len()
+        });
+        if !more {
+            return;
+        }
+        from += AT_ONCE;
+    }
+}
+
+/// For `LNX_VRAM_GENTLE` (`crate::lnxvram::gentle`): the handles that may be
+/// moved and whose textures lie in `heaps`; the kept textures there are
+/// dropped.
+pub(crate) fn handles_in(heaps: &[usize]) -> Vec<u64> {
+    let inside = |h: &Hosted| h.heap().is_some_and(|id| heaps.contains(&id));
+    with_mips(|m| {
+        let frame = crate::frame::current();
+        let kept: Vec<u64> =
+            m.store.kept.iter().filter(|(_, name)| m.store.by_name.get(name).is_some_and(|s| inside(&s.hosted))).map(|(&since, _)| since).collect();
+        for since in kept {
+            m.store.drop_at(since, frame, None);
+        }
+    });
+    let mut found = Vec::new();
+    each_shown(|store, handle, r, h| {
+        if inside(h) && movable(store, r) {
+            found.push(handle);
+        }
+    });
+    found
+}
+
+/// What [`relocate`] did.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Step {
+    /// Handles taken off the end of those given.
+    pub looked: usize,
+    pub moved: u64,
+    pub bytes: u64,
+    /// No heap in use had room.
+    pub refused: u64,
+    /// Released, or changed since it was found or while its new texture was
+    /// made: left as it is.
+    pub changed: u64,
+    /// Must be zero: the new texture lies in one of the heaps being emptied.
+    pub landed_back: u64,
+}
+
+/// Moves the textures of `handles`, from the last on, out of `heaps`, until
+/// `most` bytes are copied (one texture may pass it). The new textures are
+/// made with no lock held; what changed meanwhile is left as it is.
+pub(crate) fn relocate(handles: &[u64], heaps: &[usize], most: u64) -> Step {
+    let mut done = Step::default();
+    let found = with_mips(|m| {
+        let mut bytes = 0;
+        let mut found = Vec::new();
+        for &handle in handles.iter().rev() {
+            if bytes >= most {
+                break;
+            }
+            done.looked += 1;
+            let Mips { slots, store, .. } = &mut *m;
+            let shown = match record_in(slots, handle) {
+                Ok(r) if movable(store, r) => r.shown.clone().filter(|(_, _, h)| h.heap().is_some_and(|id| heaps.contains(&id))),
+                _ => None,
+            };
+            let Some((first, shape, old)) = shown else {
+                done.changed += 1;
+                continue;
+            };
+            bytes += old.bytes().unwrap_or(0);
+            found.push((handle, first, shape, old));
+        }
+        found
+    });
+    let made: Vec<_> = found
+        .into_iter()
+        .filter_map(|(handle, first, shape, old)| {
+            let new = old.elsewhere(&shape);
+            if new.is_none() {
+                done.refused += 1;
+            }
+            new.map(|new| (handle, first, shape, old, new))
+        })
+        .collect();
+    done.landed_back = made.iter().filter(|m| m.4.heap().is_some_and(|id| heaps.contains(&id))).count() as u64;
+    with_mips(|m| {
+        for (handle, first, shape, old, new) in &made {
+            let Mips { slots, store, .. } = &mut *m;
+            let same = |r: &Record| r.shown.as_ref().is_some_and(|(f, _, h)| f == first && Arc::ptr_eq(h, old));
+            let moved = match record_in(slots, *handle) {
+                Ok(r) => same(r) && movable(store, r) && show_moved(store, r, *handle, *first, shape, old, new),
+                Err(_) => false,
+            };
+            if moved {
+                done.moved += 1;
+                done.bytes += old.bytes().unwrap_or(0);
+            } else {
+                done.changed += 1;
+            }
+        }
+    });
+    // The old textures, and new ones not shown, are let go here, with no lock held.
+    drop(made);
+    done
+}
+
+#[cfg(test)]
+#[test]
+fn a_step_leaves_handles_that_name_nothing_and_ends_at_its_limit() {
+    // Generation 0 and an index no slot has: neither names a record.
+    let gone = [handle_of(3, 0), handle_of(u32::from(u16::MAX), 7), 0];
+    assert_eq!(relocate(&gone, &[1], 1), Step { looked: 3, changed: 3, ..Default::default() });
+    assert_eq!(relocate(&gone, &[1], 0), Step::default());
+}
+
+/// Every subresource of `old` with its like in `new`, two textures of
+/// `shape` from title level `first` on; none if one lacks any.
+fn all_levels(first: u32, shape: &Shape, old: &Hosted, new: &Hosted) -> Option<Vec<(u32, u32)>> {
+    let layout = shape.layout();
+    let slices = if layout.desc.dimension == larp_formats::texture::Dimension::Tex3d { 1 } else { layout.slices };
+    let mut all = Vec::new();
+    for level in first..layout.desc.mips {
+        for s in 0..slices {
+            all.push((subresource(shape, old, level, s)?, subresource(shape, new, level, s)?));
+        }
+    }
+    (!all.is_empty()).then_some(all)
+}
+
+/// `handle`, which shows `old` ([`movable`]), shows `new` from now on, every
+/// level copied on the card first. False: a level had no like; nothing done.
+fn show_moved(
+    store: &mut Store,
+    r: &mut Record,
+    handle: u64,
+    first: u32,
+    shape: &Arc<Shape>,
+    old: &Arc<Hosted>,
+    new: &Arc<Hosted>,
+) -> bool {
+    let Some(subresources) = all_levels(first, shape, old, new) else { return false };
+    add(CARD_COPIES, subresources.len() as u64);
+    add(CARD_BYTES, old.bytes().unwrap_or(0));
+    exchange(handle, r, first, shape.clone(), new.clone(), vec![Op::Copy { from: old.clone(), into: new.clone(), subresources }]);
+    if let Some(name) = r.shown_name
+        && let Some(s) = store.by_name.get_mut(&name)
+    {
+        s.hosted = new.clone();
+    }
+    r.shown = Some((first, shape.clone(), new.clone()));
+    true
+}
+
 /// Moves what lies in the heaps `victims` (`crate::texheap::heap_of` ids)
 /// out of them, up to `most` bytes copied this pass.
 pub(crate) fn compact(victims: &[usize], most: u64) -> Moved {
-    let in_victim = |h: &Hosted| h.made().and_then(crate::texheap::heap_of).is_some_and(|id| victims.contains(&id));
+    let in_victim = |h: &Hosted| h.heap().is_some_and(|id| victims.contains(&id));
     with_mips(|m| {
         let mut done = Moved::default();
         let frame = crate::frame::current();
@@ -3491,35 +3718,12 @@ pub(crate) fn compact(victims: &[usize], most: u64) -> Moved {
                 done.left += 1;
                 continue;
             };
-            let layout = shape.layout();
-            let slices = if layout.desc.dimension == larp_formats::texture::Dimension::Tex3d { 1 } else { layout.slices };
-            let mut subresources = Vec::new();
-            let mut lacking = false;
-            for level in first..layout.desc.mips {
-                for s in 0..slices {
-                    match (subresource(&shape, &old, level, s), subresource(&shape, &new, level, s)) {
-                        (Some(from), Some(to)) => subresources.push((from, to)),
-                        _ => lacking = true,
-                    }
-                }
-            }
-            if lacking || subresources.is_empty() {
+            if !show_moved(store, r, handle_of(index as u32, generation), first, &shape, &old, &new) {
                 done.left += 1;
                 continue;
             }
-            let handle = handle_of(index as u32, generation);
-            let bytes = old.bytes().unwrap_or(0);
-            add(CARD_COPIES, subresources.len() as u64);
-            add(CARD_BYTES, bytes);
-            exchange(handle, r, first, shape.clone(), new.clone(), vec![Op::Copy { from: old.clone(), into: new.clone(), subresources }]);
-            if let Some(name) = r.shown_name
-                && let Some(s) = store.by_name.get_mut(&name)
-            {
-                s.hosted = new.clone();
-            }
-            r.shown = Some((first, shape, new));
             done.moved += 1;
-            done.bytes += bytes;
+            done.bytes += old.bytes().unwrap_or(0);
         }
         done
     })

@@ -214,7 +214,7 @@ fn make(host: &Host, list: &ID3D12GraphicsCommandList, full: [u32; 2], size: [u3
     let mut handle = std::ptr::null_mut();
     host.log_video_memory("right before the DLSS neural rendering feature is made");
     // SAFETY: an open host list, a map of the core's and its out pointer.
-    let result = unsafe { (ngx.create)(list.as_raw(), FEATURE, params, &mut handle) };
+    let result = crate::vramwho::measure(crate::vramwho::Who::Upscaler, || unsafe { (ngx.create)(list.as_raw(), FEATURE, params, &mut handle) });
     host.log_video_memory("right after the DLSS neural rendering feature is made");
     if !succeeded(result) || handle.is_null() {
         // SAFETY: a map from `allocate`.

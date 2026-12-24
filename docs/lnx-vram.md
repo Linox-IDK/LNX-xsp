@@ -63,6 +63,41 @@ One module, `crates/larp-gpu/src/lnxvram/`, owns the card budget:
 - `LNX_VRAM=report`: counts holes and the moves it would make, moves nothing.
   This is the first build to test.
 
+- `LNX_VRAM_GENTLE=1` (with `LNX_VRAM=1`; **off by default**): compaction in small
+  steps instead of the pass a second. See below. Not used together with
+  `LARP_TEX_MAKE=recycle` (the pass a second runs then).
+
+## Gentle compaction (`LNX_VRAM_GENTLE=1`)
+
+Measured, 2026-12-24, 8 GB card, 32 MB heaps, `LNX_VRAM_CALM=1`: compaction sat out
+371 of 416 passes. It begins 32 MB under the system's budget, and the layer held its
+use about 100 MB under it, 230 MB over its own target. All that time 11 of 39 heaps
+were under a quarter full, and the report's model said 6 or 7 (192 to 224 MB) could go
+back for 7 to 15 MB copied. That model takes the pools as one and does not ask what may
+move, so it is the most there could be, not a promise.
+
+| | pass a second | gentle |
+|---|---|---|
+| begins | over the budget (CALM: 32 MB under) | over the layer's target |
+| heaps emptied | under half full | under a quarter full (over the budget: half) |
+| room asked for | in all heaps together | twice what moves, in the same pool, in heaps in use |
+| new place | may make a heap | only where a heap in use has room, else the texture stays |
+| at once | 32 MB, made by the submitting thread | 8 textures and 8 MB a frame (one texture may pass it), made on its own thread |
+| over time | no limit | 8 MB a second, 64 MB saved up at most |
+| when | any time | no long frame in the last second (over the budget: any time) |
+
+What a texture goes through is the same as for every change of its levels: copied on
+the card ahead of anything that may read the new one, its views made again after that,
+the old one let go when the last submission that may name it has finished.
+
+`LNX_VRAM_CALM` and `LNX_VRAM_ORDER` have no effect with it. The stutter recorder says
+which frames were long; with `LNX_STUTTERS=0` every moment counts as calm.
+
+In the log, at the end of the `lnx-vram` line: heaps emptied and given up, textures
+moved, those that found no room, the longest step, and steps held back. The line also
+says (with either way) how many sparse heaps hold a texture compaction may not move:
+those stay whatever it does.
+
 ## Must-be-zero counters (logged every 5 s and at exit)
 
 - moves whose new texture landed in a draining block
