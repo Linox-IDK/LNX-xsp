@@ -118,7 +118,7 @@ fn shader(stage: &'static str, bytes: &[u8]) -> Arc<Shader> {
                 hash: full.to_hex()[..16].to_owned(),
                 cull: crate::cullfirst::of_container(stage, bytes),
                 composite: crate::postfx::is_composite(stage, &full.to_hex()[..16]),
-                container: crate::memman::Spillable::keyed(bytes.to_vec(), *full.as_bytes()),
+                container: crate::memman::Spillable::keyed(crate::memman::Kind::Container, bytes.to_vec(), *full.as_bytes()),
                 translated: OnceLock::new(),
                 quad: OnceLock::new(),
             })
@@ -173,7 +173,7 @@ pub(crate) struct Translated {
     pub(crate) threads: Option<[u32; 3]>,
     /// Its code is a replacement's (`crate::shader_replace`), not the translation's.
     pub(crate) replaced: bool,
-    /// With `LARP_MEM` on, `host.dxil` moved here once the translation is
+    /// With `LARP_MEM` or `LNX_SHADER_PACK` on, `host.dxil` moved here once the translation is
     /// final ([`Translated::seal`]), so the manager may let it go; read
     /// through [`Translated::dxil`].
     pub(crate) code: crate::memman::Spillable,
@@ -193,8 +193,8 @@ impl Translated {
     /// The translation is final (replacement applied, saved, counted): with
     /// `LARP_MEM` on, its host code moved where the manager may let it go.
     fn seal(&mut self) {
-        if crate::memman::tracks() && !self.host.dxil.is_empty() {
-            self.code = crate::memman::Spillable::new(std::mem::take(&mut self.host.dxil));
+        if crate::memman::slots() && !self.host.dxil.is_empty() {
+            self.code = crate::memman::Spillable::new(crate::memman::Kind::Dxil, std::mem::take(&mut self.host.dxil));
         }
     }
 }

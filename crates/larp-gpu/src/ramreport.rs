@@ -27,6 +27,7 @@ use windows_sys::Win32::System::ProcessStatus::{K32QueryWorkingSetEx, PSAPI_WORK
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
 use crate::hostmem::{Place, Pool};
+use crate::memman::Kind;
 use crate::ramacct::{inside, lowest, process, query, system, title_ranges};
 
 const EVERY: Duration = Duration::from_secs(60);
@@ -380,12 +381,19 @@ fn block(pass: &Pass, when: &str) -> String {
     let mb = |h: Held| format!("{:>6} / {:>6}", h.committed / MB, h.resident / MB);
 
     // The Rust heap's parts by the layer's counters.
-    let [_, containers, _, translations] = crate::pipeline::kept();
+    let [containers, translations, packed] = if crate::memman::slots() {
+        let [c, d] = [Kind::Container, Kind::Dxil].map(crate::shaderpack::held);
+        [c[0], d[0], c[1] + d[1]]
+    } else {
+        let k = crate::pipeline::kept();
+        [k[1], k[3], 0]
+    };
     let snapshots = crate::shadow::ram_figures()[9];
     let mut rust = vec![
         ("title's default allocations", crate::ramacct::title_default_bytes()),
         ("shader containers", containers),
         ("translated shaders", translations),
+        ("both compressed", packed),
         ("snapshots of title memory", snapshots),
     ];
     rust.extend(
@@ -407,7 +415,8 @@ fn block(pass: &Pass, when: &str) -> String {
     format!(
         "RAM report (LNX_RAM_REPORT){when}, minute {:.0}; MB, committed / in RAM (by sampling):\n  \
          {} title's own memory: write-combined heap {}, streaming arena {}, other {}\n  \
-         {} Rust heap: {}; not named {}\n  \
+         {} Rust heap: {}; not named {}\n    \
+         shaders kept compressed (LNX_SHADER_PACK): {}\n  \
          {} system heap (graphics driver, D3D12 runtime): {} host pipelines kept, {compute} compute, {for_draws} graphics, \
          of these {quad} quad mask variants, {quad_asked} of them drawn with\n  \
          {} D3D12 memory (committed also counts the card's own): in the PC {}; idle in the layer's heaps there {}\n  \
@@ -425,6 +434,7 @@ fn block(pass: &Pass, when: &str) -> String {
         mb(of(Owner::Rust)),
         list(rust),
         rust_rest / MB,
+        crate::shaderpack::text(),
         mb(of(Owner::SystemHeap)),
         for_draws + compute,
         mb(of(Owner::D3d)),
@@ -499,7 +509,7 @@ mod tests {
             assert!(of(Owner::Large).committed - of(Owner::Large).resident >= most, "untouched pages are not in RAM");
             let text = block(&pass, "");
             println!("{text}");
-            assert_eq!(text.lines().count(), 10);
+            assert_eq!(text.lines().count(), 11);
             VirtualFree(bare, 0, MEM_RELEASE);
             for b in system {
                 HeapFree(GetProcessHeap(), 0, b);
