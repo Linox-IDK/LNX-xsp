@@ -336,8 +336,12 @@ pub(crate) fn containers() -> HashMap<String, Vec<u8>> {
 /// of.
 pub(crate) fn quads() -> HashSet<String> {
     let Some(dir) = super::blobs::dir() else { return HashSet::new() };
-    let listed = std::fs::read_to_string(dir.join(QUADS_FILE)).unwrap_or_default();
-    listed.lines().filter(|l| !l.is_empty()).map(str::to_owned).collect()
+    quads_of(&std::fs::read_to_string(dir.join(QUADS_FILE)).unwrap_or_default())
+}
+
+/// The keys of a file's text, a line each; none for a missing file.
+fn quads_of(text: &str) -> HashSet<String> {
+    text.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_owned).collect()
 }
 
 /// One creation read back from the file.
@@ -483,4 +487,15 @@ fn parse(bytes: &[u8]) -> (Vec<Listed>, u64) {
 pub(crate) fn list() -> Vec<Listed> {
     let Some(dir) = super::blobs::dir() else { return Vec::new() };
     parse(&std::fs::read(dir.join(FILE)).unwrap_or_default()).0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cache_without_the_drawn_variants_reads_as_none() {
+        assert!(quads_of("").is_empty());
+        assert_eq!(quads_of("aa\nbb\r\n\naa\n"), HashSet::from(["aa".to_owned(), "bb".to_owned()]));
+    }
 }

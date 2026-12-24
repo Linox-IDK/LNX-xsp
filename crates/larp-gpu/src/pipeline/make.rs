@@ -453,14 +453,18 @@ pub(crate) fn ready(p: &Arc<Pending>) -> Option<&HostPipeline> {
         if !urgent {
             start(p, REQUESTED);
         }
-        if skips_while_made(p, cull) {
+        // A quad mask variant left out of the start ([`only_drawn_variants`]) is
+        // waited for like the culling chain, never left out for a budget or
+        // `LARP_COMPILE_ASYNC`: its draw would go whole meanwhile.
+        let variant = p.base.is_some() && only_drawn_variants();
+        if !variant && skips_while_made(p, cull) {
             // `LARP_ASYNC_GRACE`: one with a blob to load is waited for while the
             // frame's grace lasts, and drawn in this frame if made ([`popin`]).
             if !popin::grace_wait(p, frame) {
                 note_skip();
                 return None;
             }
-        } else if waits_for_all() || cull {
+        } else if waits_for_all() || cull || variant {
             // (`LARP_CULL_FIRST`) The culling chain waits however long.
             wait_for(p, frame, urgent);
         } else {
@@ -965,6 +969,26 @@ fn until_made(p: &Pending, left: Duration) {
     }
 }
 
+/// `LNX_DRAWN_VARIANTS` (on unless `0`): at the start only the quad mask
+/// variants that draws asked for in earlier runs are made
+/// (`super::created::quads`, written as they are met), not one for every
+/// pipeline of their target sets: 13,744 were made and kept for 596 drawn,
+/// 2 to 3 GB of the driver's memory. Another is made when a draw first asks
+/// for it, by the urgent threads or on the thread that asks, and that draw
+/// waits for it, so it is not drawn whole; then it is kept for the run and
+/// on the list. The list is the one earlier versions wrote.
+fn only_drawn_variants() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| crate::switch_on("LARP_DRAWN_VARIANTS"))
+}
+
+/// Whether the start makes a listed pipeline's quad mask variant: a draw
+/// asked for it in an earlier run, or, when not `only_drawn`, it draws to a
+/// target set such a pipeline draws to.
+fn variant_at_start(only_drawn: bool, drawn: bool, in_their_sets: impl FnOnce() -> bool) -> bool {
+    drawn || !only_drawn && in_their_sets()
+}
+
 /// The key of the quad mask variant of the pipeline with `key`.
 fn quad_key(key: &str) -> String {
     blake3::hash(format!("{key} quad mask").as_bytes()).to_hex()[..32].to_owned()
@@ -1086,7 +1110,8 @@ fn next_urgent() -> Arc<Pending> {
 /// world loads.
 ///
 /// With each listed pipeline the quad mask variant ([`Pending::quad_of`])
-/// if it draws to a target set a variant was drawn with. The title sets a
+/// if a draw of an earlier run asked for it ([`only_drawn_variants`]), or
+/// with that off if it draws to a target set a variant was drawn with. The title sets a
 /// quad sample mask for the fading draws of its G-buffer draw lists, LOD
 /// cross-fades and entity alpha, and one title pipeline serves its masked
 /// and unmasked draws:
@@ -1103,8 +1128,10 @@ fn listed() {
         warm::listed(list.len());
         let containers = super::created::containers();
         let with_variant = super::created::quads();
+        let only_drawn = only_drawn_variants();
         let target_sets: HashSet<String> = list
             .iter()
+            .filter(|_| !only_drawn)
             .filter(|listed| with_variant.contains(&listed.key()))
             .filter_map(|listed| Some(listed.graphics()?.target_set()))
             .collect();
@@ -1131,8 +1158,9 @@ fn listed() {
                 continue;
             };
             let graphics = listed.graphics();
-            let variant = graphics.as_ref().is_some_and(|g| target_sets.contains(&g.target_set()));
+            let in_their_sets = graphics.as_ref().is_some_and(|g| !only_drawn && target_sets.contains(&g.target_set()));
             let p = shared(Pending::new(shaders, graphics));
+            let variant = variant_at_start(only_drawn, with_variant.contains(&p.key), || in_their_sets);
             queue(&p);
             // `LARP_FIRST_DRAW`'s shader sets of the listed and drawn.
             first::listed(&p);
@@ -1146,6 +1174,7 @@ fn listed() {
             listed = list.len(),
             queued,
             quad_mask_variants = variants,
+            only_drawn_variants = only_drawn,
             their_target_sets = target_sets.len(),
             without_a_stored_shader = without_shader,
             ms = began.elapsed().as_millis() as u64,
@@ -2235,5 +2264,29 @@ fn say_drained() {
                 super::TRANSLATION_NS[1].load(Ordering::Relaxed) / 1_000_000_000,
             "host pipelines: all made"
         );
+    }
+}
+
+#[cfg(test)]
+mod variant_tests {
+    use super::*;
+
+    #[test]
+    fn only_variants_a_draw_asked_for_are_made_at_the_start() {
+        assert!(variant_at_start(true, true, || false));
+        assert!(!variant_at_start(true, false, || true), "of a set, never drawn");
+        // Switched off: every pipeline of their target sets, as before.
+        assert!(variant_at_start(false, false, || true));
+        assert!(variant_at_start(false, true, || true));
+        assert!(!variant_at_start(false, false, || false));
+    }
+
+    #[test]
+    fn a_variant_has_a_key_of_its_own_and_its_pipeline_is_what_is_recorded() {
+        let base = Arc::new(Pending::new(Vec::new(), None));
+        let variant = Pending::quad_of(&base);
+        assert_ne!(variant.key(), base.key());
+        assert_eq!(variant.base.as_ref().map(|b| b.key()), Some(base.key()));
+        assert_eq!(variant.key(), quad_key(base.key()), "the same across runs");
     }
 }
