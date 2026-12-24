@@ -24,7 +24,7 @@ What could not be established is [listed at the end](#not-established), not gues
 | VIctory Bogdy | victory-bogdy | **GPL-3.0-only** | `victory-bogdy/victory-bogdy` |
 | PengVIn | PengVIn project (`joshdude/PengVIn`, `lobomfz/pengvin`) | GPL-3.0-or-later | as named |
 | vodka-fw, a frame warp patch for VODKA | tomk134 | GPL-3.0-or-later | `tomk134/vodka-fw` |
-| reflex2-framewarp-reshade | chasmlol | [not established](#not-established) | `chasmlol/reflex2-framewarp-reshade` |
+| reflex2-framewarp-reshade | chasmlol | MIT, copyright (c) 2026 chasmlol | `chasmlol/reflex2-framewarp-reshade` |
 | SHADDER | shadder6 | GPL-3.0-or-later | `shadder6/SHADDER` |
 
 VIctory Bogdy is offered under version 3 of the GPL only. Code taken from it (the frame warp) is therefore under
@@ -40,7 +40,8 @@ Files: `crates/larp-gpu/src/framewarp.rs`, `framewarp/field.rs`, `framewarp/marg
   is the same in both but for names.
 - **tomk134/vodka-fw** v0.7.0-fw4, `02792df` (GPL-3.0-or-later): the camera controls, the mirrored borders
   (`margin.rs`) and the distortion field (`field.rs`), which came with the module.
-- **chasmlol/reflex2-framewarp-reshade**: the online axis calibrator with its trust gate, which came with the module.
+- **chasmlol/reflex2-framewarp-reshade** (MIT, [notice](THIRD-PARTY-NOTICES.txt)): the online axis calibrator with its
+  trust gate, which came with the module.
 - **NVIDIA**: the frame warp itself is NVIDIA's `nvngx_latewarp.dll`, not shipped here. The field follows the
   Streamline 2.14.16 programming guide.
 
@@ -64,8 +65,8 @@ source; our working notes, written before that work, do.
 | Hair shadow in the sun (`LNX_HAIR_SHADOWS`) | larp-more-better (`hair.rs`, its issue 12) | the finding of the draw flag the shadow hangs on; patched another way here |
 | Textures discarded read zero (`LNX_ALIAS_ZERO`, `LNX_ALIAS_ZERO_MIPS`) | larp-more-better and VIctory Bogdy; Bogdy's notice credits larp #6026 and #6271 (aptenstudio, yahiake, mihalij and another) | that such textures must read zero, and mip by mip |
 | Which of them need it | PengVIn | its measurements of each class of texture |
-| Exact multiply for reflection filters (`LARP_REFLECT_EXACT`) | larp-more-better | which 57 programs these are |
-| Values taken out of a loop (`LARP_UNIFORM_LOOPS`) | VODKA and larp-more-better | comparing with their analysis showed the fault |
+| Exact multiply for reflection filters (`LNX_REFLECT_EXACT`) | larp-more-better | which 57 programs these are |
+| Values taken out of a loop (`LNX_UNIFORM_LOOPS`) | VODKA and larp-more-better | comparing with their analysis showed the fault |
 | First bind of a pipeline (`LNX_FIRST_BIND_LOCK`) | VODKA `42d8d128` | the driver fault and the way around it |
 | Streaming in order (`LNX_STREAM_FIFO`) | VODKA `e06be485` | the fault and the fix |
 | Texture repair (`LNX_MIP_REPAIR`) | larp-more-better, from VODKA #4020 by Htaie | the method |
@@ -137,9 +138,6 @@ texture layout after AMD's addrlib as shipped in Mesa (MIT). Each keeps its noti
 
 ## Not established
 
-- **The licence of chasmlol/reflex2-framewarp-reshade.** VIctory Bogdy's notice says only "as published by that project",
-  and VODKA names it without one. The calibrator in `framewarp.rs` is ported code: this should be settled before a
-  release.
 - **Raw reflections.** larp-more-better (which credits "Beer") and VODKA had the feature first. Neither the commit nor
   the source says whether anything was learned from them.
 - **Small copies packed together** (`LNX_TIGHT_BUFFERS`). larp-more-better and VODKA pack buffers too. The commit

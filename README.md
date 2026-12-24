@@ -172,7 +172,7 @@ Every source of the newer parts, feature by feature, with licences and what is n
 - **MiniXS** (Androtim, GPL-3.0): the dynamic VRAM governor, the 72% placement line, tight heaps on 8 GB cards, the streaming-pause loan and fast-trace RT builds.
 - **larp-more-better** (LMB, GPL-3.0-or-later): the methods of texture repair, 16-bit depth bias and compacted ray tracing structures, and the findings behind the hair shadows, exact reflection filters and discarded textures.
 - **VIctory Bogdy** (GPL-3.0-only): the frame warp module, and the ideas of FPS mode and several memory savers.
-- **tomk134** (vodka-fw, GPL-3.0-or-later) and **chasmlol** (reflex2-framewarp-reshade): parts of the frame warp.
+- **tomk134** (vodka-fw, GPL-3.0-or-later) and **chasmlol** (reflex2-framewarp-reshade, MIT): parts of the frame warp.
 - **PengVIn** (GPL-3.0-or-later): measurements of which textures must read zero.
 - **SHADDER** (shadder6, GPL-3.0-or-later): where VODKA's replacement shaders were first seen.
 - **NVIDIA** (DLSS, Reflex, Streamline), **AMD** (FidelityFX FSR) and **Intel** (XeSS): their libraries, under their own terms. **Tauri** (Apache-2.0 or MIT): the launcher's window.
