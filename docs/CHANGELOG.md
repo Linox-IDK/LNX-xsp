@@ -9,6 +9,7 @@
 - `launcher/package.ps1` puts a Windows package together.
 
 ### Changed
+- Less RAM: the start makes only the fade variants of pipelines that were really drawn in earlier runs, not one for every pipeline that could need it. A new one is made when it is first drawn, then kept and remembered (`LNX_DRAWN_VARIANTS=0` for the old way).
 - F10 and the launcher have the same six sections: Basics, Picture, World & light, Speed & memory, Controls, Fixes. Basics opens with the most used settings, each category says what is in it, and the settings most people change come first. Every setting is still there.
 - F10: F finds a setting by typing. Left/Right goes to the next category, Tab, Page Up/Down or LB/RB to the next section.
 - Launcher: three places (Play, Settings, Help & tools), a Back button, and a search over settings, keys and tools.
