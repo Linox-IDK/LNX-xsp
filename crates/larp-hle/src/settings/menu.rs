@@ -779,6 +779,9 @@ fn change(s: &mut State, o: usize, to: Pick) {
         was,
         opt.text(to)
     );
+    if s.live && def.key == "upscaler" && s.opts[o].running == to {
+        super::taa_again(&mut s.opts);
+    }
 }
 
 /// What the menu says of when a change takes effect, in its language.

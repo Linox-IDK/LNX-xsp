@@ -280,6 +280,12 @@ pub fn on() -> bool {
     upscaler() != OWN
 }
 
+/// An upscaler of ours is asked for and can answer, whether or not the title's
+/// frame reset has taken it yet.
+pub fn asked() -> bool {
+    asked_scale().is_some()
+}
+
 /// The render size the settings ask for as a part of the output size, while
 /// an upscaler of ours is to answer.
 pub(crate) fn asked_scale() -> Option<f32> {
