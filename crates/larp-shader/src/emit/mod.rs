@@ -207,10 +207,12 @@ pub fn shader_opt() -> u32 {
     static PASSES: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     let all = *PASSES.get_or_init(|| parse_shader_opt(std::env::var("LARP_SHADER_OPT").ok().as_deref()));
     // A program [`by_hash`]'s `OPT_PASSES` names: held to its entry's passes too.
-    match by_hash::opt_passes_of(by_hash::current_hash()) {
+    let all = match by_hash::opt_passes_of(by_hash::current_hash()) {
         Some(passes) => all & passes,
         None => all,
-    }
+    };
+    // (`LARP_WATER_EXACT=2`)
+    if by_hash::current_water() == by_hash::Water::Bare { all & 127 } else { all }
 }
 
 /// How the console's legacy multiplies are translated (`v_mul_legacy_f32`,
@@ -245,8 +247,14 @@ pub enum LegacyMul {
     Plain,
 }
 
-/// [`LegacyMul`]'s setting, read once.
+/// [`LegacyMul`] for the program being emitted on this thread: the setting, and exact for the
+/// water's own programs (`by_hash::WATER_SIM`).
 pub fn legacy_mul() -> LegacyMul {
+    if by_hash::current_water() == by_hash::Water::Plain { legacy_mul_asked() } else { LegacyMul::Exact }
+}
+
+/// [`LegacyMul`]'s setting, read once.
+fn legacy_mul_asked() -> LegacyMul {
     static MODE: std::sync::OnceLock<LegacyMul> = std::sync::OnceLock::new();
     *MODE.get_or_init(|| parse_legacy_mul(std::env::var("LARP_LEGACY_MUL").ok().as_deref()))
 }
@@ -854,6 +862,7 @@ fn emit_forms(
     // the rules of this one program, for every form of it tried below
     let _rules = by_hash::enter(by_hash::rules(c));
     let _hash = by_hash::enter_hash(by_hash::hash(c));
+    let _water = by_hash::enter_water(&native.code);
     // and its lowering details by its own hash ([`by_hash::Lowering`])
     let _lowering = by_hash::enter_lowering(by_hash::lowering(c));
     // A program named in [`by_hash`]: each host wave as a wave of its own, where its wave-wide
