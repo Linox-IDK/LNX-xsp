@@ -2,6 +2,9 @@
 //! `.jpg` next to `larp.exe` or one folder up, decoded by Windows (WIC).
 
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use super::store::Store;
 
 use windows::Win32::Foundation::GENERIC_READ;
 use windows::Win32::Graphics::Imaging::*;
@@ -15,6 +18,8 @@ pub(crate) struct Image {
     pub(crate) width: u32,
     pub(crate) height: u32,
     pub(crate) pixels: Vec<[u8; 3]>,
+    /// How much of each pixel covers what is under it, where not all is whole.
+    pub(crate) cover: Option<Vec<u8>>,
     /// The artist's line (`credit.txt` beside the picture), shown wherever the picture is.
     pub(crate) credit: Option<String>,
     /// One more at each picture read.
@@ -34,6 +39,12 @@ impl Image {
         };
         self.pixels[(at(y, h, self.height) * self.width + at(x, w, self.width)) as usize]
     }
+}
+
+/// A number no other picture has.
+pub(super) fn next_number() -> u64 {
+    static NUMBER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    NUMBER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// A picture a panel has a place for ([`super::Item::Art`]). Copies are of the one picture.
@@ -61,6 +72,32 @@ impl Art {
         Art::read(&path)
     }
 
+    /// The texture called `key` in the title's texture store at `store`, which
+    /// stays open. Call on a thread that may wait.
+    pub fn of_the_title(store: &Path, key: u64) -> std::io::Result<Art> {
+        static OPEN: Mutex<Option<(PathBuf, Store)>> = Mutex::new(None);
+        let mut open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
+        if open.as_ref().is_none_or(|(path, _)| path != store) {
+            *open = Some((store.to_owned(), Store::open(store)?));
+        }
+        let (_, store) = open.as_ref().expect("opened above");
+        store.picture(key).map(|image| Art(std::sync::Arc::new(image)))
+    }
+
+    /// One colour, its cover by the column.
+    #[cfg(test)]
+    pub fn made(width: u32, height: u32, colour: [u8; 3], cover: impl Fn(u32) -> u8) -> Art {
+        let all = (width * height) as usize;
+        Art(std::sync::Arc::new(Image {
+            width,
+            height,
+            pixels: vec![colour; all],
+            cover: Some((0..all as u32).map(|i| cover(i % width)).collect()),
+            credit: None,
+            number: next_number(),
+        }))
+    }
+
     /// The picture at `path`.
     pub fn read(path: &Path) -> Option<Art> {
         let path = path.to_owned();
@@ -77,8 +114,16 @@ impl Art {
         self.0.credit.as_deref()
     }
 
-    /// The colour at `(x, y)` of a box `size` the picture fills.
-    pub(super) fn at(&self, (x, y): (i32, i32), size: (i32, i32), look: f32) -> [u8; 3] {
+    /// The largest box of its shape within one of `size`, and how far in that is.
+    pub(super) fn within(&self, size: [f32; 2]) -> ([f32; 2], [f32; 2]) {
+        let own = [self.0.width as f32, self.0.height as f32];
+        let k = (size[0] / own[0]).min(size[1] / own[1]);
+        let fits = own.map(|v| v * k);
+        (fits, [(size[0] - fits[0]) / 2.0, (size[1] - fits[1]) / 2.0])
+    }
+
+    /// The colour at `(x, y)` of a box `size` the picture fills, and how much it covers.
+    pub(super) fn at(&self, (x, y): (i32, i32), size: (i32, i32), look: f32) -> ([u8; 3], f32) {
         let image = &*self.0;
         let (iw, ih) = (image.width as f32, image.height as f32);
         // Picture pixels for one of the box's; what does not fit is cut.
@@ -87,14 +132,15 @@ impl Art {
         let top = (ih * look - size.1 as f32 * k / 2.0).clamp(0.0, (ih - size.1 as f32 * k).max(0.0));
         let pixel = |v: f32, of: u32| (v.max(0.0) as u32).min(of - 1);
         let (px, py) = (pixel(left + (x as f32 + 0.5) * k, image.width), pixel(top + (y as f32 + 0.5) * k, image.height));
+        let at = (py * image.width + px) as usize;
         // Low bits dropped: fewer colours for the HDR encoder to work out.
-        image.pixels[(py * image.width + px) as usize].map(|c| c & 0xFC)
+        (image.pixels[at].map(|c| c & 0xFC), image.cover.as_ref().map_or(1.0, |c| f32::from(c[at]) / 255.0))
     }
 
     #[cfg(test)]
     pub(super) fn of(pixels: Vec<[u8; 3]>, width: u32) -> Art {
         let height = pixels.len() as u32 / width;
-        Art(std::sync::Arc::new(Image { width, height, pixels, credit: None, number: u64::MAX }))
+        Art(std::sync::Arc::new(Image { width, height, pixels, cover: None, credit: None, number: u64::MAX }))
     }
 }
 
@@ -209,9 +255,9 @@ pub(crate) fn decode(path: &Path) -> windows::core::Result<Image> {
         let mut bytes = vec![0u8; (width * height * 4) as usize];
         converter.CopyPixels(std::ptr::null(), width * 4, &mut bytes)?;
         let pixels = bytes.chunks_exact(4).map(|p| [p[0], p[1], p[2]]).collect();
-        static NUMBER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let number = NUMBER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        Ok(Image { width, height, pixels, credit: credit(path), number })
+        let cover: Vec<u8> = bytes.chunks_exact(4).map(|p| p[3]).collect();
+        let cover = cover.iter().any(|&c| c < 255).then_some(cover);
+        Ok(Image { width, height, pixels, cover, credit: credit(path), number: next_number() })
     }
 }
 
@@ -223,7 +269,7 @@ mod tests {
     fn a_picture_with_an_artist_keeps_its_signed_corner() {
         // A row of four pixels in a square panel: its middle, or its right end.
         let pixels = vec![[0; 3], [1; 3], [2; 3], [3; 3]];
-        let mut image = Image { width: 4, height: 1, pixels, credit: None, number: 0 };
+        let mut image = Image { width: 4, height: 1, pixels, cover: None, credit: None, number: 0 };
         assert_eq!(image.fit(9, 5, 10, 10), [2; 3]);
         image.credit = Some("Art: someone".into());
         assert_eq!(image.fit(9, 9, 10, 10), [3; 3]);

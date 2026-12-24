@@ -29,6 +29,13 @@ What the plugin then gets:
 
 The layer checks numbers and list lengths it gets from a plugin. It cannot protect the title from a plugin that crashes.
 
+Added later, without another version: a plugin sees by `Host::size` whether they are there (`Host::has_previews`), and does without them in an older `larp.exe`.
+
+- **`title_picture`** reads a texture out of one of the title's own stores (`.ttpf`), from the user's own copy, by the hash of its name. **`file_picture`** reads a JPEG, PNG or WebP. Both can take a moment, so not in `step` or `input`. At most 64 are kept; **`drop_picture`** gives one up.
+- **`show_beside` and `hide_beside`** put a second panel left of the first. It is left out where the picture is too narrow for it.
+
+A plugin that insists on the exact size of an older `Host` does not start in a newer `larp.exe`: check that it is at least as large as the part you use.
+
 ## The launcher
 
 The **Mods** page never loads the DLL. It reads `Acheron.json` beside it for the list of features, and writes what the user wants on from the start to `Acheron.ini`. See `launcher/app/src/mods.rs`.
@@ -38,4 +45,5 @@ The **Mods** page never loads the DLL. It reads `Acheron.json` beside it for the
 `LNX_PLUGIN_DLL=<path>` makes the test `a_real_plugin_starts_and_opens` load it, open its menu and close it, without running the title:
 
 - `LNX_PANEL_SHOTS=<folder>` saves its pages as bitmaps.
-- `LNX_TITLE_EXE=<path>` gives the plugin the title's program to check, mapped but not run.
+- `LNX_TITLE_EXE=<path>` gives the plugin the title's program to check, mapped but not run. Its folder is where `title_picture` looks.
+- `LNX_PLUGIN_PRESSES=<list>` says what to press and when to save: `up`, `down`, `left`, `right`, `confirm`, `next`, `previous`, `wait` (for a picture to be read), `shot:<name>`, with commas between.

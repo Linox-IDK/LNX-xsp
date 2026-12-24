@@ -76,6 +76,8 @@ pub enum Item {
     /// A picture that fills the box `at`, its shape kept; `look` is what part
     /// of its height, from the top, is in the box's middle where not all fits.
     Art { at: [f32; 4], art: Art, look: f32 },
+    /// A picture whole, in the middle of the box `at`.
+    Whole { at: [f32; 4], art: Art },
     /// A line of text; `y` is the middle of its capitals.
     Text { x: f32, y: f32, text: String, face: Face, size: f32, track: f32, ink: Ink, align: Align },
 }
@@ -158,6 +160,10 @@ impl Canvas {
                 Item::Slab { at, lean, paint } => self.slab(at.map(|v| v * scale), lean.map(|v| v * scale), *paint),
                 Item::Cut { from, to, thick, ink } => self.cut(from.map(|v| v * scale), to.map(|v| v * scale), thick * scale, *ink),
                 Item::Art { at, art, look } => self.art(at.map(|v| v * scale), art, *look),
+                Item::Whole { at: [l, t, r, b], art } => {
+                    let ([w, h], [x, y]) = art.within([r - l, b - t]);
+                    self.art([l + x, t + y, l + x + w, t + y + h].map(|v| v * scale), art, 0.5);
+                }
                 Item::Text { x, y, text, face, size, track, ink, align } => {
                     let wide = match align {
                         Align::Left => 0.0,
@@ -206,7 +212,9 @@ impl Canvas {
         let [x0, y0, x1, y1] = at.map(|v| v.round() as i32);
         for y in y0.max(0)..y1.min(self.height as i32) {
             for x in x0.max(0)..x1.min(self.width as i32) {
-                self.pixels[y as usize * self.width + x as usize] = art.at((x - x0, y - y0), (x1 - x0, y1 - y0), look);
+                let (colour, much) = art.at((x - x0, y - y0), (x1 - x0, y1 - y0), look);
+                let pixel = &mut self.pixels[y as usize * self.width + x as usize];
+                *pixel = if much >= 1.0 { colour } else { mix(*pixel, colour, much) };
             }
         }
     }
@@ -315,6 +323,20 @@ mod tests {
         }
         let half = at(&raster(&panel, 1.0), 1, 0);
         assert!(half[0] > 100 && half[0] < 160, "half covered: {half:?}");
+    }
+
+    #[test]
+    fn a_whole_picture_is_in_the_middle_and_lets_the_ground_through() {
+        let art = Art::made(20, 10, [200, 100, 0], |x| if x < 10 { 255 } else { 0 });
+        let mut panel = Panel::new(100.0, 100.0);
+        panel.fill([0.0, 0.0, 100.0, 100.0], Ink::Rgb([0, 0, 50]));
+        panel.items.push(Item::Whole { at: [10.0, 10.0, 90.0, 90.0], art });
+        let p = raster(&panel, 1.0);
+        assert_eq!(at(&p, 20, 50), [200, 100, 0]);
+        assert_eq!(at(&p, 80, 50), [0, 0, 50], "nothing of the picture there");
+        for y in [20, 80] {
+            assert_eq!(at(&p, 20, y), [0, 0, 50], "above and below it");
+        }
     }
 
     #[test]

@@ -10,7 +10,9 @@
 //!   [`Plugin`] and returns [`STARTED`]; anything else and it is left alone.
 //!
 //! No panic or exception may leave a function of either side.
-//! A change to anything here is another version.
+//! A change to anything here is another version, with one exception: functions
+//! added at the end of [`Host`]. [`Host::size`] tells whether they are there, and
+//! a plugin made before them works as it did ([`Host::has_previews`]).
 
 #![allow(dead_code)] // each side uses its own part
 
@@ -78,6 +80,36 @@ pub struct Host {
     pub picture: extern "C" fn() -> u32,
     /// Copies the picture's artist's line into `to`; returns its whole length.
     pub picture_credit: extern "C" fn(to: *mut u8, room: usize) -> usize,
+
+    // From here on: only if `size` says so.
+    /// Reads a texture out of one of the title's own texture stores: `store`
+    /// is the file within the title's folder, `key` the hash its name has
+    /// there. Its number for [`Item::picture`], or 0. It can take a moment.
+    pub title_picture: extern "C" fn(store: Text, key: u64) -> u32,
+    /// Reads the picture file at `path`, the same way.
+    pub file_picture: extern "C" fn(path: Text) -> u32,
+    /// The picture of this number is not needed again. No more than
+    /// [`MOST_PICTURES`] are kept: with that many, no other is read.
+    pub drop_picture: extern "C" fn(number: u32),
+    /// Shows a panel left of the plugin's panel in the middle, their tops
+    /// level, where the picture has room for it. [`Host::hide`] hides both.
+    /// It has nothing to click on.
+    pub show_beside: extern "C" fn(panel: *const Panel),
+    pub hide_beside: extern "C" fn(),
+}
+
+pub const MOST_PICTURES: usize = 64;
+
+impl Host {
+    /// Whether [`Host::title_picture`] and what follows it are there. Look
+    /// through a pointer: a reference to a shorter one is not allowed.
+    ///
+    /// # Safety
+    /// `host` is what [`Start`] was given.
+    pub unsafe fn has_previews(host: *const Host) -> bool {
+        // SAFETY: the first field, which is always there.
+        unsafe { (*host.cast::<u32>()) as usize >= std::mem::size_of::<Host>() }
+    }
 }
 
 /// What a plugin gives the layer.
@@ -174,16 +206,22 @@ pub struct Item {
     /// Text: 0 begins at x, 1 ends there, 2 has its middle there.
     pub align: u32,
     pub picture: u32,
-    pub reserved: u32,
+    /// Picture: [`FILL`] or [`WHOLE`].
+    pub fit: u32,
 }
 
 /// A shape with a level top and bottom.
 pub const SLAB: u32 = 1;
 /// A line thickest in its middle, its ends points.
 pub const CUT: u32 = 2;
-/// A picture filling its box, its shape kept.
+/// A picture in a box, its shape kept.
 pub const PICTURE: u32 = 3;
 pub const TEXT: u32 = 4;
+
+/// It fills the box, and what does not fit is cut.
+pub const FILL: u32 = 0;
+/// All of it is in the box, in the middle.
+pub const WHOLE: u32 = 1;
 
 pub const NAME: u32 = 0;
 pub const STRONG: u32 = 1;
@@ -209,7 +247,8 @@ const _: () = {
     use std::mem::{offset_of, size_of};
     assert!(size_of::<Text>() == 16 && size_of::<Hot>() == 20 && size_of::<Input>() == 12);
     assert!(size_of::<Plugin>() == 24 && offset_of!(Plugin, step) == 8);
-    assert!(size_of::<Host>() == 120 && offset_of!(Host, log) == 56);
+    assert!(size_of::<Host>() == 160 && offset_of!(Host, log) == 56);
+    assert!(offset_of!(Host, title_picture) == 120);
     assert!(size_of::<Panel>() == 48 && offset_of!(Panel, items) == 8);
     assert!(
         size_of::<Item>() == 88 && offset_of!(Item, text) == 56 && offset_of!(Item, picture) == 80

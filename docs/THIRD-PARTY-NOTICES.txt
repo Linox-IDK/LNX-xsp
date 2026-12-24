@@ -9,6 +9,9 @@ In the source:
 - libdeflate 1.27: third-party/libdeflate-1.27/COPYING
 - Mesa: opcode names (crates/larp-shader/src/gfx10/opcodes.rs) and the texture
   layout after addrlib (crates/larp-formats/src/texture.rs), notices in the files
+- bcpack-rs by Ahmet Dedeler, MIT or Apache-2.0: the block tables in
+  crates/larp-formats/src/bcn.rs; and with ttpf-viewer by paryzius, what is known
+  of the texture stores' format in crates/larp-gpu/src/overlay/store.rs
 
 Beside the program in packaged builds:
 - NVIDIA Streamline, DLSS and Reflex: bin/streamline/*license.txt
