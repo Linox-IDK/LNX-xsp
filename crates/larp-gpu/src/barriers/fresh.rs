@@ -28,6 +28,9 @@ const DEPTH: u32 = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL.0 as u32;
 const TARGET: u32 = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET.0 as u32;
 const UNORDERED: u32 = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS.0 as u32;
 
+/// `D3D12_BARRIER_SYNC_SPLIT`: one half of a barrier the title made in two.
+const SYNC_SPLIT: u32 = 0x8000_0000;
+
 /// The layouts only draws, clears, copies and resolves write in, on every
 /// queue: what follows is a write of the title's that needs no zeros.
 const FIXED_WRITES: [i32; 6] = [2, 4, 8, 10, 23, 29];
@@ -51,19 +54,64 @@ fn discards_for_shaders(t: &Texture) -> bool {
         && !FIXED_WRITES.contains(&(t.layout[1] as i32))
 }
 
+/// Whether ranges `a` and `b` of one texture may have a mip and slice in
+/// common. An index is not placed among ranges of mips without the texture's
+/// count of them, so the two are taken to meet.
+fn meet(a: [u32; 6], b: [u32; 6]) -> bool {
+    let whole = |r: [u32; 6]| r[0] == ALL_SUBRESOURCES && r[1] == 0;
+    if a == b || whole(a) || whole(b) {
+        return true;
+    }
+    match (a[1], b[1]) {
+        (0, 0) => a[0] == b[0],
+        (0, _) | (_, 0) => true,
+        _ => {
+            let cross = |at: usize| {
+                let end = |r: [u32; 6]| r[at].saturating_add(r[at + 1].max(1));
+                a[at] < end(b) && b[at] < end(a)
+            };
+            cross(0) && cross(2)
+        }
+    }
+}
+
 /// The layout the call leaves the range of `textures[i]` in: that of the last
-/// entry naming the same range. `None` where the entry is not the first of
-/// its range, or another one names the texture by a different range.
-fn left_in(textures: &[Texture], i: usize) -> Option<u32> {
+/// entry naming the same range. `None` where another entry names a range that
+/// meets it, where a discard of the same range before it is given the zeros,
+/// or where the title made one of the barriers in two halves.
+///
+/// Without `mips` (`LNX_ALIAS_ZERO_MIPS=0`) as this was first: `None` as soon
+/// as the call names two ranges of the texture. The title discards the mips
+/// of its half-size reflection and light chains one by one, so those were
+/// left holding what other textures had written.
+fn left_in(textures: &[Texture], i: usize, mips: bool) -> Option<u32> {
     let t = &textures[i];
     let mut layout = None;
     for (j, other) in textures.iter().enumerate().filter(|(_, o)| o.resource == t.resource) {
-        if other.sub != t.sub || j < i {
+        if mips {
+            if !meet(t.sub, other.sub) {
+                continue;
+            }
+            if other.sub != t.sub || other.sync.contains(&SYNC_SPLIT) || j < i && discards_for_shaders(other) {
+                return None;
+            }
+        } else if other.sub != t.sub || j < i {
             return None;
         }
         layout = Some(other.layout[1]);
     }
     layout.filter(|&l| l != LAYOUT_UNDEFINED && !FIXED_WRITES.contains(&(l as i32)))
+}
+
+/// `LNX_ALIAS_ZERO_MIPS`: whether ranges of one texture that do not meet are
+/// each given zeros ([`left_in`]).
+fn mips_apart() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var("LARP_ALIAS_ZERO_MIPS").map_or(true, |v| v.trim() != "0");
+        tracing::info!(on, "alias pool: textures discarded mip by mip are given zeros too (LNX_ALIAS_ZERO_MIPS)");
+        on
+    })
 }
 
 /// The entries of the call to give zeros behind it, with the layout each is
@@ -84,7 +132,7 @@ pub(super) fn pick(read: &mut Read) -> Vec<(usize, u32)> {
         if !copy.pooled() || flags & DEPTH != 0 || flags & (TARGET | UNORDERED) == 0 {
             continue;
         }
-        let Some(layout) = left_in(&read.textures, i) else {
+        let Some(layout) = left_in(&read.textures, i, mips_apart()) else {
             LEFT.fetch_add(1, Relaxed);
             continue;
         };
@@ -361,12 +409,46 @@ mod tests {
         let (u, ua, read) = (LAYOUT_UNDEFINED, LAYOUT_UNORDERED_ACCESS, LAYOUT_GENERIC_READ);
         let one = [3, 0, 0, 0, 0, 0];
         let first = entry(8, [u, ua], WHOLE, 1);
-        assert_eq!(left_in(&[first, entry(16, [read, ua], WHOLE, 0)], 0), Some(ua));
-        assert_eq!(left_in(&[first, entry(8, [ua, read], WHOLE, 0)], 0), Some(read));
-        // Written by the title at once; of two ranges; not the range's first.
-        assert_eq!(left_in(&[first, entry(8, [ua, LAYOUT_RENDER_TARGET], WHOLE, 0)], 0), None);
-        assert_eq!(left_in(&[first, entry(8, [ua, read], one, 0)], 0), None);
-        assert_eq!(left_in(&[entry(8, [read, u], WHOLE, 0), first], 1), None);
+        for mips in [false, true] {
+            assert_eq!(left_in(&[first, entry(16, [read, ua], WHOLE, 0)], 0, mips), Some(ua));
+            assert_eq!(left_in(&[first, entry(8, [ua, read], WHOLE, 0)], 0, mips), Some(read));
+            // Written by the title at once; of two ranges that meet.
+            assert_eq!(left_in(&[first, entry(8, [ua, LAYOUT_RENDER_TARGET], WHOLE, 0)], 0, mips), None);
+            assert_eq!(left_in(&[first, entry(8, [ua, read], one, 0)], 0, mips), None);
+        }
+        // Let go of and taken again by one call.
+        let again = [entry(8, [read, u], WHOLE, 0), first];
+        assert_eq!([false, true].map(|mips| left_in(&again, 1, mips)), [None, Some(ua)]);
+        // Discarded twice: zeros once.
+        assert_eq!([0, 1].map(|i| left_in(&[first, first], i, true)), [Some(ua), None]);
+    }
+
+    /// The title discards a texture's mips one by one, in one call.
+    #[test]
+    fn each_mip_of_a_chain_is_given_zeros() {
+        let (u, ua, read) = (LAYOUT_UNDEFINED, LAYOUT_UNORDERED_ACCESS, LAYOUT_GENERIC_READ);
+        let single = |mip| [mip, 0, 0, 0, 0, 0];
+        let ranged = |mip| [mip, 1, 0, 1, 0, 1];
+        let chain = |sub: &dyn Fn(u32) -> [u32; 6]| -> Vec<Texture> { (0..4).map(|m| entry(8, [u, ua], sub(m), 1)).collect() };
+        for call in [chain(&single), chain(&ranged)] {
+            assert!((0..4).all(|i| left_in(&call, i, true) == Some(ua)));
+            assert!((0..4).all(|i| left_in(&call, i, false).is_none()), "as it was");
+        }
+        // One of them is read behind its discard in the same call.
+        let mut call = chain(&ranged);
+        call.push(entry(8, [ua, read], ranged(2), 0));
+        assert_eq!([1, 2, 3].map(|i| left_in(&call, i, true)), [Some(ua), Some(read), Some(ua)]);
+        // A range over two of them, and an index beside ranges, may meet them.
+        call.push(entry(8, [ua, read], [0, 2, 0, 1, 0, 1], 0));
+        assert_eq!([0, 1, 3].map(|i| left_in(&call, i, true)), [None, None, Some(ua)]);
+        assert_eq!(left_in(&[call[0], entry(8, [u, ua], single(3), 1)], 0, true), None);
+    }
+
+    #[test]
+    fn half_a_split_barrier_is_left_alone() {
+        let mut t = entry(8, [LAYOUT_UNDEFINED, LAYOUT_UNORDERED_ACCESS], WHOLE, 1);
+        t.sync[1] = SYNC_SPLIT;
+        assert_eq!(left_in(&[t], 0, true), None);
     }
 
     #[test]
@@ -485,7 +567,8 @@ mod tests {
                 device.CreatePlacedResource(&memory, 0, &plain, D3D12_RESOURCE_STATE_COMMON, None, &mut under).unwrap();
                 let under = under.unwrap();
 
-                for zeroing in [false, true] {
+                // (discarded as one; subresource by subresource in one call)
+                for (zeroing, by_one) in [(false, false), (true, false), (false, true), (true, true)] {
                     let allocator: ID3D12CommandAllocator = device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT).unwrap();
                     let list: ID3D12GraphicsCommandList7 =
                         device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocator, None).unwrap();
@@ -499,17 +582,25 @@ mod tests {
                         flags: 1,
                     };
                     assert!(discards_for_shaders(&taken));
-                    record_plain(&list, &[], &[taken]);
+                    let call: Vec<Texture> = if by_one {
+                        (0..4).map(|index| Texture { sub: [index, 0, 0, 0, 0, 0], ..taken }).collect()
+                    } else {
+                        vec![taken]
+                    };
+                    record_plain(&list, &[], &call);
                     if zeroing {
-                        let [there, back] = turns(&taken, LAYOUT_UNORDERED_ACCESS, clear);
-                        record_plain(&list, &[], &[there]);
-                        let all = range(WHOLE, 2, 2);
-                        if clear {
-                            clear_range(&device, views.GetCPUDescriptorHandleForHeapStart(), &list, &texture, &desc, all);
-                        } else {
-                            copy_range(&device, &zeros, &list, &texture, &desc, 2, all);
+                        let turned: Vec<[Texture; 2]> =
+                            (0..call.len()).map(|i| turns(&call[i], left_in(&call, i, true).unwrap(), clear)).collect();
+                        record_plain(&list, &[], &turned.iter().map(|t| t[0]).collect::<Vec<_>>());
+                        for t in &call {
+                            let part = range(t.sub, 2, 2);
+                            if clear {
+                                clear_range(&device, views.GetCPUDescriptorHandleForHeapStart(), &list, &texture, &desc, part);
+                            } else {
+                                copy_range(&device, &zeros, &list, &texture, &desc, 2, part);
+                            }
                         }
-                        record_plain(&list, &[], &[back]);
+                        record_plain(&list, &[], &turned.iter().map(|t| t[1]).collect::<Vec<_>>());
                     }
                     let [there, _] = around(&texture, WHOLE, LAYOUT_UNORDERED_ACCESS, ACCESS_COPY_SOURCE);
                     record_plain(&list, &[], &[there]);
@@ -542,7 +633,7 @@ mod tests {
                     };
                     let foreign = (0..4).filter(|&i| texels(i).iter().any(|&t| t != 0)).count();
                     out.Unmap(0, None);
-                    eprintln!("clear {clear}, given zeros {zeroing}: {foreign} of 4 subresources hold foreign values");
+                    eprintln!("clear {clear}, one by one {by_one}, given zeros {zeroing}: {foreign} of 4 subresources hold foreign values");
                     if zeroing {
                         assert_eq!(foreign, 0, "clear {clear}");
                     } else {
