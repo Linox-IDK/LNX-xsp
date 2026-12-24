@@ -2793,18 +2793,52 @@ fn scratch_buffer(host: &Host, size: u64) -> Option<(ID3D12Resource, *mut u8)> {
 struct Spare<T> {
     kept: Vec<(T, u64)>,
     bytes: u64,
+    /// The fewest things of each size kept since the last [`Spare::idle`]:
+    /// that many were wanted by nobody in between.
+    fewest: std::collections::BTreeMap<u64, usize>,
 }
+
+/// The things of each size [`Spare::idle`] leaves whatever their use.
+const IDLE_LEFT: usize = 2;
 
 impl<T> Spare<T> {
     const fn new() -> Self {
-        Spare { kept: Vec::new(), bytes: 0 }
+        Spare { kept: Vec::new(), bytes: 0, fewest: std::collections::BTreeMap::new() }
+    }
+
+    /// The things nobody wanted since the last call, taken out, the longest
+    /// kept first; all but [`IDLE_LEFT`] of each size.
+    fn idle(&mut self) -> Vec<(T, u64)> {
+        let mut to_go: std::collections::BTreeMap<u64, usize> =
+            self.fewest.iter().map(|(&size, &n)| (size, n.saturating_sub(IDLE_LEFT))).collect();
+        self.fewest.clear();
+        let (mut gone, mut stay) = (Vec::new(), Vec::new());
+        for (thing, size) in self.kept.drain(..) {
+            match to_go.get_mut(&size) {
+                Some(n) if *n > 0 => {
+                    *n -= 1;
+                    self.bytes -= size;
+                    gone.push((thing, size));
+                }
+                _ => {
+                    *self.fewest.entry(size).or_default() += 1;
+                    stay.push((thing, size));
+                }
+            }
+        }
+        self.kept = stay;
+        gone
     }
 
     /// A kept thing of `size` bytes, the one given last.
     fn take(&mut self, size: u64) -> Option<T> {
         let at = self.kept.iter().rposition(|(_, s)| *s == size)?;
         self.bytes -= size;
-        Some(self.kept.remove(at).0)
+        let thing = self.kept.remove(at).0;
+        if let Some(fewest) = self.fewest.get_mut(&size) {
+            *fewest = (*fewest).min(self.kept.iter().filter(|(_, s)| *s == size).count());
+        }
+        Some(thing)
     }
 
     /// Keeps `thing` (`size` bytes) unless that takes the kept bytes past
@@ -2876,6 +2910,98 @@ fn give_chunks(chunks: Vec<(Chunk, u64)>) {
     }
     // Freed outside the lock.
     drop(freed);
+}
+
+/// `LNX_SCRATCH_TRIM` (on unless `0`): scratch chunks no list wanted for
+/// [`TRIM_EVERY`] go. A burst's stay in the card's memory for the run else.
+/// Called often by a worker of ours (`crate::copyslab`), never on a frame's
+/// thread.
+pub(crate) fn trim_scratch() {
+    const TRIM_EVERY: std::time::Duration = std::time::Duration::from_secs(20);
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static LAST: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+    let on = *ON.get_or_init(|| {
+        let on = !std::env::var("LNX_SCRATCH_TRIM").is_ok_and(|v| v.trim() == "0");
+        tracing::info!(on, "list scratch: chunks nobody wanted for 20 s go (LNX_SCRATCH_TRIM)");
+        on
+    });
+    if !on {
+        return;
+    }
+    {
+        let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+        if last.get_or_insert_with(std::time::Instant::now).elapsed() < TRIM_EVERY {
+            return;
+        }
+        *last = Some(std::time::Instant::now());
+    }
+    let gone = SPARE.lock().unwrap_or_else(|e| e.into_inner()).idle();
+    if gone.is_empty() {
+        return;
+    }
+    let bytes: u64 = gone.iter().map(|g| g.1).sum();
+    let n = gone.len() as u64;
+    ALIVE[1].fetch_sub(n, Ordering::Relaxed);
+    ALIVE[2].fetch_sub(bytes, Ordering::Relaxed);
+    ALIVE[3].fetch_sub(n, Ordering::Relaxed);
+    ALIVE[4].fetch_sub(bytes, Ordering::Relaxed);
+    tracing::debug!(chunks = n, mb = bytes >> 20, kept_mb = ALIVE[4].load(Ordering::Relaxed) >> 20, "list scratch: idle chunks let go");
+    drop(gone);
+}
+
+#[cfg(test)]
+mod spare_tests {
+    use super::{IDLE_LEFT, Spare};
+
+    fn kept(sizes: &[u64]) -> Spare<usize> {
+        let mut s = Spare::new();
+        for (i, &size) in sizes.iter().enumerate() {
+            assert!(s.give(i, size, u64::MAX).is_none());
+        }
+        // What was kept in this window counts from the next.
+        s.idle();
+        s
+    }
+
+    #[test]
+    fn what_nobody_wanted_goes_the_longest_kept_first() {
+        let mut s = kept(&[4; 10]);
+        // Three were in use at once.
+        let used: Vec<usize> = (0..3).map(|_| s.take(4).unwrap()).collect();
+        assert_eq!(used, [9, 8, 7]);
+        for u in used {
+            s.give(u, 4, u64::MAX);
+        }
+        let gone: Vec<usize> = s.idle().into_iter().map(|g| g.0).collect();
+        assert_eq!(gone, (0..7 - IDLE_LEFT).collect::<Vec<_>>());
+        assert_eq!(s.bytes, 4 * (3 + IDLE_LEFT) as u64);
+    }
+
+    #[test]
+    fn what_came_in_since_is_not_idle_yet() {
+        let mut s: Spare<usize> = Spare::new();
+        for i in 0..10 {
+            s.give(i, 4, u64::MAX);
+        }
+        assert!(s.idle().is_empty());
+        assert_eq!(s.idle().len(), 10 - IDLE_LEFT);
+    }
+
+    #[test]
+    fn each_size_is_counted_apart() {
+        let mut s = kept(&[4, 1, 4, 1, 4, 1, 4, 1]);
+        for _ in 0..4 {
+            let one = s.take(1).unwrap();
+            s.give(one, 1, u64::MAX);
+        }
+        let all: Vec<usize> = (0..4).map(|_| s.take(4).unwrap()).collect();
+        for a in all {
+            s.give(a, 4, u64::MAX);
+        }
+        let gone = s.idle();
+        assert!(gone.iter().all(|g| g.1 == 1), "every one of size 4 was wanted");
+        assert_eq!(gone.len(), 3 - IDLE_LEFT);
+    }
 }
 
 /// What the host keeps for copies in the card's own memory
