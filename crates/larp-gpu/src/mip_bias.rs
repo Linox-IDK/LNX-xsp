@@ -190,6 +190,14 @@ fn early_of(value: Option<&str>) -> bool {
     value.is_none_or(|v| v.trim() != "0")
 }
 
+/// The offset for what is made before the upscaler tells its scale and must
+/// not change in a run (`crate::fartrees`): by the settings' scale alone.
+pub(crate) fn settled() -> f32 {
+    let mode = mode();
+    let automatic = matches!(mode, Mode::Auto | Mode::AutoSoft) && early();
+    offset(mode, scale(None, crate::dlss::asked_scale, automatic))
+}
+
 /// The scale to go by: the upscaler's (`told`), else, `early`, the settings'.
 fn scale(told: Option<f32>, asked: impl FnOnce() -> Option<f32>, early: bool) -> Option<f32> {
     told.or_else(|| if early { asked() } else { None })

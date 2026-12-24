@@ -64,6 +64,8 @@ pub(crate) struct Shader {
     pub(crate) cull: bool,
     /// One of the title's final composite programs (`crate::postfx`).
     pub(crate) composite: bool,
+    /// Draws the pictures that stand for far trees (`crate::fartrees`).
+    pub(crate) far_trees: bool,
     /// Its bytes; `LARP_MEM` may let them go and read them back
     /// (`crate::memman`): read through [`Spillable::get`].
     container: crate::memman::Spillable,
@@ -113,10 +115,12 @@ fn shader(stage: &'static str, bytes: &[u8]) -> Arc<Shader> {
         .or_insert_with(|| {
             KEPT[0].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             KEPT[1].fetch_add(bytes.len() as u64, std::sync::atomic::Ordering::Relaxed);
+            let name = matches!(stage, "compute" | "pixel").then(|| crate::cullfirst::program_name(bytes)).flatten();
             Arc::new(Shader {
                 stage,
                 hash: full.to_hex()[..16].to_owned(),
-                cull: crate::cullfirst::of_container(stage, bytes),
+                cull: crate::cullfirst::of_name(stage, name),
+                far_trees: crate::fartrees::of_name(stage, name),
                 composite: crate::postfx::is_composite(stage, &full.to_hex()[..16]),
                 container: crate::memman::Spillable::keyed(crate::memman::Kind::Container, bytes.to_vec(), *full.as_bytes()),
                 translated: OnceLock::new(),
@@ -472,6 +476,7 @@ pub(crate) fn quad_mask_stage(first: &Shader) -> Option<Arc<Shader>> {
         hash: format!("{}-quad-mask", first.hash),
         cull: first.cull,
         composite: false,
+        far_trees: false,
         container: crate::memman::Spillable::empty(),
         translated,
         quad: OnceLock::new(),

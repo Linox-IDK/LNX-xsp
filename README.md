@@ -79,7 +79,8 @@ No crash happened in any of these sessions.
 | Tiered video-memory residency: Windows evicts cold memory first, not frame targets | LarpCity | `LARP_RESIDENCY_TIERS=1` | on |
 | Frame generation: one graphics-queue submit or present at a time (avoids a driver crash) | LarpCity | `LARP_GRAPHICS_QUEUE_LOCK=1` | on |
 | Streamed texture detail steps down while VRAM stays full and back up when there is room (8 GB cards) | MiniXS | `LARP_DYNAMIC_VRAM=1` | on |
-| Sharper textures under DLSS/FSR (texture LOD bias from the render scale) | Vodka | `LARP_MIP_BIAS=auto-soft` (or `auto`, or a number) | off, not tested in game yet |
+| Sharper textures under DLSS/FSR (texture LOD bias from the render scale) | Vodka | `LARP_MIP_BIAS=auto-soft` (or `auto`, or a number) | off |
+| Far trees sharpened with it | this fork | `LNX_FAR_TREES=0` turns it off | on with the line above |
 | NaN guards in three replacement shaders: no purple dots or outlines | Vodka, upstream larp | always on | on |
 | Frame generation: the reason it is off is logged and shown in F9; it resumes after menus and maps; Streamline's out-of-VRAM warning no longer counts as a failure | this fork | `LARP_FG_WHY=0`, `LARP_FG_RESUME=0` turn it off | on |
 | Ten crash and race fixes (descriptor, shadow, streaming, texture bounds, locks, copies) | LarpCity | always on | on |
