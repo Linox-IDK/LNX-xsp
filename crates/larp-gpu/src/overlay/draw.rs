@@ -7,7 +7,7 @@
 use super::face::{self, Face};
 use std::sync::Mutex;
 
-use super::{ACCENT, Picture, back, ground_of, shade};
+use super::{ACCENT, Art, Picture, back, ground_of, shade};
 
 /// A colour of the panels' set.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -73,6 +73,9 @@ pub enum Item {
     Slab { at: [f32; 4], lean: [f32; 2], paint: [(Ink, f32); 2] },
     /// A cut: a line thickest in its middle, its ends points.
     Cut { from: [f32; 2], to: [f32; 2], thick: f32, ink: Ink },
+    /// A picture that fills the box `at`, its shape kept; `look` is what part
+    /// of its height, from the top, is in the box's middle where not all fits.
+    Art { at: [f32; 4], art: Art, look: f32 },
     /// A line of text; `y` is the middle of its capitals.
     Text { x: f32, y: f32, text: String, face: Face, size: f32, track: f32, ink: Ink, align: Align },
 }
@@ -154,6 +157,7 @@ impl Canvas {
             match item {
                 Item::Slab { at, lean, paint } => self.slab(at.map(|v| v * scale), lean.map(|v| v * scale), *paint),
                 Item::Cut { from, to, thick, ink } => self.cut(from.map(|v| v * scale), to.map(|v| v * scale), thick * scale, *ink),
+                Item::Art { at, art, look } => self.art(at.map(|v| v * scale), art, *look),
                 Item::Text { x, y, text, face, size, track, ink, align } => {
                     let wide = match align {
                         Align::Left => 0.0,
@@ -194,6 +198,15 @@ impl Canvas {
                 if much > 0.0 {
                     *pixel = mix(*pixel, mix(from.0, to.0, along), much);
                 }
+            }
+        }
+    }
+
+    fn art(&mut self, at: [f32; 4], art: &Art, look: f32) {
+        let [x0, y0, x1, y1] = at.map(|v| v.round() as i32);
+        for y in y0.max(0)..y1.min(self.height as i32) {
+            for x in x0.max(0)..x1.min(self.width as i32) {
+                self.pixels[y as usize * self.width + x as usize] = art.at((x - x0, y - y0), (x1 - x0, y1 - y0), look);
             }
         }
     }
@@ -319,6 +332,20 @@ mod tests {
         assert_eq!(draw(Ink::Rgb([9, 9, 9]), 20.0), [9, 9, 9]);
         assert_eq!(draw(Ink::Rgb([70, 0, 0]), 20.0), [70, 0, 0]);
         assert_eq!(draw(Ink::Rgb([70, 0, 0]), 30.0), [70, 0, 0]);
+    }
+
+    #[test]
+    fn a_picture_fills_its_box_and_nothing_else() {
+        // Three rows, red green blue, in a wide box: the row looked at.
+        let art = Art::of([[255, 0, 0], [0, 255, 0], [0, 0, 255]].map(|c| [c; 3]).concat(), 3);
+        for (look, colour) in [(0.0, [252, 0, 0]), (0.5, [0, 252, 0]), (1.0, [0, 0, 252])] {
+            let mut panel = Panel::new(40.0, 20.0);
+            panel.fill([0.0, 0.0, 40.0, 20.0], Ink::Rgb([1, 1, 1]));
+            panel.items.push(Item::Art { at: [5.0, 5.0, 35.0, 15.0], art: art.clone(), look });
+            let p = raster(&panel, 1.0);
+            assert_eq!([at(&p, 5, 10), at(&p, 34, 10)], [colour; 2]);
+            assert_eq!([at(&p, 4, 10), at(&p, 35, 10), at(&p, 20, 4), at(&p, 20, 15)], [[1, 1, 1]; 4]);
+        }
     }
 
     #[test]

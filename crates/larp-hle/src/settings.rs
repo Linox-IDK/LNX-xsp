@@ -33,7 +33,7 @@ use larp_game::hooks::SettingsManager;
 use larp_game::settings::file::{self, save};
 use larp_game::settings::{BLOCK_SIZE, Kind, Pick, SETTINGS, Setting, Target, When, parse, setting_with_hdr_steps, size, size_of};
 
-pub use menu::{BACK, CONFIRM, DOWN, FIRST_PERSON, LEFT, NEXT_PAGE, PREV_PAGE, RIGHT, TOGGLE, UP, capture, click, input, typed};
+pub use menu::{BACK, CONFIRM, DOWN, FIRST_PERSON, LEFT, NEXT_PAGE, PREV_PAGE, RIGHT, TOGGLE, UP, capture, click, input, is_open, typed};
 
 struct Opt {
     def: &'static Setting,

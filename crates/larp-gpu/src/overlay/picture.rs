@@ -36,6 +36,73 @@ impl Image {
     }
 }
 
+/// A picture a panel has a place for ([`super::Item::Art`]). Copies are of the one picture.
+#[derive(Clone)]
+pub struct Art(std::sync::Arc<Image>);
+
+impl PartialEq for Art {
+    fn eq(&self, other: &Art) -> bool {
+        self.0.number == other.0.number
+    }
+}
+
+impl std::fmt::Debug for Art {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Art({} x {})", self.0.width, self.0.height)
+    }
+}
+
+impl Art {
+    /// The launcher's picture: `launcher-art/wallpaper.*` beside the program
+    /// or one folder up. None is no fault. Call on a thread that may wait.
+    pub fn of_the_launcher() -> Option<Art> {
+        let exe = std::env::current_exe().ok()?;
+        let path = exe.ancestors().skip(1).take(2).flat_map(launcher_art).find(|path| path.is_file())?;
+        Art::read(&path)
+    }
+
+    /// The picture at `path`.
+    pub fn read(path: &Path) -> Option<Art> {
+        let path = path.to_owned();
+        // On a thread of its own, as in `load`.
+        std::thread::spawn(move || decode(&path).inspect_err(|e| tracing::warn!("picture: {} not read: {e}", path.display())).ok())
+            .join()
+            .ok()
+            .flatten()
+            .map(|image| Art(std::sync::Arc::new(image)))
+    }
+
+    /// The artist's line.
+    pub fn credit(&self) -> Option<&str> {
+        self.0.credit.as_deref()
+    }
+
+    /// The colour at `(x, y)` of a box `size` the picture fills.
+    pub(super) fn at(&self, (x, y): (i32, i32), size: (i32, i32), look: f32) -> [u8; 3] {
+        let image = &*self.0;
+        let (iw, ih) = (image.width as f32, image.height as f32);
+        // Picture pixels for one of the box's; what does not fit is cut.
+        let k = (iw / size.0 as f32).min(ih / size.1 as f32);
+        let left = (iw - size.0 as f32 * k) / 2.0;
+        let top = (ih * look - size.1 as f32 * k / 2.0).clamp(0.0, (ih - size.1 as f32 * k).max(0.0));
+        let pixel = |v: f32, of: u32| (v.max(0.0) as u32).min(of - 1);
+        let (px, py) = (pixel(left + (x as f32 + 0.5) * k, image.width), pixel(top + (y as f32 + 0.5) * k, image.height));
+        // Low bits dropped: fewer colours for the HDR encoder to work out.
+        image.pixels[(py * image.width + px) as usize].map(|c| c & 0xFC)
+    }
+
+    #[cfg(test)]
+    pub(super) fn of(pixels: Vec<[u8; 3]>, width: u32) -> Art {
+        let height = pixels.len() as u32 / width;
+        Art(std::sync::Arc::new(Image { width, height, pixels, credit: None, number: u64::MAX }))
+    }
+}
+
+/// The names the launcher's picture can have in `folder`.
+fn launcher_art(folder: &Path) -> [PathBuf; 3] {
+    ["jpg", "png", "webp"].map(|end| folder.join("launcher-art").join(format!("wallpaper.{end}")))
+}
+
 const NAMES: [&str; 6] =
     ["background.png", "background.jpg", "background.jpeg", "background.bmp", "background.webp", "background.gif"];
 
@@ -86,7 +153,7 @@ fn find() -> Option<PathBuf> {
     let bin = exe.parent()?;
     let own = [Some(bin), bin.parent()].into_iter().flatten().flat_map(|folder| NAMES.map(|name| folder.join(name)));
     // Else the launcher's, where its folder has one.
-    let launchers = bin.parent().into_iter().flat_map(|root| ["jpg", "png", "webp"].map(|end| root.join("launcher-art").join(format!("wallpaper.{end}"))));
+    let launchers = bin.parent().into_iter().flat_map(launcher_art);
     own.chain(launchers).find(|path| path.is_file())
 }
 

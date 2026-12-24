@@ -8,6 +8,7 @@ pub mod install;
 pub mod keys;
 pub mod log;
 pub mod model;
+pub mod mods;
 pub mod nvidia;
 pub mod play;
 pub mod presets;

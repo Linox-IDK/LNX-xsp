@@ -1,0 +1,607 @@
+//! One plugin, a DLL the user puts in `mods\` beside the program: loading it,
+//! and the three things it gets of the layer. They are a step on the title's
+//! script thread, a share of the input, and a panel on the picture
+//! ([`api`] is the whole interface; `docs/plugins.md` explains it).
+//!
+//! Without the file nothing here is done: no hook is placed, no thread is
+//! started, and the input is as it was. A DLL that is made for another version
+//! of the interface, or does not start, is named in the log and left alone.
+//!
+//! `LNX_MOD_MENU=0`: the file is not even loaded.
+
+pub mod api;
+
+use std::ffi::CStr;
+use std::os::windows::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock};
+
+use larp_game::hooks::Function;
+use larp_gpu::overlay::{self, Align, Art, Face, Ink};
+
+/// The plugin's file, in the `mods` folder beside the program.
+const FILE: &str = "Acheron.dll";
+
+/// The plugin that started.
+static PLUGIN: OnceLock<api::Plugin> = OnceLock::new();
+/// It has something to do on the script thread: all [`interpret`] reads without.
+static ACTIVE: AtomicBool = AtomicBool::new(false);
+static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
+static HOLDS_WEATHER: AtomicBool = AtomicBool::new(false);
+/// Its panel is the one in the middle.
+static SHOWS: AtomicBool = AtomicBool::new(false);
+static PICTURE: Mutex<Option<Art>> = Mutex::new(None);
+
+fn off(value: Option<&str>) -> bool {
+    value.is_some_and(|v| {
+        matches!(
+            v.trim().to_ascii_lowercase().as_str(),
+            "0" | "off" | "false" | "no"
+        )
+    })
+}
+
+/// Loads and starts the plugin, if there is one.
+///
+/// # Safety
+/// The title's image is mapped at `base`, `size` bytes, for good, and none of
+/// its code runs yet.
+pub unsafe fn install(blake3_hex: &str, base: usize, size: usize) {
+    let folder = std::env::current_exe()
+        .ok()
+        .and_then(|exe| Some(exe.parent()?.join("mods")));
+    let Some(file) = folder.map(|f| f.join(FILE)).filter(|f| f.is_file()) else {
+        return;
+    };
+    if off(std::env::var("LNX_MOD_MENU").ok().as_deref()) {
+        tracing::info!("plugin: {FILE} not loaded (LNX_MOD_MENU=0)");
+        return;
+    }
+    // The one hook a plugin needs: known for this title, and its code as known.
+    let site = larp_game::hooks::hooks(blake3_hex).and_then(|h| h.script_interpreter);
+    let site = site.filter(|f| {
+        // SAFETY: the table is for this very image, mapped at `base`.
+        let there =
+            unsafe { std::slice::from_raw_parts((base + f.rva) as *const u8, f.entry.len()) }
+                == f.entry;
+        if !there {
+            tracing::warn!("plugin: the script interpreter is not as known: no steps");
+        }
+        there
+    });
+    // SAFETY: a file the user put there to be run.
+    let plugin = match unsafe { start(&file, blake3_hex, base, size, site.is_some()) } {
+        Ok(plugin) => plugin,
+        Err(why) => return tracing::warn!("plugin: {} left alone: {why}", file.display()),
+    };
+    let _ = PLUGIN.set(plugin);
+    if let Some(site) = site.filter(|_| plugin.step.is_some())
+        // SAFETY: forwarded; the hook has the interpreter's signature.
+        && let Err(e) = unsafe { hook(base, &site) }
+    {
+        tracing::warn!("plugin: the script interpreter is not hooked: {e}");
+    }
+    tracing::info!("plugin: {} started", file.display());
+}
+
+/// # Safety
+/// As [`install`], and `site` is of the title's script interpreter.
+unsafe fn hook(base: usize, site: &Function) -> Result<(), String> {
+    // SAFETY: forwarded; `detour` compares the bytes first.
+    unsafe {
+        larp_loader::detour(
+            base + site.rva,
+            site.entry,
+            site.rip_relative,
+            interpret as *const () as usize,
+            &ORIGINAL,
+        )
+    }
+    .map_err(|e| e.to_string())
+}
+
+/// Loads `file`, asks its version, and starts it.
+///
+/// # Safety
+/// `file` is trusted to run in this process.
+unsafe fn start(
+    file: &Path,
+    hash: &str,
+    base: usize,
+    size: usize,
+    steps: bool,
+) -> Result<api::Plugin, String> {
+    use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+    let wide: Vec<u16> = file.as_os_str().encode_wide().chain([0]).collect();
+    // SAFETY: a terminated path.
+    let module = unsafe { LoadLibraryW(wide.as_ptr()) };
+    if module.is_null() {
+        return Err(std::io::Error::last_os_error().to_string());
+    }
+    type Export = unsafe extern "system" fn() -> isize;
+    // SAFETY: a loaded module and a terminated name.
+    let export = |name: &CStr| {
+        unsafe { GetProcAddress(module, name.as_ptr().cast()) }
+            .ok_or_else(|| format!("it has no {}", name.to_string_lossy()))
+    };
+    // SAFETY: the export of that name has this signature in every version.
+    let version =
+        unsafe { std::mem::transmute::<Export, api::Version>(export(api::VERSION_EXPORT)?)() };
+    if version != api::VERSION {
+        return Err(format!(
+            "it is made for version {version} of the plugin interface, and this layer has {}",
+            api::VERSION
+        ));
+    }
+    let keep = |text: String| api::Text::new(String::leak(text));
+    let folder = file.parent().map(PathBuf::from).unwrap_or_default();
+    // Kept for good: the plugin holds on to it.
+    let host = Box::leak(Box::new(api::Host {
+        size: size_of::<api::Host>() as u32,
+        steps: steps.into(),
+        image: base,
+        image_size: size,
+        image_hash: keep(hash.to_ascii_lowercase()),
+        folder: keep(folder.to_string_lossy().into_owned()),
+        log,
+        set_active,
+        hold_weather,
+        show,
+        hide,
+        measure,
+        picture,
+        picture_credit,
+    }));
+    let mut plugin = api::Plugin::default();
+    // SAFETY: the version is this one, so this is its signature.
+    let said = unsafe {
+        std::mem::transmute::<Export, api::Start>(export(api::START_EXPORT)?)(host, &mut plugin)
+    };
+    if said != api::STARTED {
+        return Err(format!("it did not start ({said})"));
+    }
+    // Function keys only: no letter is taken from the title.
+    if plugin.key != 0 && !(0x70..=0x87).contains(&plugin.key) {
+        return Err(format!("its key {:#x} is no function key", plugin.key));
+    }
+    Ok(plugin)
+}
+
+/// Before each run of a script of the title's.
+extern "system" fn interpret(script: usize) -> usize {
+    if ACTIVE.load(Ordering::Relaxed)
+        && let Some(step) = PLUGIN.get().and_then(|p| p.step)
+    {
+        step();
+    }
+    // SAFETY: the interpreter as it was, set before the title could come here.
+    let original: extern "system" fn(usize) -> usize =
+        unsafe { std::mem::transmute(ORIGINAL.load(Ordering::Acquire)) };
+    original(script)
+}
+
+/// Whether a plugin holds the weather: the layer's weather fix, which ends
+/// forced weather in free roam, does not then.
+pub fn holds_weather() -> bool {
+    HOLDS_WEATHER.load(Ordering::Relaxed)
+}
+
+/// The key of the plugin's menu, if one takes input.
+pub(crate) fn key() -> Option<u8> {
+    PLUGIN
+        .get()
+        .filter(|p| p.input.is_some())
+        .map(|p| p.key as u8)
+}
+
+/// The plugin's share of a poll of the input, before the settings menu's:
+/// `held` the actions held (`crate::settings`), `key` its key; `clicked` tells
+/// what was clicked on. True if it takes the input.
+pub(crate) fn input(
+    held: u32,
+    key: bool,
+    anything: bool,
+    clicked: impl FnOnce() -> Option<u32>,
+) -> bool {
+    use crate::settings as menu;
+    let Some(input) = PLUGIN.get().and_then(|p| p.input) else {
+        return false;
+    };
+    let shows = SHOWS.load(Ordering::Relaxed);
+    let give_way = shows && held & menu::TOGGLE != 0;
+    let flags = [
+        (key, api::KEY),
+        (anything, api::ANYTHING),
+        (menu::is_open(), api::OTHER_MENU),
+        (give_way, api::GIVE_WAY),
+    ];
+    let poll = api::Input {
+        held: held & 0xFF,
+        flags: flags.iter().filter(|f| f.0).fold(0, |all, f| all | f.1),
+        clicked: if shows { clicked().unwrap_or(0) } else { 0 },
+    };
+    let taken = input(&poll) != 0;
+    if give_way {
+        hide();
+        return false;
+    }
+    taken
+}
+
+const _: () = {
+    use crate::settings as menu;
+    assert!(
+        menu::UP == api::UP
+            && menu::DOWN == api::DOWN
+            && menu::LEFT == api::LEFT
+            && menu::RIGHT == api::RIGHT
+    );
+    assert!(menu::CONFIRM == api::CONFIRM && menu::BACK == api::BACK);
+    assert!(menu::PREV_PAGE == api::PREV_PAGE && menu::NEXT_PAGE == api::NEXT_PAGE);
+};
+
+// ---- What the plugin calls ----
+
+extern "C" fn log(level: u32, line: api::Text) {
+    // SAFETY: the interface's: readable during the call.
+    let line = unsafe { line.get() };
+    match level {
+        0 => tracing::debug!("plugin: {line}"),
+        1 => tracing::info!("plugin: {line}"),
+        2 => tracing::warn!("plugin: {line}"),
+        _ => tracing::error!("plugin: {line}"),
+    }
+}
+
+extern "C" fn set_active(on: u32) {
+    ACTIVE.store(on != 0, Ordering::Release);
+}
+
+extern "C" fn hold_weather(on: u32) {
+    HOLDS_WEATHER.store(on != 0, Ordering::Release);
+}
+
+extern "C" fn hide() {
+    if SHOWS.swap(false, Ordering::AcqRel) {
+        overlay::hide();
+    }
+}
+
+extern "C" fn show(panel: *const api::Panel) {
+    // SAFETY: the interface's: null, or readable with its lists during the call.
+    let Some(panel) = (unsafe { panel.as_ref() }) else {
+        return;
+    };
+    // SAFETY: as above.
+    let panel = unsafe {
+        of_plugin(
+            panel,
+            PICTURE.lock().unwrap_or_else(|e| e.into_inner()).as_ref(),
+        )
+    };
+    SHOWS.store(true, Ordering::Release);
+    overlay::show(panel);
+}
+
+fn face(face: u32) -> Face {
+    match face {
+        api::NAME => Face::Name,
+        api::STRONG => Face::Strong,
+        api::KANJI => Face::Kanji,
+        _ => Face::Body,
+    }
+}
+
+fn ink(ink: u32) -> Ink {
+    match ink {
+        0..=0xFF => Ink::Shade(ink as u8),
+        api::ACCENT => Ink::Accent,
+        api::ON_ACCENT => Ink::OnAccent,
+        api::SILVER => Ink::Silver,
+        api::DIM => Ink::Dim,
+        api::MUTED => Ink::Muted,
+        api::GOOD => Ink::Good,
+        api::WAIT => Ink::Wait,
+        api::BAD => Ink::Bad,
+        _ if ink & 0xFF00_0000 == api::RGB => {
+            Ink::Rgb([(ink >> 16) as u8, (ink >> 8) as u8, ink as u8])
+        }
+        _ => Ink::White,
+    }
+}
+
+/// The most a panel's side can be, and the most things on it.
+const LARGEST: f32 = 4000.0;
+const MOST_ITEMS: usize = 4000;
+
+/// A plugin's panel as one of the layer's. Numbers that make no sense are brought into bounds.
+///
+/// # Safety
+/// The panel's lists, and the texts in them, are readable.
+unsafe fn of_plugin(panel: &api::Panel, picture: Option<&Art>) -> overlay::Panel {
+    unsafe fn list<'a, T>(at: *const T, len: usize) -> &'a [T] {
+        // SAFETY: the caller's.
+        if at.is_null() || len == 0 {
+            &[]
+        } else {
+            unsafe { std::slice::from_raw_parts(at, len.min(MOST_ITEMS)) }
+        }
+    }
+    let bound = |v: f32, least: f32, most: f32| {
+        if v.is_finite() {
+            v.clamp(least, most)
+        } else {
+            least
+        }
+    };
+    let place = |v: f32| bound(v, -LARGEST, LARGEST);
+    let mut p = overlay::Panel::new(
+        bound(panel.width, 1.0, LARGEST),
+        bound(panel.height, 1.0, LARGEST),
+    );
+    // SAFETY: the caller's.
+    let items = unsafe { list(panel.items, panel.items_len) };
+    for (i, item) in items.iter().enumerate() {
+        if i == panel.ground {
+            p.ground = p.items.len();
+        }
+        let at = item.at.map(place);
+        let size = bound(item.size, 0.0, 400.0);
+        p.items.push(match item.kind {
+            api::SLAB if at[2] > at[0] && at[3] > at[1] => overlay::Item::Slab {
+                at,
+                lean: item.lean.map(place),
+                paint: [0, 1].map(|n| (ink(item.ink[n]), bound(item.much[n], 0.0, 1.0))),
+            },
+            api::CUT => overlay::Item::Cut {
+                from: [at[0], at[1]],
+                to: [at[2], at[3]],
+                thick: size,
+                ink: ink(item.ink[0]),
+            },
+            api::PICTURE => match picture.filter(|_| item.picture != 0) {
+                Some(art) => overlay::Item::Art {
+                    at,
+                    art: art.clone(),
+                    look: bound(item.size, 0.0, 1.0),
+                },
+                None => continue,
+            },
+            api::TEXT if size >= 1.0 => overlay::Item::Text {
+                x: at[0],
+                y: at[1],
+                // SAFETY: the caller's.
+                text: unsafe { item.text.get() }.into_owned(),
+                face: face(item.face),
+                size,
+                track: bound(item.track, 0.0, 100.0),
+                ink: ink(item.ink[0]),
+                align: [Align::Left, Align::Right, Align::Middle][item.align.min(2) as usize],
+            },
+            _ => continue,
+        });
+    }
+    // SAFETY: as above.
+    p.hot = unsafe { list(panel.hot, panel.hot_len) }
+        .iter()
+        .map(|h| (h.at, h.number))
+        .collect();
+    p
+}
+
+extern "C" fn measure(text: api::Text, of: u32, size: f32, track: f32) -> f32 {
+    // SAFETY: the interface's: readable during the call.
+    let text = unsafe { text.get() };
+    overlay::measure(
+        &text,
+        face(of),
+        size.clamp(1.0, 400.0),
+        track.clamp(0.0, 100.0),
+    )
+}
+
+extern "C" fn picture() -> u32 {
+    let art = Art::of_the_launcher();
+    let there = art.is_some();
+    *PICTURE.lock().unwrap_or_else(|e| e.into_inner()) = art;
+    there.into()
+}
+
+extern "C" fn picture_credit(to: *mut u8, room: usize) -> usize {
+    let picture = PICTURE.lock().unwrap_or_else(|e| e.into_inner());
+    let credit = picture.as_ref().and_then(Art::credit).unwrap_or_default();
+    if !to.is_null() {
+        // SAFETY: the interface's: `to` is writable for `room` bytes.
+        unsafe { std::ptr::copy_nonoverlapping(credit.as_ptr(), to, credit.len().min(room)) };
+    }
+    credit.len()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(kind: u32) -> api::Item {
+        api::Item {
+            kind,
+            at: [10.0, 10.0, 50.0, 30.0],
+            lean: [0.0; 2],
+            ink: [api::ACCENT; 2],
+            much: [1.0; 2],
+            size: 12.0,
+            track: 0.0,
+            text: api::Text::new("text"),
+            face: api::BODY,
+            align: 1,
+            picture: 1,
+            reserved: 0,
+        }
+    }
+
+    fn panel(items: &[api::Item], ground: usize) -> overlay::Panel {
+        let hot = [api::Hot {
+            at: [0.0, 0.0, 5.0, 5.0],
+            number: 7,
+        }];
+        let panel = api::Panel {
+            width: 100.0,
+            height: 50.0,
+            items: items.as_ptr(),
+            items_len: items.len(),
+            ground,
+            hot: hot.as_ptr(),
+            hot_len: 1,
+        };
+        // SAFETY: the lists above.
+        unsafe { of_plugin(&panel, None) }
+    }
+
+    #[test]
+    fn a_plugins_panel_is_drawn_as_the_layers_own() {
+        let p = panel(
+            &[
+                item(api::SLAB),
+                item(api::CUT),
+                item(api::PICTURE),
+                item(99),
+                item(api::TEXT),
+            ],
+            4,
+        );
+        assert_eq!(p.items.len(), 3, "no picture, and nothing unknown");
+        assert_eq!(p.ground, 2);
+        assert_eq!(p.hot, [([0.0, 0.0, 5.0, 5.0], 7)]);
+        let overlay::Item::Text { text, align, .. } = &p.items[2] else {
+            panic!("{:?}", p.items)
+        };
+        assert_eq!((text.as_str(), *align), ("text", Align::Right));
+    }
+
+    #[test]
+    fn numbers_that_make_no_sense_do_no_harm() {
+        let mut bad = item(api::SLAB);
+        bad.at = [f32::NAN, f32::INFINITY, 1e30, -1e30];
+        let mut huge = item(api::TEXT);
+        (huge.size, huge.track, huge.face, huge.align, huge.ink[0]) =
+            (1e30, f32::NAN, 77, 77, u32::MAX);
+        let p = panel(&[bad, huge], 9);
+        assert_eq!(p.items.len(), 1);
+        overlay::time_to_draw(&p, 1.0);
+    }
+
+    #[test]
+    fn colours() {
+        assert_eq!(ink(api::SHADE + 20), Ink::Shade(20));
+        assert_eq!(ink(api::RGB | 0x01_02_03), Ink::Rgb([1, 2, 3]));
+        assert_eq!(ink(api::BAD), Ink::Bad);
+    }
+
+    #[test]
+    fn the_switch() {
+        for on in [None, Some(""), Some("1"), Some("on")] {
+            assert!(!off(on), "{on:?}");
+        }
+        for v in ["0", " off", "False", "no"] {
+            assert!(off(Some(v)), "{v}");
+        }
+    }
+
+    #[test]
+    fn without_the_file_nothing_is_done() {
+        // SAFETY: nothing is read of the image: there is no plugin.
+        unsafe { install("00", 0x1000, 0) };
+        assert!(key().is_none() && !holds_weather());
+        assert!(!input(0, true, true, || panic!("nothing is asked")));
+    }
+
+    #[test]
+    fn a_file_that_is_no_plugin_is_refused() {
+        let start = |file: &Path| {
+            // SAFETY: a system DLL, and a file that is none.
+            unsafe { start(file, "00", 0, 0, false) }
+                .err()
+                .expect("refused")
+        };
+        assert!(
+            start(Path::new(r"C:\Windows\System32\version.dll")).contains("lnx_plugin_version")
+        );
+        let text = std::env::temp_dir().join(format!("lnx-no-plugin-{}.dll", std::process::id()));
+        std::fs::write(&text, "not a program").unwrap();
+        start(&text);
+        std::fs::remove_file(text).unwrap();
+    }
+
+    /// A program file as the loader lays it out in memory.
+    fn mapped(file: &[u8]) -> &'static [u8] {
+        let word = |at: usize| u32::from_le_bytes(file[at..at + 4].try_into().unwrap()) as usize;
+        let half = |at: usize| u16::from_le_bytes(file[at..at + 2].try_into().unwrap()) as usize;
+        let pe = word(0x3C);
+        let mut image = vec![0u8; word(pe + 0x50)];
+        let sections = pe + 24 + half(pe + 20);
+        for s in (0..half(pe + 6)).map(|i| sections + i * 40) {
+            let (to, len, from) = (word(s + 12), word(s + 16).min(word(s + 8)), word(s + 20));
+            image[to..to + len].copy_from_slice(&file[from..from + len]);
+        }
+        image.leak()
+    }
+
+    /// `LNX_PLUGIN_DLL=<a plugin>`: it starts, takes its key, and shows and
+    /// hides its menu; with `LNX_PANEL_SHOTS=<folder>` the menu as bitmaps.
+    /// `LNX_TITLE_EXE=<the title's program>` is what it finds in memory, and
+    /// nothing if not given. None of the title's code runs: there are no steps.
+    #[test]
+    fn a_real_plugin_starts_and_opens() {
+        let given = |name: &str| std::env::var_os(name).map(PathBuf::from);
+        let Some(file) = given("LNX_PLUGIN_DLL") else {
+            return;
+        };
+        let title = given("LNX_TITLE_EXE").map(|exe| std::fs::read(exe).unwrap());
+        let hash = title
+            .as_ref()
+            .map_or("00".into(), |t| blake3::hash(t).to_hex().to_string());
+        let image = title.map_or(&[][..], |t| mapped(&t));
+        if let Some(f) = larp_game::hooks::hooks(&hash).and_then(|h| h.script_interpreter) {
+            assert_eq!(&image[f.rva..][..f.entry.len()], f.entry);
+        }
+        // SAFETY: the tester's own plugin, and an image that stays.
+        let plugin = unsafe { start(&file, &hash, image.as_ptr() as usize, image.len(), true) }
+            .expect("it starts");
+        assert_eq!(plugin.key, 0x73);
+        let input = plugin.input.expect("a menu");
+        let poll = |held: u32, flags: u32| {
+            input(&api::Input {
+                held,
+                flags,
+                clicked: 0,
+            })
+        };
+        let shot = |name: &str| {
+            if let Some(folder) = given("LNX_PANEL_SHOTS") {
+                overlay::save_shown(1.0, &folder.join(name));
+            }
+        };
+        let showing = || SHOWS.load(Ordering::Relaxed);
+        assert_eq!(poll(0, 0), 0);
+        assert!(!showing());
+        assert_eq!(poll(0, api::KEY | api::ANYTHING), 1);
+        assert!(showing());
+        // The picture is read on another thread.
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        poll(0, 0);
+        shot("plugin-player.bmp");
+        for name in [
+            "plugin-weapons.bmp",
+            "plugin-money.bmp",
+            "plugin-police.bmp",
+            "plugin-weather.bmp",
+        ] {
+            poll(api::NEXT_PAGE, api::ANYTHING);
+            poll(0, 0);
+            shot(name);
+        }
+        assert_eq!(poll(api::BACK, api::ANYTHING), 1);
+        assert!(!showing());
+        assert_eq!(poll(0, 0), 0);
+    }
+}

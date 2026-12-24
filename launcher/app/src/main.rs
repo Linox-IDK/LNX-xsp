@@ -10,6 +10,7 @@ use lnx_launcher::install::Install;
 use lnx_launcher::keys::{self, Action, Tune};
 use lnx_launcher::log::{self, Fact, Scrubber};
 use lnx_launcher::model::{self, Category, Change, Files, SwitchChange};
+use lnx_launcher::mods::{self, Mods};
 use lnx_launcher::play::{self, How, Launch, Outlook, SIZES, Shaders};
 use lnx_launcher::presets::{self, Preset};
 use lnx_launcher::report::{self, Report};
@@ -204,6 +205,7 @@ struct State {
     first_keys: (Vec<Action>, Vec<Tune>),
     key_names: &'static [(&'static str, u8)],
     wide: Wide,
+    mods: Mods,
     /// This package has an address for reports.
     can_send: bool,
     driver: Option<String>,
@@ -252,6 +254,7 @@ fn state() -> State {
         first_keys: (keys::actions(keys::SHIPPED), keys::tunes(keys::SHIPPED)),
         key_names: keys::NAMES,
         wide: Wide::default(),
+        mods: Mods::default(),
         can_send: false,
         driver: check::driver_advice(&check::drivers()),
         zipped: zipped(),
@@ -272,6 +275,7 @@ fn state() -> State {
     let bin = i.root.join("bin");
     s.wide = Wide { there: ultrawide::there(&bin), other: ultrawide::other(&bin) };
     s.can_send = report::address(&bin).is_some();
+    s.mods = mods::look(&bin, &read(&mods::settings(&bin)).unwrap_or_default().text);
     let file = |path: &Path, problem: &mut Option<String>| {
         read(path).map(|t| t.text).unwrap_or_else(|e| {
             *problem = Some(e);
@@ -306,12 +310,12 @@ fn art() -> tauri::ipc::Response {
 }
 
 #[tauri::command(async)]
-fn save(changes: Vec<Change>, switches: Vec<SwitchChange>, bound: Vec<Change>) -> Result<Option<String>, String> {
+fn save(changes: Vec<Change>, switches: Vec<SwitchChange>, bound: Vec<Change>, mods: Vec<Change>) -> Result<Option<String>, String> {
     let _one = APP.writing.lock().unwrap();
-    write(&install()?, &changes, &switches, &bound)
+    write(&install()?, &changes, &switches, &bound, &mods)
 }
 
-fn write(i: &Install, changes: &[Change], switches: &[SwitchChange], bound: &[Change]) -> Result<Option<String>, String> {
+fn write(i: &Install, changes: &[Change], switches: &[SwitchChange], bound: &[Change], mods: &[Change]) -> Result<Option<String>, String> {
     if busy(i) {
         return Err("the game is running and keeps its own copy of the settings: close it, then save".into());
     }
@@ -341,6 +345,13 @@ fn write(i: &Install, changes: &[Change], switches: &[SwitchChange], bound: &[Ch
         }
         file.text = keys::set(&file.text, bound)?;
         write.push((p.keys, file.encode()));
+    }
+    if !mods.is_empty() {
+        let bin = i.root.join("bin");
+        let path = mods::settings(&bin);
+        let file = read(&path)?;
+        let text = mods::set(&file.text, mods, &mods::look(&bin, &file.text))?;
+        write.push((path, Text { text, ..file }.encode()));
     }
     let made = store::commit(&i.script.home.join("launcher-backups"), &stamp(), &write)?;
     Ok(made.map(|d| d.display().to_string()))
@@ -531,6 +542,7 @@ fn open(what: String) -> Result<(), String> {
         "options" => Some(p.options),
         "keys" => Some(p.keys),
         "wide" => Some(i.root.join("bin").join("uw-options.ini")),
+        "mods" => Some(mods::folder(&i.root.join("bin"))).filter(|f| f.exists()).or(Some(i.root.join("bin"))),
         "report" => APP.report.lock().unwrap().as_ref().map(|r| r.dir.clone()),
         _ => None,
     };
@@ -717,7 +729,7 @@ fn import_pick() -> Result<Option<Import>, String> {
 fn import_go(file: PathBuf) -> Result<Option<String>, String> {
     let new = read_import(&file)?;
     let _one = APP.writing.lock().unwrap();
-    write(&install()?, &new.settings, &[], &new.keys)
+    write(&install()?, &new.settings, &[], &new.keys, &[])
 }
 
 // ---- Checks and fixes ----

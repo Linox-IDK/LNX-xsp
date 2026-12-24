@@ -47,7 +47,7 @@ $need = 'LNX-xsp.exe', 'options.ini', 'README.txt', 'LICENSE.txt', 'THIRD-PARTY-
 $missing = @($need | Where-Object { -not (Test-Path -LiteralPath (Join-Path $pkg $_)) })
 # One player's own files, never for others.
 $private = @(Get-ChildItem -LiteralPath $pkg -Recurse -Force | Where-Object {
-        $_.Name -in 'game-dir.txt', 'nvidia-profile-backup.txt', 'settings.ini', 'launcher-art', 'cache', 'saves', 'appdata', 'webhook.url' -or $_.Name -match '\.(cmd|bat|bak|log|pdb)$' })
+        $_.Name -in 'game-dir.txt', 'nvidia-profile-backup.txt', 'settings.ini', 'launcher-art', 'mods', 'cache', 'saves', 'appdata', 'webhook.url' -or $_.Name -match '\.(cmd|bat|bak|log|pdb)$' })
 if ($missing.Count -or $private.Count) {
     throw "not a package yet ($pkg).`n  missing: $($missing -join ', ')`n  does not belong: $(($private | ForEach-Object { $_.FullName.Substring($pkg.Length + 1) }) -join ', ')"
 }

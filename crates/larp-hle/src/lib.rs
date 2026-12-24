@@ -18,6 +18,7 @@ pub mod hookguard;
 mod joinwake;
 pub mod vehicle;
 pub mod modules;
+pub mod plugin;
 pub mod mouselook;
 mod registry;
 pub mod rainrange;
