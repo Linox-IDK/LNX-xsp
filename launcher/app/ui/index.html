@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>LNX-xsp</title>
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<div id="back" aria-hidden="true"><img id="art" alt=""><div id="shade"></div></div>
+
+<header data-tauri-drag-region>
+  <span class="mark" data-tauri-drag-region>LNX-XSP</span>
+  <nav id="tabs" role="tablist"></nav>
+  <span class="grow" data-tauri-drag-region></span>
+  <div id="window">
+    <button data-do="minimize" aria-label="Minimize"><i class="g min"></i></button>
+    <button data-do="toggleMaximize" aria-label="Maximize"><i class="g max"></i></button>
+    <button data-do="close" aria-label="Close"><i class="g x"></i></button>
+  </div>
+</header>
+
+<main id="page"></main>
+
+<div id="bar" hidden>
+  <span id="pending"></span>
+  <button class="plain" id="undo">Discard</button>
+  <button class="blade" id="save">Save changes</button>
+</div>
+<div id="toast" role="status"></div>
+<p id="credit" hidden></p>
+<div id="cut" aria-hidden="true"></div>
+</body>
+</html>
