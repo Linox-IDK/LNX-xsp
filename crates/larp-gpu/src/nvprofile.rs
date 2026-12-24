@@ -27,9 +27,9 @@
 //!   `NVAPI_INVALID_USER_PRIVILEGE` (-137, `nvapi_lite_common.h`), and the
 //!   game is not started as administrator. So the steps are also the
 //!   command `larp nvprofile` ([`command`]), whose exit code says whether
-//!   it needs those rights; the Windows package's `configure.cmd` runs it
-//!   as the user and, where it says so, again as administrator (one prompt
-//!   of Windows'), before the game is ever started. At each start the game
+//!   it needs those rights. The Windows package's launcher sets the same
+//!   with a script of its own, as administrator after asking (one prompt
+//!   of Windows'), before the game is started. At each start the game
 //!   takes the same steps ([`apply`]): with the setting there they read and
 //!   write nothing.
 //!
@@ -450,7 +450,7 @@ pub(crate) fn apply() {
             bit = format_args!("{BIT:#010x}"),
             why,
             "NVIDIA driver profile: the shader heap setting is not set, and writing it needs administrator rights: \
-             run `larp nvprofile` as administrator once (the package's configure.cmd does, with one prompt), or set \
+             run `larp nvprofile` as administrator once (or use the launcher: Tools, NVIDIA setting), or set \
              it by hand in this program's profile (NVIDIA Profile Inspector)"
         ),
         Outcome::Refused { why, needs_administrator: false } => tracing::warn!(

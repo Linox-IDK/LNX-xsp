@@ -12,22 +12,24 @@ You need an **NVIDIA RTX card (20 series or newer)**. GTX cards (1050, 1060, 166
 
 ### 2. Point LNX-xsp to your game
 
-You need your own Xbox Series game files for build **1.0.2.1**. Open the extracted launcher folder, double-click `configure.cmd`, and select the directory that directly contains the game's `MicrosoftGame.config`. The launcher reads the game's executable and title ID from that file. Keep the game files together.
+You need your own Xbox Series game files for build **1.0.2.1**. Start `LNX-xsp.exe` in the extracted folder, press **Choose the game**, and select the directory that directly contains the game's `MicrosoftGame.config`. The launcher reads the game's executable and title ID from that file. Keep the game files together.
 
-If you move the game files later, run `configure.cmd` again and select their new location. If configuration asks for a shader cache location, choose where the shaders should be stored. To change only the cache location later, close the game and run `change-cache.cmd` if included.
+If you move the game files later, choose their new location on the **Files** page. The launcher then asks where the shader cache goes. To move it later, close the game and use **Tools, Shaders**: every file is copied and checked before the old ones are removed. A folder that already holds a cache can be picked too.
+
+The launcher's window needs the Microsoft Edge WebView2 Runtime. Windows 11 has it, and so do most Windows 10 PCs. Without it the launcher says so and opens Microsoft's download page.
 
 ### 3. Start the game
 
-Double-click `play.cmd` to use the saved choices, or Series X at a resolution that fits your screen on first use. Run `choose-settings.cmd` to pick a different console or startup resolution. The game holds at its menu, taking no input, until every pipeline is compiled: minutes on the first start, seconds after. If the NVIDIA profile check asks for administrator approval, the request is for the driver's shader-heap setting.
+Pick the console and resolution on the **Play** page (they are kept) and press **Play**. The game holds at its menu, taking no input, until every pipeline is compiled: minutes on the first start, seconds after. If the driver's shader-heap setting is missing, the launcher says so and asks before Windows' administrator prompt.
 
 ### 4. Change settings and check performance
 
-- **F10** opens settings and key bindings. Use Up/Down to move, Left/Right to switch tabs, Enter to edit and Esc to close. In Keybinds, Enter starts binding, Delete clears it and Esc cancels the edit. If the Windows package shows Keybinds as disabled, set `keyboard = on` in its `options.ini` and restart. Start with the defaults and change one setting at a time. Restart when the menu says a setting takes effect on the next start.
+- **F10** opens settings and key bindings. Use Up/Down to move, Left/Right to switch tabs, Enter to edit and Esc to close. In Keybinds, Enter starts binding, Delete clears it and Esc cancels the edit. If the Windows package shows Keybinds as disabled, turn on **Mouse and keyboard** in the launcher (Settings, Start) and restart. Start with the defaults and change one setting at a time. Restart when the menu says a setting takes effect on the next start.
 - **F9** cycles the performance display. **FPS** counts rendered frames. **FG FPS** includes generated frames. The full view also shows 1% lows, **CPU (game)**, **limited by** (GPU or CPU / sync), **hitches /min**, RAM and VRAM; VRAM turns red when over budget (lower textures one step, then reflections). While DLSS frame generation is waiting to start, it says why.
 - **Frame generation:** DLSS FG on RTX 40/50, or **MVFG** on any card (F10 > Frame generator: mvfg, up to 4x).
 - **F2** frees the mouse pointer. **F6** toggles first-person view.
 
-See the [README](../README.md) for the available controls and for the fixes this fork adds. The fixes are switched in `bin\extra-env.txt`, one `LARP_NAME=value` per line: delete a line to turn that fix off, or start with `play-safe.cmd` to try without any of them. Back up your saves before changing versions or trying the weather fix.
+See the [README](../README.md) for the available controls and for the fixes this fork adds. The fixes are switched in `bin\extra-env.txt`, one `LARP_NAME=value` per line: delete a line to turn that fix off, or use **Safe start** in the launcher to try without any of them. Back up your saves before changing versions or trying the weather fix.
 
 ## Saves, settings, logs and cache
 
@@ -39,7 +41,7 @@ Windows packages can choose their own folders. Use the paths printed by the laun
 | F10 settings | `settings.ini` in the same title subfolder. |
 | Custom keyboard and mouse bindings | The active `bindings.ini` file, whose path is set by `LARP_MNK_BINDINGS` when configured. It can sit beside the launcher instead of in the data directory. |
 | Custom menu background | When `LARP_DATA_DIR` is set, back up `background.txt` in that directory and the image it points to. Also keep any `background.*` file the launcher uses beside its executable or in the parent folder. |
-| Logs | Use the path shown by the launcher. `send-logs.cmd` creates a local report ZIP on the Desktop. |
+| Logs | Use the path shown by the launcher. The **Log** page shows them, and **Tools, Report a problem** makes a ZIP of them. |
 | Shader cache | The cache directory reported by the launcher. Shaders can be rebuilt from the game files. |
 
 When no launcher overrides them, the Windows defaults are `%APPDATA%\GimzzyLarp\data` for saves and settings and `%LOCALAPPDATA%\larp\cache` for the cache. Saves that earlier builds left in `%LOCALAPPDATA%\larp\data` are copied to the new folder on the first start, if it does not exist yet. Packages can override them with `LARP_DATA_DIR` and `LARP_CACHE_DIR`.
@@ -48,7 +50,7 @@ When no launcher overrides them, the Windows defaults are `%APPDATA%\GimzzyLarp\
 
 1. Close the game and back up the active title data folder, including its saves and `settings.ini`. Back up your active `bindings.ini` and your custom menu background files separately if you use them.
 2. Read the [changelog](CHANGELOG.md). Build or extract the new version into a new folder. Keep your previous installation until you verify the upgrade.
-3. Reuse the existing data directory if the new launcher is configured to use it. If the launcher creates a different data directory, follow the package's migration instructions or restore the backed-up title folder there before playing. Restore the custom bindings and background to the locations used by the new launcher if those locations changed. Run `configure.cmd` if the new package needs the game path.
+3. Reuse the existing data directory if the new launcher is configured to use it. If the launcher creates a different data directory, follow the package's migration instructions or restore the backed-up title folder there before playing. Restore the custom bindings and background to the locations used by the new launcher if those locations changed. Choose the game folder again in the new launcher (Files).
 4. **Start with a fresh shader cache on each update unless the release notes say it can be reused.** Follow any cache instructions in the changelog. Select a new empty cache folder if the package allows it, and keep the previous cache for rollback. If the launcher requires the same cache path, move the old cache aside before restarting. The first run may compile shaders again.
 5. Check that your progress and F10 settings are visible in the new build before removing the old package or backup.
 
@@ -97,14 +99,25 @@ You need Windows 10 or 11 x64, Rust with the repository's pinned toolchain, the 
 
 For pull requests, see the [contribution guide](../CONTRIBUTING.md) for branch, testing and changelog requirements.
 
-The Windows `.cmd` files and PowerShell scripts are in [`launcher/`](../launcher/). To use the launchers with a source build, copy the contents of `launcher/` into a new folder. Put your compiled `larp.exe`, `D3D12` folder and any optional runtime DLLs in its `bin` folder. Copy `target/shader-replace` to `bin/shader-replace`. `launcher/` has the package's `options.ini` and `bin/bindings.ini`, so `keyboard = on` and mouse and keyboard work as in the package. `launcher/bin/extra-env.txt` turns on this fork's tested fixes. A release package, when there is one, also supplies runtime DLLs and text guides. Use the packaged files if you want its presets and runtime setup.
+### Make a Windows package
 
-To transfer settings between installations, run `export-settings.cmd`, then drag the exported INI onto `import-settings.cmd` with the game closed. The export includes shareable settings and available bindings. Resolution and the two MFG Unlocker switches are excluded, and game saves are backed up separately.
+[`launcher/`](../launcher/) has all of a package that is ours: the launcher's source (`app/`), the scripts it runs (`bin/launch.ps1`, `bin/game-config.ps1`, `bin/nvidia-profile.ps1`), `options.ini`, the shipped `bin/bindings.ini` and `bin/extra-env.txt`, and the package's `README.txt`. `package.ps1` builds the launcher and puts the package together, with the launcher as `LNX-xsp.exe` in its root: that is what players start.
+
+```powershell
+cargo build --release -p larp
+powershell -ExecutionPolicy Bypass -File launcher\package.ps1 -Version <version> -Runtime <folder> -Out <folder>
+```
+
+`-Runtime` is a folder with what is not ours, laid out as in `bin\`: `SDL3.dll`, `D3D12\D3D12Core.dll`, and the optional `dlss\` and `fsr\`. The script stops if a needed file is missing or a private one is in. The launcher uses the PC's own WebView2 Runtime, which is not in the package.
+
+To use the launcher with a source build and no package, build it (`cargo build --release` in `launcher/app`), copy it into a folder with `launcher/bin` and `launcher/options.ini`, and put your `larp.exe`, `D3D12` folder, `shader-replace` folder and any runtime DLLs in its `bin`.
+
+To take settings to another installation, use **Tools, Share settings**: it saves them as a file, and shows what a file would change before it is used. Resolution and the two MFG Unlocker switches are left out, and game saves are backed up separately.
 
 ## Get help
 
-If the Windows package includes `fix-gpu.cmd`, use it for GPU startup troubleshooting. On NVIDIA, `nvidia-profile.cmd` runs the package’s NVIDIA profile helper and may ask for administrator rights. These helpers are separate from `play.cmd`.
+If the game closes at once, open **Tools, Check this PC** in the launcher. It looks at Windows, the package's files, the graphics cards and their settings, and offers a button for what it can fix. **Tools, NVIDIA setting** sets the driver setting the game needs; it says what it changes and Windows asks for administrator rights.
 
 Check the [troubleshooting table](../README.md#troubleshooting). For help, ask on the [Discord server](https://discord.gg/sogatech).
 
-If the issue persists, use `send-logs.cmd` to create a report ZIP on your Desktop. Review the report before sharing it, then include your GPU, driver, the LNX-xsp commit, the lines of `bin\extra-env.txt` and steps to reproduce the issue. [Open an issue on GitHub](https://github.com/Linox-IDK/LNX-xsp/issues).
+If the issue persists, use **Tools, Report a problem** to make a report. Read it before you share it, then include your GPU, driver, the LNX-xsp commit, the lines of `bin\extra-env.txt` and steps to reproduce the issue. [Open an issue on GitHub](https://github.com/Linox-IDK/LNX-xsp/issues).

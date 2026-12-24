@@ -80,7 +80,7 @@ const START: &[StartOption] = &[
     StartOption {
         key: "keyboard",
         label: "Mouse and keyboard",
-        about: "Off if you play on a controller and want the mouse left alone. The keys are in bin\\bindings.ini.",
+        about: "Off if you play on a controller and want the mouse left alone. The keys are on the Keys page.",
         choices: &["on", "off"],
     },
     StartOption {

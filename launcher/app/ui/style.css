@@ -46,10 +46,10 @@ button:disabled { cursor: default; }
 
 /* ---- Top ---- */
 header { display: flex; align-items: stretch; height: 46px; flex: none; }
-.mark { font: italic 900 15px/46px var(--name); letter-spacing: .12em; color: var(--white); padding: 0 34px 0 28px; }
+.mark { font: italic 900 15px/46px var(--name); letter-spacing: .12em; color: var(--white); padding: 0 clamp(12px, 2vw, 34px) 0 28px; white-space: nowrap; }
 .grow { flex: 1; }
 #tabs { display: flex; gap: 2px; }
-#tabs button { position: relative; z-index: 0; padding: 0 22px; letter-spacing: .16em; font-size: 12px; font-weight: 600; color: var(--dim); text-transform: uppercase; }
+#tabs button { position: relative; z-index: 0; padding: 0 clamp(8px, 1.15vw, 20px); letter-spacing: .12em; font-size: 12px; font-weight: 600; color: var(--dim); text-transform: uppercase; }
 #tabs button::before { content: ""; position: absolute; inset: 8px 2px; transform: skewX(calc(var(--slant) * -1)); z-index: -1; }
 #tabs button b { font: 700 14px var(--kanji); letter-spacing: 0; margin-right: 9px; color: var(--muted); }
 #tabs button:hover { color: var(--white); }
@@ -67,7 +67,7 @@ header { display: flex; align-items: stretch; height: 46px; flex: none; }
 main { flex: 1; min-height: 0; position: relative; }
 
 /* ---- Play ---- */
-.play { height: 100%; width: min(440px, 46vw); padding: clamp(20px, 7vh, 84px) 0 30px 48px; display: flex; flex-direction: column; }
+.play { height: 100%; width: min(440px, 46vw); padding: clamp(20px, 7vh, 84px) 0 30px 48px; display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; }
 /* The name, cut in two along the blade. */
 .name { position: relative; height: 92px; margin-bottom: 6px; font: 800 76px/92px var(--title); letter-spacing: .02em; color: var(--white); white-space: nowrap; }
 .name span { position: absolute; inset: 0 -30px 0 -4px; }
@@ -167,6 +167,47 @@ input[type=range] { width: 176px; accent-color: var(--red); }
 .inner dd s { color: var(--dim); font-weight: 400; margin-right: 8px; }
 .inner .blade { margin-top: auto; align-self: flex-start; }
 
+/* ---- Keys ---- */
+.keys { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; max-width: 420px; }
+.key { display: inline-flex; align-items: center; border: 1px solid var(--line); background: #0b0a0e; color: var(--white); padding: 4px 4px 4px 12px; }
+.key button { padding: 0 8px; color: var(--muted); font-size: 16px; line-height: 1; }
+.key button:hover { color: var(--bright); }
+.keys > button { padding: 4px 14px; border: 1px dashed var(--muted); color: var(--dim); }
+.keys > button:hover:not(:disabled) { color: #fff; border-color: var(--bright); }
+
+/* ---- Tools, help ---- */
+.panel { overflow-y: auto; min-height: 0; padding: 0 12px 80px 14px; user-select: text; }
+.panel h2:first-child { margin-top: 6px; }
+.panel p { max-width: 66ch; margin-bottom: 12px; }
+.panel .tools { margin: 16px 0; }
+.found { list-style: none; padding: 0; max-width: 760px; }
+.found li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 9px 0; border-bottom: 1px solid #1d1a22; }
+.found i { width: 9px; height: 9px; justify-self: center; transform: rotate(45deg); border: 1px solid var(--muted); }
+.found i.good { background: var(--silver); border-color: var(--silver); }
+.found i.bad { background: var(--bright); border-color: var(--bright); }
+.found li.bad { color: var(--white); }
+label.ask { display: block; margin: 14px 0 6px; color: var(--white); font-weight: 600; }
+label.ask small { display: block; font-weight: 400; color: var(--dim); }
+textarea { display: block; width: 100%; max-width: 640px; min-height: 84px; resize: vertical; font: inherit; color: var(--white); padding: 8px 12px; border: 1px solid var(--line); background: #0b0a0e; user-select: text; }
+dl.sum { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 4px 14px; margin: 0 0 14px; max-width: 760px; font-size: 13px; }
+dl.sum dt { color: var(--dim); }
+dl.sum dd { margin: 0; overflow-wrap: anywhere; }
+dl.sum dd.bad { color: var(--bright); }
+
+/* ---- A question, before anything is changed or sent ---- */
+dialog { margin: auto; width: min(600px, 86vw); max-height: 84vh; padding: 26px 34px 24px; background: #121016; color: var(--silver); border: 0; border-top: 3px solid var(--bright); overflow: auto; }
+dialog::backdrop { background: #050407c9; }
+dialog h1 { font-size: 21px; margin-bottom: 12px; }
+dialog p { margin-bottom: 10px; }
+dialog dl.sum { max-height: 34vh; overflow: auto; margin-top: 8px; }
+dialog .foot { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 18px; }
+dialog .catch { display: grid; place-items: center; height: 120px; margin: 12px 0; border: 1px dashed var(--bright); color: var(--white); font: italic 900 18px var(--name); }
+
+#job { position: fixed; right: 26px; top: 54px; z-index: 5; display: flex; gap: 14px; align-items: center; padding: 9px 16px; background: #16131a; border-left: 3px solid var(--red); }
+progress { appearance: none; width: 170px; height: 5px; border: 0; background: #3a3442; }
+progress::-webkit-progress-bar { background: #3a3442; }
+progress::-webkit-progress-value { background: var(--bright); }
+
 /* ---- Log, files ---- */
 .tools { display: flex; gap: 10px; align-items: center; margin: 14px 0 10px; flex-wrap: wrap; }
 pre { flex: 1; min-height: 0; overflow: auto; margin-bottom: 22px; padding: 12px 14px; background: #08070a; border: 1px solid var(--line); font: 12px/1.55 "Cascadia Mono", Consolas, monospace; color: #b9b4bf; white-space: pre-wrap; word-break: break-word; user-select: text; }
@@ -201,5 +242,5 @@ td.miss { color: var(--bright); }
 #cut.go { animation: cut .33s ease-in-out; }
 @keyframes cut { 0% { opacity: 1; clip-path: inset(0 100% 0 0); } 50% { opacity: 1; clip-path: inset(0); } 100% { opacity: 1; clip-path: inset(0 0 0 100%); } }
 @media (prefers-reduced-motion: reduce) { *, *::after { animation: none !important; transition: none !important; } }
-@media (max-width: 1120px) { .sheet { width: 88%; } .name { font-size: 64px; } .inner { inset: 22px 66px 20px; } }
+@media (max-width: 1120px) { #tabs button b { display: none; } .sheet { width: 88%; } .name { font-size: 64px; } .inner { inset: 22px 66px 20px; } }
 @media (max-height: 700px) { .name { height: 74px; line-height: 74px; } .play { padding-top: 14px; } .draw { margin: 10px 0 18px -14px; } }

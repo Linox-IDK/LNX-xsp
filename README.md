@@ -19,7 +19,7 @@ The previous LNX-xsp code (the VIctory-based one) is kept on the [`deprecated`](
 
 ## What's new
 
-**LNX-xsp 1.2.0** (16 Dec 2026): DLSS 5 and a cleaner F10, with a ready-to-run Windows package on the [releases page](https://github.com/Linox-IDK/LNX-xsp/releases). The first start compiles shaders once (run `shaders.cmd` to see if it will).
+**LNX-xsp 1.2.0** (16 Dec 2026): DLSS 5 and a cleaner F10, with a ready-to-run Windows package on the [releases page](https://github.com/Linox-IDK/LNX-xsp/releases). The first start compiles shaders once (the launcher says if it will).
 
 - **DLSS 5 Neural Rendering (experimental, RTX 50):** NVIDIA's AI lighting and skin/material detail over the picture. F10 > Upscaling: turn it on, pick a **strength** (low to full) and a **quality** (full, balanced, fast: fast runs the AI on a smaller picture and keeps your full-size detail). Needs the upscaler on DLSS, frame generation off, and NVIDIA's `nvngx_dlssnr.dll` in `bin\dlss` (not shipped). Costs FPS.
 - **New F10 "Upscaling" tab:** upscaler, mode, sharpening, DLSS model, TAA, frame generation and DLSS 5 in one place. The ray tracing tab is now "RT".
@@ -102,12 +102,13 @@ No crash happened in any of these sessions.
 | Shoreline fringe fix, decoded zlib cache for zoom, empty heaps released on a worker | Vodka | `LARP_SHORELINE_FIX`, `LARP_INFLATE_CACHE_MB`, `LARP_HEAP_RELEASE_THREAD` | on |
 | Halo and outline fix for water (costs 0.5-0.9 GB of VRAM) | this fork | `LARP_ALIAS_OVERLAP_LIMIT=1`, F10 > LNX fixes | off |
 
-Every fix can also be turned on or off in game: **F10 > LNX fixes** (it takes effect at the next start). A fix marked "on" is on because a line in the shipped `bin\extra-env.txt` or a default turns it on. Delete the line, or set the switch shown, to go back to Gimzzy's behaviour. `play-safe.cmd` starts with every default switch off and ignores `extra-env.txt`.
+Every fix can also be turned on or off in game: **F10 > LNX fixes** (it takes effect at the next start). A fix marked "on" is on because a line in the shipped `bin\extra-env.txt` or a default turns it on. Delete the line, or set the switch shown, to go back to Gimzzy's behaviour. **Safe start** in the launcher starts with every default switch off and ignores `extra-env.txt`.
 
 ## Before you start
 
 - **Windows 10 or 11, 64-bit.**
 - **An NVIDIA RTX card (20 series or newer).** That is the tested GPU; AMD and Intel are untested. **GTX cards (1050, 1060, 1660 and others) are not supported:** they have no hardware ray tracing or mesh shaders, so crashes, black screens or very low FPS are expected there.
+- **Microsoft Edge WebView2 Runtime**, for the launcher's window. Windows 11 has it, and so do most Windows 10 PCs. Without it the launcher says so and opens [Microsoft's download page](https://developer.microsoft.com/microsoft-edge/webview2/).
 - **Your own Xbox Series game files, build 1.0.2.1.** Keep them together in one folder, with its `MicrosoftGame.config`.
 - **A backup of your saves.** This is an experimental build.
 
@@ -116,22 +117,29 @@ This repository has no game files, keys or assets, and never will.
 ## First launch
 
 1. Download the Windows package from the [releases page](https://github.com/Linox-IDK/LNX-xsp/releases) and extract it into a folder of its own (or build from source: see the [tutorial](docs/TUTORIAL.md#build-from-source)).
-2. Run `configure.cmd` and select the game's folder (the one with `MicrosoftGame.config`).
-3. Run `play.cmd`. The first start compiles every pipeline at the menu: the game takes no input until that is done (minutes on a cold cache, seconds after).
+2. Start **`LNX-xsp.exe`**, the launcher, and choose the game's folder (the one with `MicrosoftGame.config`) and a folder for the shader cache.
+3. Press **Play**. The first start compiles every pipeline at the menu: the game takes no input until that is done (minutes on a cold cache, seconds after).
 4. Press **F10** for settings and **F9** for performance.
 
-## Commands and keys
+## The launcher
 
-| Command or key | What it does |
+Everything is in `LNX-xsp.exe`. There are no `.cmd` files any more.
+
+| Page | What it does |
 | --- | --- |
-| `configure.cmd` | Selects the game folder. Run it again if you move the game. |
-| `play.cmd` / `play-quick.cmd` | Starts with the saved choices. |
-| `choose-settings.cmd` | Picks the console, startup resolution and optional ultrawide mod, then starts. |
-| `play-safe.cmd` | Starts with every default switch off and without `bin\extra-env.txt`. |
-| `change-cache.cmd` | Moves the shader cache. Close the game first. |
-| `fix-gpu.cmd` / `nvidia-profile.cmd` | GPU troubleshooting and the NVIDIA driver profile. |
-| `export-settings.cmd` / `import-settings.cmd` | Shares settings and key bindings as one file. |
-| `send-logs.cmd` | Makes a report ZIP on the Desktop for you to review and attach. |
+| **Play** | Starts the game: console, resolution, frame cap, intro video. Safe start (every default switch off, no `extra-env.txt`) and a start with a detailed log. |
+| **Settings**, **Presets** | Every option of the F10 menu, the start options, and the switches of `bin\extra-env.txt`. |
+| **Keys** | Key bindings for mouse and keyboard. |
+| **Tools** | Checks this PC and fixes what it safely can, the NVIDIA driver setting, shaders (will the next start build them, moving the cache), settings as a file to share, the ultrawide mod, and problem reports. |
+| **Log** | How the last runs and crashes went, and their logs without your names. |
+| **Files**, **Help** | Folders and versions, and what to do when something is wrong. |
+
+Anything that needs administrator rights asks first and says what it changes. Nothing is sent without a click and a second one to confirm.
+
+## Keys in the game
+
+| Key | What it does |
+| --- | --- |
 | **F2** | Frees the mouse pointer. |
 | **F6** | First-person view. |
 | **F9** | Performance overlay: full, compact, off. The full view shows FPS and 1% lows, game CPU use, whether the GPU or the CPU limits, hitches per minute, RAM and VRAM (red when over budget), and why frame generation is off while it waits. |
@@ -143,10 +151,10 @@ The F10 settings are listed in [`crates/larp-game/src/settings.rs`](crates/larp-
 
 | What you see | What to check |
 | --- | --- |
-| Launch fails after moving the game | Run `configure.cmd` and select the folder with `MicrosoftGame.config`. |
+| Launch fails after moving the game | Launcher, Files: choose the folder with `MicrosoftGame.config` again. |
 | First start stays at the menu | Pipelines are compiling. Leave it running. |
 | Dark blocks in shadows on foliage or clothes | Delete `LARP_TILED_SHADOWS=pairs` from `bin\extra-env.txt`. |
-| Anything new after updating | Try `play-safe.cmd`. If that fixes it, turn the switches back on one at a time. |
+| Anything new after updating | Try a safe start (launcher, Play). If that fixes it, turn the switches back on one at a time. |
 | Memory use rises in long sessions | Restart the game. |
 | F9 says OVER BUDGET, stutters, low 1% lows | Lower texture quality one step, then reflections (F10). |
 | GTX card: crash, black screen or very low FPS | GTX cards are not supported (no ray tracing or mesh shaders). An RTX 20 series or newer is needed. |
@@ -156,7 +164,7 @@ The F10 settings are listed in [`crates/larp-game/src/settings.rs`](crates/larp-
 
 For help with setup, settings or a problem, join the [Discord server](https://discord.gg/sogatech).
 
-For a bug report, run `send-logs.cmd` and [open an issue](https://github.com/Linox-IDK/LNX-xsp/issues). Give your GPU, driver, settings, the switches in `extra-env.txt` and the steps to reproduce. Review the ZIP for private paths first.
+For a bug report, use **Tools, Report a problem** in the launcher, save the zip and [open an issue](https://github.com/Linox-IDK/LNX-xsp/issues). Give your GPU, driver, settings, the switches in `extra-env.txt` and the steps to reproduce. Review the ZIP for private paths first.
 
 ## Build from source
 

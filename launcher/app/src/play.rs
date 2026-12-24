@@ -1,52 +1,88 @@
 //! Starting the game through the package's own script, so that a start from
-//! here and one from play.cmd are the same.
+//! here and one from the script itself are the same.
 
+use crate::docs;
 use crate::install::Install;
+use crate::log;
+use std::fs;
 use std::path::{Path, PathBuf};
 
-/// What a start is asked for besides the files: kept as menu.ps1 keeps it.
+/// What a start is asked for besides the files: kept in last-choice.txt.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Launch {
     pub series_s: bool,
     pub size: String,
+    /// The ultrawide mod.
+    #[serde(default)]
+    pub wide: bool,
+    /// Keep the game's intro video.
+    #[serde(default)]
+    pub intro: bool,
 }
 
 impl Default for Launch {
     fn default() -> Self {
-        Launch { series_s: true, size: "1920x1080".into() }
+        Launch { series_s: true, size: "1920x1080".into(), wide: false, intro: false }
     }
 }
 
-/// The sizes the game has, as menu.ps1 lists them.
+/// The sizes the game has.
 pub const SIZES: &[&str] = &[
     "3840x2160", "7680x2160", "5120x2160", "5120x1440", "3440x1440", "2560x1080", "3840x2400", "2880x1800", "2560x1600",
     "2560x1440", "1920x1200", "1920x1080", "1664x936", "1280x720",
 ];
 
 impl Launch {
-    /// From last-choice.txt: `console;size;ultrawide mod`.
+    /// From last-choice.txt: `console;size;ultrawide mod`, and `;1` more to
+    /// keep the intro video. 0 is Series X, and the mod on.
     pub fn parse(text: &str) -> Option<Launch> {
         let mut parts = text.trim_start_matches('\u{FEFF}').lines().next()?.trim().split(';');
         let (console, size) = (parts.next()?, parts.next()?);
-        SIZES.contains(&size).then(|| Launch { series_s: console == "1", size: size.to_owned() })
+        let (wide, intro) = (parts.next() == Some("0"), parts.next() == Some("1"));
+        SIZES.contains(&size).then(|| Launch { series_s: console == "1", size: size.to_owned(), wide, intro })
     }
 
-    /// The line for last-choice.txt; what it said of the ultrawide mod stays.
-    pub fn line(&self, before: &str) -> String {
-        let ultrawide = before.trim().split(';').nth(2).filter(|u| *u == "0").unwrap_or("1");
-        format!("{};{};{ultrawide}", u8::from(self.series_s), self.size)
+    /// The line for last-choice.txt.
+    pub fn line(&self) -> String {
+        format!("{};{};{}{}", u8::from(self.series_s), self.size, u8::from(!self.wide), if self.intro { ";1" } else { "" })
+    }
+
+    /// The mod and the game's own ultrawide sizes clash: with it on, only a 16:9 size is passed.
+    fn size_to_pass(&self) -> bool {
+        let (w, h) = self.size.split_once('x').and_then(|(w, h)| Some((w.parse::<f32>().ok()?, h.parse::<f32>().ok()?))).unwrap_or((16.0, 9.0));
+        !self.wide || (w / h - 16.0 / 9.0).abs() <= 0.02
     }
 }
 
+/// How this one start differs from the usual.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum How {
+    Usual,
+    /// Without the extra switches and the ultrawide mod.
+    Safe,
+    /// With everything in the log.
+    Detailed,
+}
+
 /// The arguments for powershell.exe.
-pub fn arguments(install: &Install, launch: &Launch, safe: bool) -> Result<Vec<String>, String> {
+pub fn arguments(install: &Install, launch: &Launch, how: How) -> Result<Vec<String>, String> {
     if !SIZES.contains(&launch.size.as_str()) {
         return Err(format!("{} is not a size the game has", launch.size));
     }
     let script = install.root.join("bin").join("launch.ps1").display().to_string();
     let mut args: Vec<String> =
-        ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", &script, "-Resolution", &launch.size].map(String::from).into();
-    if safe {
+        ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", &script].map(String::from).into();
+    if how == How::Safe || launch.size_to_pass() {
+        args.extend(["-Resolution".into(), launch.size.clone()]);
+    }
+    if how == How::Detailed {
+        args.push("-Diag".into());
+    }
+    if launch.intro {
+        args.push("-Intro".into());
+    }
+    if how == How::Safe {
         if !install.script.safe {
             return Err("this package's start script has no safe start".into());
         }
@@ -83,6 +119,66 @@ pub fn pipelines_left(tail: &str) -> Option<u32> {
     tail.lines().rev().find_map(|l| l.split_once(" without a host pipeline (")?.1.split_once(" being made)")?.0.parse().ok())
 }
 
+/// The switches that change the translated shaders: another value of one
+/// builds them all again.
+fn shader_switches(env: &str) -> Vec<String> {
+    const WHOLE: [&str; 6] = ["LEGACY_MUL", "DEPTH_OF_FIELD", "DARK_EDGES", "HEAT_HAZE", "SAMPLER_ORDER", "VODKA_SHADERS"];
+    const START: [&str; 4] = ["SHADER_", "F16_", "WAVE", "NO_"];
+    let mut all: Vec<String> = docs::switches(env)
+        .into_iter()
+        .filter(|s| s.on)
+        .filter(|s| {
+            let name = s.name.split_once('_').map_or("", |(_, n)| n);
+            WHOLE.contains(&name) || START.iter().any(|p| name.starts_with(p))
+        })
+        .map(|s| format!("{}={}", s.name, s.value))
+        .collect();
+    all.sort();
+    all
+}
+
+/// What the next start will do about shaders, and why.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Outlook {
+    pub shaders: Shaders,
+    pub why: String,
+    pub switches: Vec<String>,
+}
+
+/// `env` is extra-env.txt; `kept` remembers its shader switches as of the
+/// last finished build.
+pub fn outlook(cache: &Path, exe: &Path, env: &Path, kept: &Path) -> Outlook {
+    let time = |p: &Path| p.metadata().and_then(|m| m.modified()).ok();
+    let switches = shader_switches(&fs::read_to_string(env).unwrap_or_default());
+    let line = switches.join("\n");
+    let before = fs::read_to_string(kept).ok().map(|k| k.trim().replace("\r\n", "\n"));
+    let (shaders, why) = match shaders(cache, exe) {
+        Shaders::Cold => (Shaders::Cold, "No finished build is on record in this folder. Plan about 30 minutes for the first start."),
+        Shaders::Maybe => (Shaders::Maybe, "The program is newer than the last finished build. It builds again only if the shaders changed."),
+        // Unchanged since the build ended: these are the ones it was made with.
+        Shaders::Ready if time(env) <= time(&cache.join("shaders-ready.txt")) => {
+            if before.as_ref() != Some(&line) {
+                let _ = fs::write(kept, &line);
+            }
+            (Shaders::Ready, "Every shader is built. No long wait.")
+        }
+        Shaders::Ready => match before {
+            Some(k) if k == line => (Shaders::Ready, "Every shader is built. No long wait."),
+            Some(_) => (Shaders::Cold, "A switch that changes the shaders was changed, so they are all built again."),
+            None => (Shaders::Maybe, "The switches changed after the last build. If one of them changes the shaders, they are built again."),
+        },
+    };
+    Outlook { shaders, why: why.into(), switches }
+}
+
+/// Minutes until the shaders are built, from how fast they went in the last minute or more.
+pub fn minutes_left(tail: &str) -> Option<u32> {
+    let mut points = tail.lines().rev().filter_map(|l| Some((log::seconds(l)?, i64::from(pipelines_left(l)?))));
+    let (now, left) = points.next()?;
+    let (then, more) = points.find(|(t, _)| now - t >= 60)?;
+    (more > left).then(|| ((left * (now - then)) as f64 / ((more - left) * 60) as f64).ceil() as u32)
+}
+
 pub fn exe(install: &Install) -> PathBuf {
     install.root.join("bin").join("larp.exe")
 }
@@ -91,14 +187,15 @@ pub fn exe(install: &Install) -> PathBuf {
 mod tests {
     use super::*;
     use crate::install::Script;
-    use std::fs;
 
     #[test]
-    fn the_last_choice_is_shared_with_the_menu_script() {
+    fn the_last_choice_is_kept_in_one_line() {
         let l = Launch::parse("0;2560x1440;0\r\n").unwrap();
-        assert_eq!(l, Launch { series_s: false, size: "2560x1440".into() });
-        assert_eq!(Launch { series_s: true, ..l }.line("0;2560x1440;0"), "1;2560x1440;0");
-        assert_eq!(Launch::default().line(""), "1;1920x1080;1");
+        assert_eq!(l, Launch { series_s: false, size: "2560x1440".into(), wide: true, intro: false });
+        assert_eq!(l.line(), "0;2560x1440;0");
+        let l = Launch { intro: true, ..Launch::default() };
+        assert_eq!(l.line(), "1;1920x1080;1;1");
+        assert_eq!(Launch::parse(&l.line()), Some(l));
         assert_eq!(Launch::parse("1;'; calc;1"), None);
         assert_eq!(Launch::parse(""), None);
     }
@@ -108,14 +205,17 @@ mod tests {
         let root = PathBuf::from(r"D:\a b");
         let script = Script { home: root.clone(), cache_pick: root.join("c"), rate_from_options: false, rates: vec![], options: vec![], safe: false };
         let i = Install { root, script };
-        let a = arguments(&i, &Launch::default(), false).unwrap();
+        let a = arguments(&i, &Launch::default(), How::Usual).unwrap();
         assert_eq!(a.last().unwrap(), "-SeriesS");
         assert!(a.windows(2).any(|w| w == ["-File", r"D:\a b\bin\launch.ps1"]));
         assert!(a.windows(2).any(|w| w == ["-Resolution", "1920x1080"]));
-        let x = arguments(&i, &Launch { series_s: false, size: "1280x720".into() }, false).unwrap();
+        let x = arguments(&i, &Launch { series_s: false, size: "1280x720".into(), wide: true, intro: true }, How::Detailed).unwrap();
         assert!(!x.contains(&"-SeriesS".to_owned()));
-        assert!(arguments(&i, &Launch { series_s: false, size: "1;2".into() }, false).is_err());
-        assert!(arguments(&i, &Launch::default(), true).is_err(), "the script has no -Safe");
+        assert_eq!(x[x.len() - 4..], ["-Resolution", "1280x720", "-Diag", "-Intro"]);
+        let y = arguments(&i, &Launch { size: "3440x1440".into(), wide: true, ..Launch::default() }, How::Usual).unwrap();
+        assert!(!y.contains(&"-Resolution".to_owned()), "the mod sets the size");
+        assert!(arguments(&i, &Launch { size: "1;2".into(), ..Launch::default() }, How::Usual).is_err());
+        assert!(arguments(&i, &Launch::default(), How::Safe).is_err(), "the script has no -Safe");
     }
 
     #[test]
@@ -137,5 +237,42 @@ mod tests {
         let log = "0 without a host pipeline (93798 being made), 0\nx\n0 without a host pipeline (47273 being made), 0\ny";
         assert_eq!(pipelines_left(log), Some(47273));
         assert_eq!(pipelines_left("x"), None);
+    }
+
+    #[test]
+    fn a_changed_shader_switch_means_a_new_build() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = |n: &str| dir.path().join(n);
+        let at = |f: &str, s: u64| {
+            let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000 + s);
+            fs::File::options().write(true).open(p(f)).unwrap().set_modified(time).unwrap();
+        };
+        for (f, text) in [("larp.exe", ""), ("env", "LARP_LEGACY_MUL=near\nLNX_VRAM=1\n#LARP_NO_X=1\n")] {
+            fs::write(p(f), text).unwrap();
+            at(f, 0);
+        }
+        let look = || outlook(dir.path(), &p("larp.exe"), &p("env"), &p("kept"));
+        assert_eq!(look().shaders, Shaders::Cold);
+        fs::write(p("shaders-ready.txt"), "").unwrap();
+        at("shaders-ready.txt", 10);
+        assert_eq!((look().shaders, look().switches), (Shaders::Ready, vec!["LARP_LEGACY_MUL=near".into()]));
+        fs::write(p("env"), "LARP_LEGACY_MUL=near\nLNX_VRAM=report\n").unwrap();
+        at("env", 20);
+        assert_eq!(look().shaders, Shaders::Ready, "not a shader switch");
+        fs::write(p("env"), "LARP_LEGACY_MUL=exact\n").unwrap();
+        at("env", 30);
+        assert_eq!(look().shaders, Shaders::Cold);
+        at("shaders-ready.txt", 40);
+        assert_eq!(look().shaders, Shaders::Ready, "built since");
+        assert_eq!(fs::read_to_string(p("kept")).unwrap(), "LARP_LEGACY_MUL=exact");
+    }
+
+    #[test]
+    fn the_time_left_follows_the_pace() {
+        let line = |m: u32, s: u32, left: u32| format!("2026-01-01T10:{m:02}:{s:02}.5Z INFO 0 without a host pipeline ({left} being made), 0\n");
+        let log = line(0, 0, 9000) + &line(0, 30, 8000) + "x\n" + &line(1, 30, 6000);
+        assert_eq!(minutes_left(&log), Some(3));
+        assert_eq!(minutes_left(&line(0, 0, 10)), None);
+        assert_eq!(minutes_left(&(line(0, 0, 10) + &line(2, 0, 10))), None, "it stands still");
     }
 }
