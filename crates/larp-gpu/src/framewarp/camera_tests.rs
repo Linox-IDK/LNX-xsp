@@ -7,19 +7,23 @@ fn camera_controls_default_to_full_and_reject_nonfinite_values() {
         orbit: 1.0,
         stick_pitch: 1.0,
     };
-    assert_eq!(CameraTuning::parse(None, None), full);
+    assert_eq!(CameraTuning::parse(None, None, false), full);
+    // In place unless asked, as a movement shows near things twice.
+    let turned = CameraTuning { orbit: 0.0, stick_pitch: 1.0 };
+    assert_eq!(CameraTuning::parse(None, None, true), turned);
+    assert_eq!(CameraTuning::parse(Some("1"), None, true), full);
     for invalid in ["", "bad", "NaN", "inf", "-inf", "1e999"] {
-        assert_eq!(CameraTuning::parse(Some(invalid), Some(invalid)), full);
+        assert_eq!(CameraTuning::parse(Some(invalid), Some(invalid), false), full);
     }
     assert_eq!(
-        CameraTuning::parse(Some(" -0.4 "), Some("2")),
+        CameraTuning::parse(Some(" -0.4 "), Some("2"), false),
         CameraTuning {
             orbit: 0.0,
             stick_pitch: 1.0
         }
     );
     assert_eq!(
-        CameraTuning::parse(Some(" 0.25 "), Some("-1")),
+        CameraTuning::parse(Some(" 0.25 "), Some("-1"), false),
         CameraTuning {
             orbit: 0.25,
             stick_pitch: 0.0
@@ -32,7 +36,7 @@ const NOW: u64 = 33_000_000;
 // Start with a level, stationary camera and calibrated devices. Both pending
 // polls and the held stick contribute to the first predicted turn.
 fn pose(orbit: Option<&str>, pitch: Option<&str>) -> (PoseTracker, View, ConsumedInput) {
-    let mut tracker = PoseTracker::new(CameraTuning::parse(orbit, pitch));
+    let mut tracker = PoseTracker::new(CameraTuning::parse(orbit, pitch, false));
     let view = test_view([5.0, 2.0, 1.0], 0.0, 0.0);
     let c = ConsumedInput {
         frame_ns: 30_000_000,

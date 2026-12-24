@@ -25,6 +25,7 @@ use windows::core::Interface;
 use crate::dlssfg::View;
 use crate::host::Host;
 
+mod edges;
 pub(crate) mod field;
 mod margin;
 
@@ -76,15 +77,30 @@ struct CameraTuning {
 }
 
 impl CameraTuning {
-    fn parse(orbit: Option<&str>, stick_pitch: Option<&str>) -> Self {
-        fn fraction(value: Option<&str>) -> f64 {
+    /// Without `orbit` the camera turns in place, or orbits in full with `LNX_FRAME_WARP_HOLES=0`
+    /// ([`one_outline`]).
+    fn parse(orbit: Option<&str>, stick_pitch: Option<&str>, one_outline: bool) -> Self {
+        fn fraction(value: Option<&str>, unset: f64) -> f64 {
             value
                 .and_then(|v| v.trim().parse::<f64>().ok())
                 .filter(|v| v.is_finite())
-                .map_or(1.0, |v| v.clamp(0.0, 1.0))
+                .map_or(unset, |v| v.clamp(0.0, 1.0))
         }
-        Self { orbit: fraction(orbit), stick_pitch: fraction(stick_pitch) }
+        Self { orbit: fraction(orbit, if one_outline { 0.0 } else { 1.0 }), stick_pitch: fraction(stick_pitch, 1.0) }
     }
+}
+
+/// `LNX_FRAME_WARP_HOLES=0` turns off what keeps the warped picture from showing things twice:
+///
+/// - The camera is turned in place, not moved around the character. Moved, near things shift by
+///   another amount than what is behind them, and the model fills the gap that opens beside them
+///   with their own pixels: an arm's outline stands there twice, a turn's width apart (seen with
+///   coordinates as colours, `ngx_tests`). Turned in place everything shifts alike and no gap
+///   opens. `LNX_FRAME_WARP_ORBIT=0..1` still brings the movement back in part or whole.
+/// - The strip along the border that the turn brings in is filled ([`edges`]).
+fn one_outline() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LNX_FRAME_WARP_HOLES").map_or(true, |v| v.trim() != "0"))
 }
 
 /// Tunables (initialized once from `LNX_FRAME_WARP_*`, live-updatable).
@@ -302,8 +318,8 @@ fn camera_tuning() -> &'static CameraTuning {
         }
         let orbit = std::env::var("LNX_FRAME_WARP_ORBIT").ok();
         let pitch = std::env::var("LNX_FRAME_WARP_PITCH").ok();
-        let tuning = CameraTuning::parse(orbit.as_deref(), pitch.as_deref());
-        if orbit.is_some() || pitch.is_some() {
+        let tuning = CameraTuning::parse(orbit.as_deref(), pitch.as_deref(), one_outline());
+        if orbit.is_some() || pitch.is_some() || !one_outline() {
             tracing::info!(orbit = tuning.orbit, stick_pitch = tuning.stick_pitch, "frame warp: camera tuning");
         }
         tuning
@@ -1584,10 +1600,12 @@ pub(crate) struct WarpWork {
     pub(crate) output: Option<ID3D12Resource>,
     filtered: Option<ID3D12Resource>,
     margin: Option<margin::Hold>,
+    edges: Option<edges::Hold>,
 }
 
 struct FrameWarpEngine {
     margin: margin::Margin,
+    edges: edges::Edges,
     ngx: Option<NgxLatewarpState>,
     ngx_tried: bool,
     output: Option<ID3D12Resource>,
@@ -1607,6 +1625,7 @@ impl FrameWarpEngine {
     fn new() -> Self {
         Self {
             margin: margin::Margin::default(),
+            edges: edges::Edges::default(),
             ngx: None,
             ngx_tried: false,
             output: None,
@@ -1872,7 +1891,7 @@ pub(crate) fn record_warp(
         work.margin = Some(hold);
         ok
     } else if let Some(ngx) = eng.ngx.as_mut() {
-        ngx.evaluate(
+        let ok = ngx.evaluate(
             list,
             hudless_tex,
             &inputs.depth,
@@ -1882,7 +1901,12 @@ pub(crate) fn record_warp(
             inputs.depth_inverted,
             &target_view,
             &inputs.view,
-        )
+        );
+        if ok && one_outline() {
+            let turned = orbit_view(&inputs.view, dyaw, dpitch, 0.0);
+            work.edges = eng.edges.record(&host.device, list, hudless_tex, &output, out_size, color_fmt, &turned, &inputs.view);
+        }
+        ok
     } else {
         false
     };
@@ -1970,6 +1994,9 @@ mod present_tests {
 
 #[cfg(test)]
 mod camera_tests;
+
+#[cfg(test)]
+mod ngx_tests;
 
 #[cfg(test)]
 mod tests {
@@ -2112,7 +2139,7 @@ mod tests {
 
     #[test]
     fn delayed_input_never_rewinds_past_the_consumed_packet() {
-        let mut t = PoseTracker::new(CameraTuning::parse(None, None));
+        let mut t = PoseTracker::new(CameraTuning::parse(None, None, false));
         t.push_mouse(10, 3, 5);
         t.consume_mouse(11);
         let base = t.consumed;
@@ -2126,7 +2153,7 @@ mod tests {
 
     #[test]
     fn missed_present_discards_prediction_even_within_the_camera_time_limit() {
-        let mut tracker = PoseTracker::new(CameraTuning::parse(None, None));
+        let mut tracker = PoseTracker::new(CameraTuning::parse(None, None, false));
         let v = test_view([0.0; 3], 0.0, 0.0);
         let c = ConsumedInput { first: true, frame_ns: 10_000_000, ..Default::default() };
         tracker.predict(&v, c, c.frame_ns, 0, false);
@@ -2144,7 +2171,7 @@ mod tests {
 
     #[test]
     fn newer_view_consumes_its_input_once_and_cuts_clear_prediction() {
-        let mut tracker = PoseTracker::new(CameraTuning::parse(None, None));
+        let mut tracker = PoseTracker::new(CameraTuning::parse(None, None, false));
         let v = test_view([0.0; 3], 0.0, 0.0);
         let c = ConsumedInput { first: true, frame_ns: 10_000_000, mouse_ts: 9_000_000,
             scale: [0.001, -0.001], ..Default::default() };
