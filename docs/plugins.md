@@ -43,7 +43,7 @@ The **Mods** page never loads the DLL. It reads `Acheron.json` beside it for the
 
 ## Testing a plugin
 
-`LNX_PLUGIN_DLL=<path>` makes the test `a_real_plugin_starts_and_opens` load it, open its menu and close it, without running the title:
+`LNX_PLUGIN_DLL=<path>` makes the test `a_real_plugin_starts_and_opens` load it, open its menu and close it, without running the title. With `LNX_TITLE_EXE=<the title's program>` and `LNX_IMAGES=<a folder for its copy>` the plugin finds the title in memory as in a run, changed by the loader:
 
 - `LNX_PANEL_SHOTS=<folder>` saves its pages as bitmaps.
 - `LNX_TITLE_EXE=<path>` gives the plugin the title's program to check, mapped but not run. Its folder is where `title_picture` looks.
