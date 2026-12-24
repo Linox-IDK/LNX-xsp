@@ -1,0 +1,155 @@
+# Credits
+
+What LNX-xsp owes to others: every outside source of what was added since version 1.2.0 on the main branch, and
+where the replacement shaders come from. Older parts are credited in the [README](../README.md#credits), the
+[changelog](CHANGELOG.md), the [third-party notices](THIRD-PARTY-NOTICES.txt) and the source files.
+
+Three words are used with care:
+
+- **Taken**: files or code of the other project are in this repository, changed or not.
+- **Learned**: the idea, the method or the finding is theirs; the code here was written for LNX-xsp.
+- **Used**: a library or tool this program is built with or loads.
+
+Projects are named by the handle they are published under. The licence is the one the project's own files state.
+What could not be established is [listed at the end](#not-established), not guessed.
+
+## Projects
+
+| Project | By | Licence | Where |
+|---|---|---|---|
+| Gimzzy Larp V4.5.2, the base of this program | GIMZZY | GPL-3.0-or-later | [notice](COPYRIGHT-GIMZZY.txt) |
+| larp / LarpCity | larpcity and contributors | GPL-3.0-or-later | `larpcity/larp` |
+| VODKA | skuza-oss and contributors | GPL-3.0-or-later | `skuza-oss/vodka` |
+| larp-more-better (LMB, LarpMoreBetter) | larp-more-better, on larp-frontier by CuddlyBlanket | GPL-3.0-or-later | `larp-more-better/larp-more-better` |
+| VIctory Bogdy | victory-bogdy | **GPL-3.0-only** | `victory-bogdy/victory-bogdy` |
+| PengVIn | PengVIn project (`joshdude/PengVIn`, `lobomfz/pengvin`) | GPL-3.0-or-later | as named |
+| vodka-fw, a frame warp patch for VODKA | tomk134 | GPL-3.0-or-later | `tomk134/vodka-fw` |
+| reflex2-framewarp-reshade | chasmlol | [not established](#not-established) | `chasmlol/reflex2-framewarp-reshade` |
+| SHADDER | shadder6 | GPL-3.0-or-later | `shadder6/SHADDER` |
+
+VIctory Bogdy is offered under version 3 of the GPL only. Code taken from it (the frame warp) is therefore under
+version 3 only here too, and so is a program built with it, whatever "or later" other files say.
+
+## Taken
+
+### Frame warp (`frame_warp`, `LNX_FRAME_WARP`)
+
+Files: `crates/larp-gpu/src/framewarp.rs`, `framewarp/field.rs`, `framewarp/margin.rs` and their tests.
+
+- **VIctory Bogdy** (GPL-3.0-only): the module as a whole. It is close to VODKA's module of the same name; `field.rs`
+  is the same in both but for names.
+- **tomk134/vodka-fw** v0.7.0-fw4, `02792df` (GPL-3.0-or-later): the camera controls, the mirrored borders
+  (`margin.rs`) and the distortion field (`field.rs`), which came with the module.
+- **chasmlol/reflex2-framewarp-reshade**: the online axis calibrator with its trust gate, which came with the module.
+- **NVIDIA**: the frame warp itself is NVIDIA's `nvngx_latewarp.dll`, not shipped here. The field follows the
+  Streamline 2.14.16 programming guide.
+
+Written for LNX-xsp: the wiring to the frames shown, the filled border (`edges.rs`), the steady lead (`steady.rs`)
+and the measurements. The three ideas of the steady lead were reached first by larp-more-better and VODKA, both after
+tomk134/vodka-fw.
+
+### Road without rings under headlights
+
+- **VODKA** `1951ae2f` (GPL-3.0-or-later): `shaders/replace/d4f7cbbbf181e452.pixel.hlsl`. Comments were added here;
+  the program is theirs.
+
+## Learned
+
+From commit messages and source comments. For anisotropic filtering, the list scratch and the copy heaps these name no
+source; our working notes, written before that work, do.
+
+| Feature | From | What |
+|---|---|---|
+| FPS mode (`LNX_FPS_MODE`) | VIctory Bogdy, after upstream larp #2563 | the idea, the factors and the addresses of the density functions |
+| Hair shadow in the sun (`LNX_HAIR_SHADOWS`) | larp-more-better (`hair.rs`, its issue 12) | the finding of the draw flag the shadow hangs on; patched another way here |
+| Textures discarded read zero (`LNX_ALIAS_ZERO`, `LNX_ALIAS_ZERO_MIPS`) | larp-more-better and VIctory Bogdy; Bogdy's notice credits larp #6026 and #6271 (aptenstudio, yahiake, mihalij and another) | that such textures must read zero, and mip by mip |
+| Which of them need it | PengVIn | its measurements of each class of texture |
+| Exact multiply for reflection filters (`LNX_REFLECT_EXACT`) | larp-more-better | which 57 programs these are |
+| Values taken out of a loop (`LNX_UNIFORM_LOOPS`) | VODKA and larp-more-better | comparing with their analysis showed the fault |
+| First bind of a pipeline (`LNX_FIRST_BIND_LOCK`) | VODKA `42d8d128` | the driver fault and the way around it |
+| Streaming in order (`LNX_STREAM_FIFO`) | VODKA `e06be485` | the fault and the fix |
+| Texture repair (`LNX_MIP_REPAIR`) | larp-more-better, from VODKA #4020 by Htaie | the method |
+| 16-bit depth bias (`LNX_D16_BIAS`) | larp-more-better, which credits "Beer" | the method |
+| Compacted ray tracing structures (`LNX_RT_COMPACT`) | larp-more-better | the method |
+| One-tap point samplers (`LNX_ONE_TAP_POINT`) | larp-more-better and VODKA | the idea |
+| Anisotropic filtering (`LNX_ANISO`) | VIctory Bogdy | the idea of the option |
+| Frame pacing (`LNX_FRAME_PACING`) | VODKA (its pacer names MiB119 and LarpedChimera, #2566) | the need for one; the controller here is another |
+| Unused list scratch goes back (`LNX_SCRATCH_TRIM`), empty copy heaps go back (`LNX_SLAB_TRIM`) | VIctory Bogdy | the idea |
+| Six replacement shaders no longer used (`LNX_WITHDRAWN_SHADERS`) | VODKA issues 16, 31, 63, 109, 663, 675 | that their authors withdrew them, and why |
+
+## Replacement shaders
+
+None of the shader files under `shaders/` carries a licence or copyright header. They came with GPL-3.0 projects and
+are kept under that licence. Hashes are the file names without the stage.
+
+| Files | From |
+|---|---|
+| `replace/`: `0908c3a85098c08c`, `2d0cace65bc05bb2`, `2dc364df5d3278b8`, `34fb51b8a0312e82`, `43e24028d4a1faef`, `43fc2af1f70920f1`, `6539386abadf88c7`, `64ea0f3428db6a24`, `6697dff15287e544`, `940c2635dc1312f4`, `a25ed0e3d4d521ba`, `b1317a69b11072be`, `f0c91b4d2578f5bf` | VODKA 0.7, seen by way of SHADDER |
+| `replace/d4f7cbbbf181e452` | VODKA `1951ae2f` (above) |
+| `replace/eae3498e6553afa8` | LarpCity #4602, by the changelog |
+| `replace/7c649c422f6208e4`, `c4183d3cbee28e8e`, `b96880482a17f632`: only their guards against values that are not finite | upstream larp #1418, as VODKA ported it |
+| `replace-vodka/`: all files | VODKA. Its changelog names four of the mesh programs (`89a622617919c92a`, `a6a6702e5c2a8ba9`, `adc5c689b0552cc2`, `b7a81f5b96f4ca93`) as its own from 0.4.6, withdrawn since |
+| `replace/`: the rest, with their `.views` and `.interface` files and the README | the larp and Gimzzy base this program was made from |
+
+The README of that folder says how they are made: by hand, or from the translation of the program they replace.
+
+## Used
+
+### Upscaling and frame generation
+
+None of these vendors' libraries is in this repository.
+
+| What | By | Licence and use |
+|---|---|---|
+| DLSS (Super Resolution, Ray Reconstruction, Frame Generation, Neural Rendering), Reflex, frame warp, Streamline | NVIDIA | NVIDIA's own terms; loaded at run time |
+| FidelityFX: FSR upscaling and frame generation | AMD | AMD's terms; loaded at run time |
+| XeSS (`upscaler = xess`) | Intel | Intel's terms; the player adds `libxess.dll`. `xess.rs` declares the interface of Intel's `xess.h` and `xess_d3d12.h` again in Rust and follows its developer guide |
+| NVIDIA Image Scaling | NVIDIA | MIT; source in `crates/larp-gpu/src/nis` |
+
+Raw reflections (`LNX_RAW_REFLECTIONS`) are cleaned by NVIDIA's Ray Reconstruction. For the idea see
+[below](#not-established).
+
+### The launcher
+
+| What | Licence |
+|---|---|
+| Tauri (`tauri`, `tauri-build`, `wry`) | Apache-2.0 or MIT |
+| `tao` | Apache-2.0 |
+| `rfd`, `webview2-com` | MIT |
+| `serde`, `serde_json`, `regex`, `windows`, `tempfile` (tests) | MIT or Apache-2.0 |
+| Microsoft Edge WebView2, part of Windows | Microsoft's terms |
+
+The other crates are in `launcher/app/Cargo.lock`, each under its own licence. The page uses no web framework. The
+launcher's code, page and icon were made for LNX-xsp.
+
+### Fonts
+
+No font file is in this repository or in a package. The launcher and the panels over the game ask Windows for the fonts
+it has: Segoe UI and its Semibold, Black and Variable forms, Yu Gothic, Meiryo, Cascadia Mono, Consolas and Arial Black
+(Microsoft and their designers, under Windows' terms). The launcher's title asks for Bodoni Moda, Bodoni MT or Didot
+first, and both Noto Sans families are named as substitutes, where the player has them. The font that stands in when
+one is missing (`overlay/font.rs`) is drawn by hand in the source.
+
+### Already in the source
+
+D3D12 Memory Allocator (AMD, MIT), libdeflate 1.27 (MIT), the opcode names from Mesa (Valve Corporation, MIT) and the
+texture layout after AMD's addrlib as shipped in Mesa (MIT). Each keeps its notice beside the code.
+
+## Not established
+
+- **The licence of chasmlol/reflex2-framewarp-reshade.** VIctory Bogdy's notice says only "as published by that project",
+  and VODKA names it without one. The calibrator in `framewarp.rs` is ported code: this should be settled before a
+  release.
+- **Raw reflections.** larp-more-better (which credits "Beer") and VODKA had the feature first. Neither the commit nor
+  the source says whether anything was learned from them.
+- **Small copies packed together** (`LNX_TIGHT_BUFFERS`). larp-more-better and VODKA pack buffers too. The commit
+  names no source.
+- **Who first wrote each shader of the base set.** The files say nothing, and they entered this repository in one
+  import without their history.
+- **`foliage_mesh_common.hlsli` and the four mesh programs named above.** No copy of VODKA at hand holds them, so
+  they could not be compared; the four are named in its changelog, the shared file is not.
+- **The pull request behind FPS mode** (#2563). The number is from a comment in our source. Whose work it was is not
+  recorded.
+
+Commits that name no source, in their message or in the code, are not listed. If your work is here without your name, or
+under the wrong one, please [open an issue](https://github.com/Linox-IDK/LNX-xsp/issues).

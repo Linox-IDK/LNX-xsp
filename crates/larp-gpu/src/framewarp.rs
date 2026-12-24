@@ -1,7 +1,7 @@
 //! Experimental NVIDIA Reflex 2 Frame Warp (`nvngx_latewarp.dll`, NGX Feature ID 15).
 //!
 //! LNX-xsp `LNX_FRAME_WARP=1` (menu: Frame warp): taken from VIctory Bogdy
-//! (GPL-3.0-or-later; its axis calibrator from chasmlol/reflex2-framewarp-reshade),
+//! (GPL-3.0-only; its axis calibrator from chasmlol/reflex2-framewarp-reshade),
 //! wired to the frames shown without frame generation only. Needs NVIDIA's
 //! `nvngx_latewarp.dll`, which is not shipped.
 //!
@@ -69,7 +69,7 @@ impl Mode {
 static MODE: AtomicU8 = AtomicU8::new(Mode::Off as u8);
 static ENV_INIT: OnceLock<CameraTuning> = OnceLock::new();
 
-// Adapted from tomk134/bogdy-fw v0.7.0-fw4 (02792df, GPL-3.0-or-later).
+// Adapted from tomk134/vodka-fw v0.7.0-fw4 (02792df, GPL-3.0-or-later).
 // Both controls apply to prediction only. Keep training on the full observed motion.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct CameraTuning {
@@ -614,7 +614,7 @@ fn stick_curve(rx: f32, ry: f32) -> (f64, f64) {
 }
 
 /// Median-window online axis calibrator with trust gate (ported code: see
-/// NOTICE.md).
+/// docs/CREDITS.md).
 const CAL_WINDOW: usize = 15;
 const CAL_MIN_SAMPLES: usize = 8;
 const TRUST_MOST: i32 = 24;
