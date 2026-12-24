@@ -630,6 +630,29 @@ pub(super) fn current_water() -> Water {
     WATER.get()
 }
 
+/// Programs that multiply by zeros and infinities they did not make themselves: they read them
+/// from a texture or a buffer (an empty reflection's weight, an HDR value past the format's
+/// range). `LARP_LEGACY_MUL=near` keeps the console's rule (zero times anything is zero) only
+/// for an infinity the program itself makes, so in these it lets a NaN through, and a filter
+/// that adds up its neighbours and its last frame spreads one to a patch. By hash ([`hash`]).
+const LOADED_INFINITIES: &[u64] = include!("by_hash/loaded_infinities.rs");
+
+fn loaded_infinities_of(h: u64, on: bool) -> bool {
+    on && LOADED_INFINITIES.binary_search(&h).is_ok()
+}
+
+/// Whether the program being emitted is held to the exact rule ([`LOADED_INFINITIES`]).
+pub(super) fn current_loaded_infinities() -> bool {
+    loaded_infinities_of(current_hash(), reflect_exact())
+}
+
+/// `LARP_REFLECT_EXACT` (default on; `0` leaves [`LOADED_INFINITIES`] to `LARP_LEGACY_MUL`), read
+/// once.
+fn reflect_exact() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LARP_REFLECT_EXACT").ok().is_none_or(|v| v.trim() != "0"))
+}
+
 /// Whether the program in `c` is one of [`STRIPPED_GONE`].
 pub(super) fn stripped_gone(c: &Container) -> bool {
     stripped_gone_of(hash(c))
@@ -846,6 +869,11 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
         f.u32(passes);
         any = true;
     }
+    // [`LOADED_INFINITIES`] (tag 13), where it changes something
+    if super::legacy_mul_asked() == super::LegacyMul::Near && loaded_infinities_of(h, reflect_exact()) {
+        f.u64(13);
+        any = true;
+    }
     // [`WATER_SIM`] (tag 12), where it changes something
     match program.as_ref().map(|p| water_of(&p.code)).unwrap_or_default() {
         Water::Bare => {
@@ -1019,6 +1047,25 @@ mod water_fallback_tests {
         assert!(!water_fallback_load(WATER_RESOLVE, 0x112bc)); // depth-guided tap
         assert!(water_ray_view(Some(WATER_RADIANCE), 4, &[]).is_none());
         assert!(water_ray_view(Some(WATER_RAY_ID), 4, &[]).is_none());
+    }
+
+    /// `LARP_REFLECT_EXACT`: the named programs keep the legacy rule, and no other.
+    #[test]
+    fn the_reflection_programs_keep_the_legacy_rule() {
+        assert!(LOADED_INFINITIES.is_sorted_by(|a, b| a < b));
+        for resolve in [0x4031c6c05fa7ec48, WATER_RESOLVE, 0x1069ceb574bc92ca] {
+            assert!(loaded_infinities_of(resolve, true));
+            assert!(!loaded_infinities_of(resolve, false), "switched off");
+        }
+        assert!(!loaded_infinities_of(WATER_RESOLVE ^ 1, true));
+        let before = crate::emit::legacy_mul();
+        {
+            let _hash = enter_hash(LOADED_INFINITIES[0]);
+            assert_eq!(crate::emit::legacy_mul_of(crate::emit::LegacyMul::Near), crate::emit::LegacyMul::Exact);
+        }
+        let _hash = enter_hash(1);
+        assert_eq!(crate::emit::legacy_mul_of(crate::emit::LegacyMul::Near), crate::emit::LegacyMul::Near);
+        assert_eq!(crate::emit::legacy_mul(), before);
     }
 
     /// `LARP_WATER_EXACT`: on unless `0`, and only the program being emitted is held to it.
