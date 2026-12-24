@@ -69,6 +69,14 @@ pub fn presets(card: &Card) -> Vec<Preset> {
             Some(eight),
             ["default", up, if big { "native (DLAA)" } else { "quality" }, "off", maker, reflex, "full", "full", "default"],
         ),
+        make(
+            "pro",
+            "Pro",
+            "豪",
+            "Like a mid-generation console upgrade: Series X, ultra detail and full ray tracing. For cards with 12 GB or more.",
+            Some(false),
+            ["ultra", if f.dlss() { "dlss-rr" } else { up }, "quality", "off", maker, reflex, "full", "full", "default"],
+        ),
         make("own", "Game's own", "素", "Puts these options back to the values the game and the layer choose.", None, ["default"; 9]),
     ]
 }
@@ -108,6 +116,19 @@ mod tests {
         for p in &all {
             assert_eq!(keys(p), keys(&all[0]), "{}", p.id);
         }
+    }
+
+    #[test]
+    fn the_pro_preset_is_for_big_cards_and_turns_the_detail_up() {
+        let big = presets(&card(Family::Rtx50, 16000));
+        let pro = big.iter().find(|p| p.id == "pro").expect("a pro preset");
+        assert_eq!(value(pro, "graphics"), "ultra");
+        assert_eq!(value(pro, "ray_tracing"), "full");
+        assert_eq!(value(pro, "upscaler"), "dlss-rr");
+        assert_eq!(pro.series_s, Some(false));
+        assert!(!pro.suggested, "never picked for the player");
+        let amd = presets(&card(Family::Amd, 16000));
+        assert_eq!(value(amd.iter().find(|p| p.id == "pro").unwrap(), "upscaler"), "fsr");
     }
 
     #[test]
