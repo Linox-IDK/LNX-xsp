@@ -315,10 +315,9 @@ fn record_keys(mut keys: Vec<KeyState>) -> Vec<KeyState> {
     keys
 }
 
-/// The settings menu's share of a poll (`crate::settings`): the actions
-/// held on the host's pads (joined) and keyboard. While the menu takes the
-/// input the title gets a pad at rest and no keys.
-fn menu_input(pad: PadState, keys: Vec<KeyState>) -> (PadState, Vec<KeyState>) {
+/// The menus' actions (`crate::settings`) held on the host's pads (joined)
+/// and keyboard.
+fn held_actions(pad: &PadState, keys: &[KeyState]) -> u32 {
     use crate::settings as menu;
     // Virtual keys: F10, the arrows, Enter, Escape, Tab, Page Up, Page Down.
     const KEYS: [(u8, u32); 11] = [
@@ -355,6 +354,39 @@ fn menu_input(pad: PadState, keys: Vec<KeyState>) -> (PadState, Vec<KeyState>) {
             held |= action;
         }
     }
+    held
+}
+
+/// A plugin's share of a poll (`crate::plugin`), before the settings menu's:
+/// `None` if it takes the input. The key of its menu is not given on.
+fn plugin_input(pad: PadState, mut keys: Vec<KeyState>) -> Option<(PadState, Vec<KeyState>)> {
+    // Alt and either Alt: with F4 they close the window.
+    const ALT: [u8; 3] = [0x12, 0xA4, 0xA5];
+    let Some(key) = crate::plugin::key() else {
+        return Some((pad, keys));
+    };
+    let pressed = keys.iter().any(|k| k.virtual_key == key) && !keys.iter().any(|k| ALT.contains(&k.virtual_key));
+    let anything = !keys.is_empty() || pad.pressed();
+    if crate::plugin::input(held_actions(&pad, &keys), pressed, anything, mnk::clicked_on_menu) {
+        mnk::MENU_OPEN.store(true, Ordering::Relaxed);
+        if larp_gpu::framewarp::active() {
+            larp_gpu::framewarp::set_menu_locked(true);
+        }
+        return None;
+    }
+    keys.retain(|k| k.virtual_key != key);
+    Some((pad, keys))
+}
+
+/// The settings menu's share of a poll (`crate::settings`), after a
+/// plugin's. While a menu takes the input the title gets a pad at rest and no
+/// keys.
+fn menu_input(pad: PadState, keys: Vec<KeyState>) -> (PadState, Vec<KeyState>) {
+    use crate::settings as menu;
+    let Some((pad, keys)) = plugin_input(pad, keys) else {
+        return (PadState::default(), Vec::new());
+    };
+    let mut held = held_actions(&pad, &keys);
     let anything = !keys.is_empty() || pad.pressed();
     // While the Keybinds tab waits for a key, the keys are its alone.
     if menu::capture(|| mnk::down_now(&keys)) {

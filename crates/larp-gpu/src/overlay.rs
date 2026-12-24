@@ -24,6 +24,7 @@ pub use lang::{LANGUAGES, tr, tr_in, tr_value};
 pub(crate) mod notice;
 pub mod perf;
 mod picture;
+pub use picture::Art;
 mod wipe;
 pub use wipe::Wipe;
 
@@ -392,6 +393,13 @@ fn on_panel(placed: (u32, u32, f32, u32, u32), at: (i32, i32), client: (i32, i32
 #[doc(hidden)]
 pub fn save_bitmap(panel: &Panel, scale: f32, path: &std::path::Path) {
     write_bitmap(&draw::raster(panel, scale), path);
+}
+
+/// [`save_bitmap`] of the panel in the middle as last shown (tests).
+#[doc(hidden)]
+pub fn save_shown(scale: f32, path: &std::path::Path) {
+    let panel = SLOTS[Place::Middle as usize].panel.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    save_bitmap(&panel.expect("a panel").1, scale, path);
 }
 
 fn write_bitmap(p: &Picture, path: &std::path::Path) {

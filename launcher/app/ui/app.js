@@ -1,7 +1,7 @@
 'use strict'
 const { invoke } = window.__TAURI__.core
 const page = document.getElementById('page')
-const PLACES = [['play', '抜', 'Play'], ['settings', '刃', 'Settings'], ['help', '助', 'Help & tools']]
+const PLACES = [['play', '抜', 'Play'], ['settings', '刃', 'Settings'], ['mods', '改', 'Mods'], ['help', '助', 'Help & tools']]
 const MOST = 'Most used', PRESETS = 'Presets', KEYS = 'Keybinds', SWITCHES = 'Switches'
 /** What `--page` takes besides a page's own name. */
 const SHORT = { presets: PRESETS, keys: KEYS, tools: 'Check this PC', log: 'Last run', files: 'Files', shaders: 'Shaders', report: 'Report a problem' }
@@ -19,6 +19,7 @@ let most = 0 // the most shaders seen waiting in this run
 const pending = new Map() // option -> new value
 const flips = new Map() // switch -> new value, or null for off
 const bound = new Map() // key binding -> its keys, 'A, B'
+const modded = new Map() // preset of the mod menu -> new value, '' for none
 
 /** An element: el('p.note', {title: 'x'}, 'text', child). Text only ever goes in as text. */
 function el(what, props, ...kids) {
@@ -73,7 +74,7 @@ function set(row, value) {
   bar()
 }
 function bar() {
-  const n = pending.size + flips.size + bound.size
+  const n = pending.size + flips.size + bound.size + modded.size
   document.getElementById('bar').hidden = !n
   document.getElementById('pending').textContent = `${n} ${n === 1 ? 'change' : 'changes'} not saved`
 }
@@ -81,15 +82,16 @@ async function save() {
   const changes = [...pending].map(([key, value]) => ({ key, value }))
   const switches = [...flips].map(([name, value]) => ({ name, value }))
   const keys = [...bound].map(([key, value]) => ({ key, value }))
-  if (!changes.length && !switches.length && !keys.length) return true
-  const made = await ask('save', { changes, switches, bound: keys })
+  const mods = [...modded].map(([key, value]) => ({ key, value }))
+  if (!changes.length && !switches.length && !keys.length && !mods.length) return true
+  const made = await ask('save', { changes, switches, bound: keys, mods })
   if (made === undefined) return false
   drop()
   await load()
   toast(made ? 'Saved. The files as they were are kept: Help & tools, Files, Copies.' : 'Saved.')
   return true
 }
-function drop() { pending.clear(); flips.clear(); bound.clear(); bar() }
+function drop() { pending.clear(); flips.clear(); bound.clear(); modded.clear(); bar() }
 async function load() { S = await invoke('state'); draw() }
 
 // ---- Play ----
@@ -322,14 +324,14 @@ function split(rail, ...body) {
 
 // ---- Search ----
 /** Words a page of Help & tools is looked for by, besides its name. */
-const WORDS = { Guide: 'help start first how', 'Check this PC': 'crash closes gpu card resizable bar fix', 'NVIDIA setting': 'driver profile heap crash reset', 'Last run': 'log errors fps', 'Report a problem': 'bug issue send logs', Shaders: 'cache move compile build folder', Files: 'folder saves game package backup copies dlss fsr', 'Share settings': 'export import friend', 'Ultrawide mod': '21:9 32:9 wide' }
+const WORDS = { Guide: 'help start first how', 'Check this PC': 'crash closes gpu card resizable bar fix', Mods: 'acheron menu god mode money weapons weather wanted cheat trainer', 'NVIDIA setting': 'driver profile heap crash reset', 'Last run': 'log errors fps', 'Report a problem': 'bug issue send logs', Shaders: 'cache move compile build folder', Files: 'folder saves game package backup copies dlss fsr', 'Share settings': 'export import friend', 'Ultrawide mod': '21:9 32:9 wide' }
 function resultsPage() {
   const words = find.toLowerCase().split(/\s+/).filter(Boolean)
   const hit = t => words.every(w => t.toLowerCase().includes(w))
   const list = el('div.scroll', null)
   const put = (name, rows, go) => { if (rows.length) list.append(el('h2', null, go ? el('button.link', { onclick: () => to(go) }, name) : name), ...rows) }
   const pages = settingPages()
-  const doors = [...pages.map(p => p.name), ...Object.keys(TOOLS)].filter(n => hit(`${n} ${WORDS[n] || ''}`))
+  const doors = [...pages.map(p => p.name), ...Object.keys(TOOLS), 'Mods'].filter(n => hit(`${n} ${WORDS[n] || ''}`))
   if (doors.length) list.append(el('div.tools', null, doors.map(n => el('button.plain', { onclick: () => to(n) }, n))))
   // Names first, then where only the explanation has the words.
   const told = []
@@ -340,6 +342,7 @@ function resultsPage() {
   }
   put('Controls › ' + KEYS, S.keys.filter(a => hit(a.label)).map(keyRow), KEYS)
   put('Fixes › ' + SWITCHES, S.switches.filter(s => hit(`${s.name} ${s.note}`)).map(switchRow), SWITCHES)
+  for (const g of S.mods.groups) put(`Mods › ${g.name}`, g.features.filter(f => hit(`${f.name} ${f.about} mod menu`)).map(modRow), 'Mods')
   put('Named in the explanation', told.map(r => settingRow(r, true)))
   if (!list.children.length) list.append(el('p.lead', null, 'Nothing matches. Try one word, such as shadow or DLSS.'))
   return el('section.sheet', null, el('div.pane', { 'data-of': 'find ' + find }, el('h1', null, 'Found'), list))
@@ -444,6 +447,31 @@ function firstKeys() {
   for (const t of tunes) { if (t.value === S.tunes.find(x => x.name === t.name).value) bound.delete(t.name); else bound.set(t.name, t.value) }
   bar(); draw()
   toast(bound.size ? 'The usual keys are filled in. Save to keep them.' : 'These are the usual keys already.')
+}
+
+// ---- Mods ----
+function modRow(f) {
+  const now = modded.has(f.preset) ? modded.get(f.preset) : f.value
+  const put = v => { if (v === f.value) modded.delete(f.preset); else modded.set(f.preset, v); bar(); draw() }
+  return el('div.row' + (modded.has(f.preset) ? '.changed' : ''), null, el('strong', null, f.name), el('p.about', null, f.about),
+    el('div.ctl', null, !f.preset ? el('small', null, 'In the menu')
+      : f.values.length ? el('select', { 'aria-label': f.name, onchange: e => put(e.target.value) }, f.values.map(([v, t]) => el('option', { value: v, selected: v === now }, t)))
+      : el('div.seg', { role: 'group', 'aria-label': f.name }, [['', 'Off'], ['on', 'On']].map(([v, t]) => el('button', { 'aria-pressed': String(v === now), onclick: () => put(v) }, t)))))
+}
+function modsPage() {
+  const m = S.mods
+  const again = button('Look again', load)
+  const folder = button('Open the folder', () => ask('open', { what: 'mods' }))
+  return el('section.sheet', null, el('div.pane', { 'data-of': 'Mods' }, el('h1', null, m.there ? 'Acheron' : 'Acheron Mod menu missing'),
+    !m.there ? el('div.scroll.panel', null,
+      p('The mod menu is not part of this package. The game runs the same without it.'),
+      p('If you have it, put Acheron.dll and Acheron.json into bin\\mods, a folder beside larp.exe.'),
+      el('div.tools', null, again, folder))
+      : el('div.scroll', null,
+        m.problem && el('p.say.bad', null, say(m.problem) + '.'),
+        el('p.lead.first', null, `For single player. ${m.key || 'F4'} opens it in the game. What you choose here is on from the start; everything can be changed in the menu.`),
+        m.groups.map(g => [el('h2', null, g.name), g.features.map(modRow)]),
+        el('div.tools', null, again, folder, m.version && el('small', null, 'Version ' + m.version)))))
 }
 
 // ---- Tools ----
@@ -683,7 +711,7 @@ function draw() {
   const tops = new Map([...page.querySelectorAll(scrollers)].map(e => [e.className, e.scrollTop]))
   const of = () => page.querySelector('.pane')?.dataset.of
   const was = of()
-  page.replaceChildren(!S.root ? welcome() : find ? resultsPage() : { play: playPage, settings: settingsPage, help: helpPage }[at]())
+  page.replaceChildren(!S.root ? welcome() : find ? resultsPage() : { play: playPage, settings: settingsPage, mods: modsPage, help: helpPage }[at]())
   if (was && was === of()) for (const e of page.querySelectorAll(scrollers)) if (tops.has(e.className)) e.scrollTop = tops.get(e.className)
   document.body.classList.toggle('wide', !!S.root && (at !== 'play' || !!find))
   document.getElementById('tabs').replaceChildren(...(S.root ? PLACES : []).map(([id, kanji, name]) =>
@@ -695,12 +723,12 @@ function draw() {
   slash?.follow()
 }
 const where = () => ({ at, cat, inTool })
-const pageName = w => w.at === 'play' ? 'Play' : w.at === 'settings' ? w.cat : w.inTool
+const pageName = w => w.at === 'play' ? 'Play' : w.at === 'mods' ? 'Mods' : w.at === 'settings' ? w.cat : w.inTool
 /** All pages in one row: what is further on comes in from the left edge, what was before from the right. */
 const place = w => PLACES.findIndex(([id]) => id === w.at) * 1000 + (w.at === 'settings' ? settingPages().findIndex(p => p.name === w.cat) : w.at === 'help' ? HELP.flatMap(g => g[1]).indexOf(w.inTool) : 0)
 
 /** Opens the page of that name, wherever it is. */
-function to(name) { go(name in TOOLS ? { at: 'help', inTool: name } : { at: 'settings', cat: name }) }
+function to(name) { go(name === 'Mods' ? { at: 'mods' } : name in TOOLS ? { at: 'help', inTool: name } : { at: 'settings', cat: name }) }
 function go(next, back) {
   const was = where()
   const now = { ...was, ...next }

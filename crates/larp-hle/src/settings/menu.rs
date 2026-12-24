@@ -550,6 +550,11 @@ pub fn input(held: u32, anything: bool) -> bool {
     true
 }
 
+/// Whether the menu shows.
+pub fn is_open() -> bool {
+    state().as_ref().is_some_and(|s| s.menu.open)
+}
+
 fn close(s: &mut State) {
     s.menu.open = false;
     s.menu.edit = None;

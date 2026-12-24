@@ -1126,6 +1126,10 @@ pub struct Hooks {
     pub pieces: Option<Pieces>,
     /// GIMZZY: weather and season fixes (sov87/larp-weather-fix).
     pub weather: Option<Weather>,
+    /// `eState (scrThread*)`: the script interpreter, called for each run of
+    /// each script once its caller has made that script the thread's current
+    /// one. Hooked for a plugin only (`larp_hle::plugin`).
+    pub script_interpreter: Option<Function>,
     pub streamed: Option<StreamedChunks>,
     pub stream_pager: Option<StreamPager>,
     pub render_phases: Option<RenderPhases>,
@@ -1307,6 +1311,12 @@ pub struct WeatherGlobals {
 }
 
 const HOOKS: &[Hooks] = &[Hooks {
+    script_interpreter: Some(Function {
+        rva: 0x3DE_2550,
+        // Eight pushes, then `sub rsp, 4D8h`.
+        entry: &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48, 0x81, 0xEC, 0xD8, 0x04, 0x00, 0x00],
+        rip_relative: &[],
+    }),
     weather: Some(Weather {
         // `mov r8b, 1` -> `mov r8b, bl` inside SET_WEATHER_TYPE (honors bPersist=0 on overtime transitions).
         overtime_persist_patch: Load {
