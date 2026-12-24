@@ -688,6 +688,7 @@ fn worker() {
             }
         }
         card_turn(s);
+        crate::host::trim_scratch();
     }
 }
 
