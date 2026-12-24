@@ -67,7 +67,7 @@ pub enum Target {
     MfgUnlocker,
     /// GIMZZY: lone bright or dark pixels cleaned from the picture (`larp_gpu::planes`): 0 off, 1 on.
     Speckle,
-    /// The panels' background (0) or colour (1).
+    /// The panels' background (0) or language (1).
     Theme(u8),
     /// Most megabytes of old textures kept on the card (0: no cap).
     TextureCache,
@@ -113,8 +113,7 @@ impl Target {
             Target::Speckle => Some("on"),
             Target::TextureCache => Some("no cap"),
             Target::Theme(0) => Some("dark"),
-            Target::Theme(2) => Some("english"),
-            Target::Theme(_) => Some("crimson"),
+            Target::Theme(_) => Some("english"),
             Target::FirstPerson => Some("off"),
             Target::Fov => Some("100%"),
             Target::KeyIcons => Some("keyboard"),
@@ -948,18 +947,8 @@ pub const SETTINGS: &[Setting] = &[
         page: Page::Settings,
         label: "Menu language",
         about: "Language of the F10 menu (not the game's: Game language).",
-        target: Target::Theme(2),
-        choices: &[c("english", 0.0), c("french", 1.0), c("romanian", 2.0), c("spanish", 3.0), c("portuguese", 4.0), c("german", 5.0), c("italian", 6.0)],
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "menu_color",
-        page: Page::Settings,
-        label: "Menu color",
-        about: "Colour of the tabs, bars and values in the F10 menu, the compiling screen and the F9 panel.",
         target: Target::Theme(1),
-        choices: &[c("crimson", 8.0), c("magenta", 0.0), c("blue", 1.0), c("cyan", 2.0), c("green", 3.0), c("red", 4.0), c("orange", 5.0), c("purple", 6.0), c("white", 7.0)],
+        choices: &[c("english", 0.0), c("french", 1.0), c("romanian", 2.0), c("spanish", 3.0), c("portuguese", 4.0), c("german", 5.0), c("italian", 6.0)],
         when: When::Now,
         env: None,
     },

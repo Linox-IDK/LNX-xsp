@@ -190,10 +190,6 @@
 > Bild
 = blue
 > blau
-= cyan
-> cyan
-= orange
-> orange
 = white
 > weiß
 = magenta
@@ -358,10 +354,6 @@
 > Menühintergrund
 = Background of the F10 menu, the compiling screen and the F9 panel. picture: opens a window to pick your own picture, any size.
 > Hintergrund des F10-Menüs, des Kompilierbildschirms und des F9-Panels. Bild: öffnet ein Fenster, um ein eigenes Bild beliebiger Größe zu wählen.
-= Menu color
-> Menüfarbe
-= Colour of the tabs, bars and values in the F10 menu, the compiling screen and the F9 panel.
-> Farbe der Tabs, Balken und Werte im F10-Menü, im Kompilierbildschirm und im F9-Panel.
 = Lens flare
 > Linsenreflexe
 = Turns the lens flare off. Takes effect at the next start.
@@ -978,8 +970,6 @@
 > Last
 = Memory
 > Speicher
-= crimson
-> karminrot
 = Anisotropic filtering
 > Anisotrope Filterung
 = 16x keeps signs, roads, floors and walls sharp when seen at a low angle, for a little GPU time (LNX_ANISO). Off: the game's own, lower levels. Takes effect at the next start.

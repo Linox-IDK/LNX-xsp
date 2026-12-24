@@ -265,8 +265,7 @@ fn ours(target: Target, value: Option<f64>) {
         Target::Fov => crate::fov::set(value.unwrap_or(1.0) as f32),
         Target::Speckle => larp_gpu::planes::ask_speckle(value.unwrap_or(1.0) >= 0.5),
         Target::Theme(which) => {
-            let default = if which == 1 { larp_gpu::overlay::CRIMSON } else { 0 };
-            larp_gpu::overlay::set_theme(usize::from(which), value.map_or(default, |v| v as usize));
+            larp_gpu::overlay::set_theme(usize::from(which), value.map_or(0, |v| v as usize));
         }
         Target::TextureCache => larp_gpu::mips::set_kept_mips_cap(value.unwrap_or(0.0) as u64),
         Target::MemorySaver => larp_gpu::memory_saver::set(match value {
@@ -391,6 +390,9 @@ pub fn load(path: PathBuf) {
         );
     }
     for e in file.entries() {
+        if file::RETIRED.contains(&e.key) {
+            continue;
+        }
         let Some(o) = opts.iter_mut().find(|o| o.def.key == e.key) else {
             tracing::warn!(
                 "settings: {} line {}: unknown key `{}`, ignored",

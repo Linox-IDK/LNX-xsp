@@ -9,6 +9,10 @@ use std::path::Path;
 
 use super::{Page, SETTINGS, Setting, When};
 
+/// Options that are no more. A file may still have them: they are left there
+/// and do nothing, without a word in the log.
+pub const RETIRED: &[&str] = &["menu_color"];
+
 /// The settings file, as its lines.
 pub struct File {
     lines: Vec<String>,
@@ -293,12 +297,22 @@ const GIMZZY: &[(&str, &str)] = &[
     ("first_person", "off"),
     ("mouse_capture", "off"),
     ("menu_background", "picture"),
-    ("menu_color", "crimson"),
 ];
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_retired_option_is_no_setting_and_stays_in_the_file() {
+        for key in RETIRED {
+            assert!(SETTINGS.iter().all(|s| s.key != *key), "{key}");
+            assert!(!default_text().contains(key), "{key}");
+        }
+        let mut file = File::parse("[settings]\nmenu_color = purple\nmenu_background = dark\n");
+        file.set("menu_background", "picture", Page::Settings);
+        assert_eq!(file.text(), "[settings]\nmenu_color = purple\nmenu_background = picture\n");
+    }
 
     #[test]
     fn a_byte_order_mark_does_not_hide_the_first_line() {

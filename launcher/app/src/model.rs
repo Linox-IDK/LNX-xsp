@@ -322,6 +322,14 @@ mod tests {
     }
 
     #[test]
+    fn the_menu_colour_of_an_older_file_is_neither_shown_nor_rewritten() {
+        let files = Files { settings: "[settings]\nmenu_color = purple ; mine\nmenu_background = dark\n".into(), ..Files::default() };
+        let new = apply(&files, &one("menu_background", "picture"), &[], &script(false)).unwrap();
+        assert_eq!(new.settings, "[settings]\nmenu_color = purple ; mine\nmenu_background = picture\n");
+        assert!(apply(&files, &one("menu_color", "red"), &[], &script(false)).is_err());
+    }
+
+    #[test]
     fn a_first_save_starts_from_the_games_own_defaults() {
         let new = apply(&Files::default(), &one("reflex", "boost"), &[], &script(false)).unwrap();
         assert!(new.settings.contains("\nreflex = boost\n"));

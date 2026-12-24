@@ -190,10 +190,6 @@
 > imagine
 = blue
 > albastru
-= cyan
-> cyan
-= orange
-> portocaliu
 = white
 > alb
 = magenta
@@ -358,10 +354,6 @@
 > Fundalul meniului
 = Background of the F10 menu, the compiling screen and the F9 panel. picture: opens a window to pick your own picture, any size.
 > Fundalul meniului F10, al ecranului de compilare și al panoului F9. imagine: deschide o fereastră ca să alegi o imagine, orice mărime.
-= Menu color
-> Culoarea meniului
-= Colour of the tabs, bars and values in the F10 menu, the compiling screen and the F9 panel.
-> Culoarea taburilor, barelor și valorilor din meniul F10, ecranul de compilare și panoul F9.
 = Lens flare
 > Lens flare
 = Turns the lens flare off. Takes effect at the next start.
@@ -978,8 +970,6 @@
 > Încărcare
 = Memory
 > Memorie
-= crimson
-> carmin
 = Anisotropic filtering
 > Filtrare anizotropă
 = 16x keeps signs, roads, floors and walls sharp when seen at a low angle, for a little GPU time (LNX_ANISO). Off: the game's own, lower levels. Takes effect at the next start.
