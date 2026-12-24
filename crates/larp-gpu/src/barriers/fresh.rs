@@ -1,5 +1,6 @@
 //! Zeros for a texture of the alias pool that the title takes into use with
-//! a discard and then lets its shaders read (`LNX_ALIAS_ZERO=0`: off).
+//! a discard and then lets its shaders read (`LNX_ALIAS_ZERO=0`: off; `all`:
+//! each of them; unset: those [`needs`] names).
 //!
 //! On the console a discarded compressed texture reads as zero until it is
 //! written: the discard only marks its metadata as cleared. The host's
@@ -35,12 +36,30 @@ const SYNC_SPLIT: u32 = 0x8000_0000;
 /// queue: what follows is a write of the title's that needs no zeros.
 const FIXED_WRITES: [i32; 6] = [2, 4, 8, 10, 23, 29];
 
-pub(super) fn on() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| {
-        let on = std::env::var("LARP_ALIAS_ZERO").map_or(true, |v| v.trim() != "0");
-        tracing::info!(on, "alias pool: textures discarded for shaders are given zeros (LNX_ALIAS_ZERO)");
-        on
+/// `LNX_ALIAS_ZERO`: which discarded textures are given zeros.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mode {
+    Off,
+    /// Those that [`needs`] zeros.
+    Need,
+    /// Each one the title discards for its shaders.
+    All,
+}
+
+fn mode_of(value: Option<&str>) -> Mode {
+    match value.map(str::trim) {
+        Some("0") => Mode::Off,
+        Some("all") => Mode::All,
+        _ => Mode::Need,
+    }
+}
+
+fn mode() -> Mode {
+    static MODE: OnceLock<Mode> = OnceLock::new();
+    *MODE.get_or_init(|| {
+        let mode = mode_of(std::env::var("LARP_ALIAS_ZERO").ok().as_deref());
+        tracing::info!(?mode, "alias pool: textures discarded for shaders are given zeros (LNX_ALIAS_ZERO: 0, need, all)");
+        mode
     })
 }
 
@@ -85,6 +104,11 @@ fn meet(a: [u32; 6], b: [u32; 6]) -> bool {
 /// of its half-size reflection and light chains one by one, so those were
 /// left holding what other textures had written.
 fn left_in(textures: &[Texture], i: usize, mips: bool) -> Option<u32> {
+    ends_in(textures, i, mips).filter(|&l| l != LAYOUT_UNDEFINED && !FIXED_WRITES.contains(&(l as i32)))
+}
+
+/// [`left_in`], in whichever layout.
+fn ends_in(textures: &[Texture], i: usize, mips: bool) -> Option<u32> {
     let t = &textures[i];
     let mut layout = None;
     for (j, other) in textures.iter().enumerate().filter(|(_, o)| o.resource == t.resource) {
@@ -100,7 +124,7 @@ fn left_in(textures: &[Texture], i: usize, mips: bool) -> Option<u32> {
         }
         layout = Some(other.layout[1]);
     }
-    layout.filter(|&l| l != LAYOUT_UNDEFINED && !FIXED_WRITES.contains(&(l as i32)))
+    layout
 }
 
 /// `LNX_ALIAS_ZERO_MIPS`: whether ranges of one texture that do not meet are
@@ -120,11 +144,15 @@ fn mips_apart() -> bool {
 /// still be in use by the texture that had it.
 pub(super) fn pick(read: &mut Read) -> Vec<(usize, u32)> {
     let mut picked = Vec::new();
-    if !read.textures.iter().any(discards_for_shaders) || !on() {
+    let discards = |t: &Texture| t.layout[0] == LAYOUT_UNDEFINED && t.flags & 1 != 0;
+    if !read.textures.iter().any(discards) || mode() == Mode::Off {
         return picked;
     }
+    let sizes = crate::dlss::sizes();
     for i in 0..read.textures.len() {
-        if !discards_for_shaders(&read.textures[i]) {
+        let t = &read.textures[i];
+        let for_shaders = discards_for_shaders(t);
+        if !for_shaders && !(mode() == Mode::Need && discards(t) && t.layout[1] == LAYOUT_RENDER_TARGET) {
             continue;
         }
         let copy = &read.copies[read.says[i].0];
@@ -132,10 +160,28 @@ pub(super) fn pick(read: &mut Read) -> Vec<(usize, u32)> {
         if !copy.pooled() || flags & DEPTH != 0 || flags & (TARGET | UNORDERED) == 0 {
             continue;
         }
-        let Some(layout) = left_in(&read.textures, i, mips_apart()) else {
+        let layout = if for_shaders {
+            left_in(&read.textures, i, mips_apart())
+        } else {
+            // SAFETY: a plain query on a live resource.
+            let shape = shape_of(&unsafe { copy.texture.GetDesc() });
+            if !waters_edge(t, shape, sizes) {
+                continue;
+            }
+            ends_in(&read.textures, i, true).filter(|&l| l == LAYOUT_RENDER_TARGET)
+        };
+        let Some(layout) = layout else {
             LEFT.fetch_add(1, Relaxed);
             continue;
         };
+        if for_shaders && mode() == Mode::Need {
+            // SAFETY: a plain query on a live resource.
+            let desc = unsafe { copy.texture.GetDesc() };
+            if !needs(shape_of(&desc), layout, sizes) {
+                note(&desc, 0, Given::Nothing, layout);
+                continue;
+            }
+        }
         picked.push((i, layout));
         if read.textures[i].sync[0] == SYNC_NONE {
             read.textures[i].sync[0] = SYNC_ALL;
@@ -162,6 +208,77 @@ fn range(sub: [u32; 6], mips: u32, slices: u32) -> [u32; 4] {
 /// Whether no render target view can be made in `format` as it stands.
 fn typeless(format: i32) -> bool {
     matches!(format, 1 | 5 | 9 | 15 | 19 | 23 | 27 | 33 | 39 | 44 | 48 | 53 | 60 | 70 | 73 | 76 | 79 | 82 | 90 | 92 | 94 | 97)
+}
+
+/// Whether a texture of `shape` the title discards into `layout` shows what
+/// was in its memory unless it is given zeros, at `sizes`: the title's render
+/// size and its output's.
+///
+/// Its programs write most of these whole before anything reads them, and
+/// zeros for those are bytes moved for nothing: some 160 MB a frame at
+/// 1920x1080. Which are, the PengVIn project measured, by filling each class
+/// of texture with a loud colour and looking for it in the picture; the
+/// classes that cost the most are named here. All else is given zeros: what
+/// is only read, the half-size light and reflection textures and their mips,
+/// and whatever has a shape or format not known.
+fn needs(shape: Shape, layout: u32, sizes: [u32; 4]) -> bool {
+    let Shape { size, depth, format } = shape;
+    let [render, output] = [[sizes[0], sizes[1]], [sizes[2], sizes[3]]];
+    if layout != LAYOUT_UNORDERED_ACCESS || sizes.contains(&0) {
+        return true;
+    }
+    if depth > 1 {
+        // The light volumes: a cell for 16x16 pixels.
+        let cells = size == render.map(|side| side.div_ceil(16));
+        return !(cells && matches!(format, 24 | 26 | 42));
+    }
+    let half = (0..2).all(|i| size[i] == render[i] / 2 || size[i] == render[i].div_ceil(2));
+    let whole = size == render || size == output;
+    // The shadow maps' own targets.
+    let shadow = size[0] >= 2048 && size[1] >= 2048 && matches!(format, 42 | 62);
+    !(shadow
+        || whole && matches!(format, 10 | 24 | 26 | 28 | 41 | 42 | 49 | 61 | 62)
+        || half && matches!(format, 34 | 41 | 42 | 49 | 54 | 57))
+}
+
+/// Whether `t` is the texture of the water's edges, discarded to be drawn
+/// into: the title draws part of it and reads all. (The one such target
+/// PengVIn found to need zeros.)
+fn waters_edge(t: &Texture, shape: Shape, sizes: [u32; 4]) -> bool {
+    t.layout == [LAYOUT_UNDEFINED, LAYOUT_RENDER_TARGET]
+        && t.flags & 1 != 0
+        && t.sync[1] != SYNC_NONE
+        && shape.depth == 1
+        && shape.format == 49
+        && shape.size == [sizes[0], sizes[1]]
+}
+
+/// The bytes of `range` ([`range`]) of a texture of `mips`, `slices` and
+/// `bytes`.
+fn share(range: [u32; 4], mips: u32, slices: u32, bytes: u64) -> u64 {
+    let [first, count, _, many] = range;
+    let texels = |first: u32, count: u32| (first..first + count).map(|m| (1u64 << 40) >> (2 * m.min(20))).sum::<u64>();
+    let part = u128::from(texels(first, count)) * u128::from(many);
+    let whole = u128::from(texels(0, mips)) * u128::from(slices);
+    (u128::from(bytes) * part / whole.max(1)) as u64
+}
+
+/// What of a texture says whether it needs zeros.
+#[derive(Clone, Copy)]
+struct Shape {
+    size: [u32; 2],
+    /// Layers of a volume; 1 for others.
+    depth: u32,
+    format: i32,
+}
+
+fn shape_of(desc: &D3D12_RESOURCE_DESC) -> Shape {
+    let volume = desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D;
+    Shape {
+        size: [desc.Width as u32, desc.Height],
+        depth: if volume { u32::from(desc.DepthOrArraySize) } else { 1 },
+        format: desc.Format.0,
+    }
 }
 
 /// The barriers that take `t`'s range from `layout` to where it is cleared or
@@ -196,25 +313,27 @@ pub(super) fn zero(list: &HostList, read: &Read, picked: &[(usize, u32)]) {
             && !typeless(desc.Format.0)
             && desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D
             && view_slot().is_some();
-        if !clear && zeros().is_none() {
+        // (The water's edges are cleared or left: a copy would cost more.)
+        if !clear && (layout == LAYOUT_RENDER_TARGET || zeros().is_none()) {
             LEFT.fetch_add(1, Relaxed);
             continue;
         }
         let [to, from] = turns(t, layout, clear);
         there.push(to);
         back.push(from);
-        work.push((copy, desc, t.sub, clear));
-        note(&desc, copy.host_bytes(), clear, layout);
+        let mips = u32::from(desc.MipLevels).max(1);
+        let volume = desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D;
+        let slices = if volume { 1 } else { u32::from(desc.DepthOrArraySize).max(1) };
+        let range = range(t.sub, mips, slices);
+        let bytes = share(range, mips, slices, copy.host_bytes());
+        work.push((copy, desc, mips, range, clear));
+        note(&desc, bytes, if clear { Given::Clear } else { Given::Copy }, layout);
     }
     if work.is_empty() {
         return;
     }
     record(&list.list7, &[], &there);
-    for (copy, desc, sub, clear) in work {
-        let mips = u32::from(desc.MipLevels).max(1);
-        let volume = desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D;
-        let slices = if volume { 1 } else { u32::from(desc.DepthOrArraySize).max(1) };
-        let range = range(sub, mips, slices);
+    for (copy, desc, mips, range, clear) in work {
         if clear {
             if let Some(slot) = view_slot() {
                 clear_range(&host.device, slot, &list.list7, &copy.texture, &desc, range);
@@ -342,42 +461,59 @@ fn copy_range(
 static CLEARED: AtomicU64 = AtomicU64::new(0);
 static COPIED: AtomicU64 = AtomicU64::new(0);
 static COPIED_BYTES: AtomicU64 = AtomicU64::new(0);
-/// Discards for shaders left as they were.
+/// Discards for shaders whose texture [`needs`] no zeros.
+static NO_NEED: AtomicU64 = AtomicU64::new(0);
+/// Discards for shaders left as they were, though not known to need nothing.
 static LEFT: AtomicU64 = AtomicU64::new(0);
 
-/// Counts one; says each shape of texture once, and the counts now and then.
-fn note(desc: &D3D12_RESOURCE_DESC, bytes: u64, clear: bool, layout: u32) {
-    static SHAPES: Mutex<BTreeSet<[u64; 5]>> = Mutex::new(BTreeSet::new());
-    const SHAPES_SAID: usize = 96;
-    if clear {
-        CLEARED.fetch_add(1, Relaxed);
-    } else {
-        COPIED.fetch_add(1, Relaxed);
-        COPIED_BYTES.fetch_add(bytes, Relaxed);
-    }
-    let shape = [desc.Width, desc.Height.into(), desc.DepthOrArraySize.into(), desc.Format.0 as u64, desc.Flags.0 as u64];
+/// What a discarded texture is given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Given {
+    Clear,
+    Copy,
+    Nothing,
+}
+
+/// Counts one; says each shape of texture once, and the counts every 600
+/// frames.
+fn note(desc: &D3D12_RESOURCE_DESC, bytes: u64, given: Given, layout: u32) {
+    static SHAPES: Mutex<BTreeSet<([u64; 5], u32, Given)>> = Mutex::new(BTreeSet::new());
+    static SAID_AT: AtomicU64 = AtomicU64::new(0);
+    const SHAPES_SAID: usize = 256;
+    match given {
+        Given::Clear => CLEARED.fetch_add(1, Relaxed),
+        Given::Copy => {
+            COPIED_BYTES.fetch_add(bytes, Relaxed);
+            COPIED.fetch_add(1, Relaxed)
+        }
+        Given::Nothing => NO_NEED.fetch_add(1, Relaxed),
+    };
+    let D3D12_RESOURCE_DESC { Width: w, Height: h, DepthOrArraySize: d, MipLevels: mips, .. } = *desc;
+    let shape = ([w, h.into(), d.into(), mips.into(), desc.Format.0 as u64], layout, given);
     let new = {
         let mut shapes = SHAPES.lock().unwrap_or_else(|e| e.into_inner());
         shapes.len() < SHAPES_SAID && shapes.insert(shape)
     };
     if new {
-        let D3D12_RESOURCE_DESC { Width: w, Height: h, DepthOrArraySize: d, .. } = *desc;
         tracing::info!(
             size = format_args!("{w}x{h}x{d}"),
+            mips,
             format = desc.Format.0,
             layout,
-            by = if clear { "a clear" } else { "a copy" },
-            "alias pool: a discarded texture is given zeros (LNX_ALIAS_ZERO; once a shape)"
+            ?given,
+            "alias pool: a discarded texture's zeros (LNX_ALIAS_ZERO; once a shape)"
         );
     }
-    let all = CLEARED.load(Relaxed) + COPIED.load(Relaxed);
-    if all.is_multiple_of(1 << 14) {
+    let frame = crate::frame::current() as u64;
+    let last = SAID_AT.load(Relaxed);
+    if frame >= last + 600 && SAID_AT.compare_exchange(last, frame, Relaxed, Relaxed).is_ok() {
         tracing::info!(
             cleared = CLEARED.load(Relaxed),
             copied = COPIED.load(Relaxed),
             copied_mb = COPIED_BYTES.load(Relaxed) >> 20,
+            no_need = NO_NEED.load(Relaxed),
             left = LEFT.load(Relaxed),
-            frame = crate::frame::current(),
+            frame,
             "alias pool: discarded textures given zeros so far (LNX_ALIAS_ZERO)"
         );
     }
@@ -449,6 +585,78 @@ mod tests {
         let mut t = entry(8, [LAYOUT_UNDEFINED, LAYOUT_UNORDERED_ACCESS], WHOLE, 1);
         t.sync[1] = SYNC_SPLIT;
         assert_eq!(left_in(&[t], 0, true), None);
+    }
+
+    /// 1920x1080 drawn at 1280x720, and drawn as it is.
+    const SIZES: [[u32; 4]; 2] = [[1280, 720, 1920, 1080], [1920, 1080, 1920, 1080]];
+
+    #[test]
+    fn reflection_and_unknown_textures_need_zeros() {
+        let flat = |w, h, format| Shape { size: [w, h], depth: 1, format };
+        for sizes in SIZES {
+            let half = [sizes[0] / 2, sizes[1] / 2];
+            for format in [2, 10, 26] {
+                assert!(needs(flat(half[0], half[1], format), LAYOUT_UNORDERED_ACCESS, sizes), "half size, format {format}");
+            }
+            // Read as it is; of a size or format nothing is known of.
+            assert!(needs(flat(sizes[0], sizes[1], 28), LAYOUT_GENERIC_READ, sizes));
+            assert!(needs(flat(512, 512, 2), LAYOUT_UNORDERED_ACCESS, sizes));
+            assert!(needs(flat(sizes[0], sizes[1] + 8, 10), LAYOUT_UNORDERED_ACCESS, sizes));
+            assert!(needs(flat(half[0], half[1], 28), LAYOUT_UNORDERED_ACCESS, sizes));
+            // The water's edges.
+            assert!(needs(flat(sizes[0], sizes[1], 49), LAYOUT_RENDER_TARGET, sizes));
+        }
+        // Before the title's first frame its sizes are not known.
+        assert!(needs(flat(1920, 1080, 10), LAYOUT_UNORDERED_ACCESS, [0; 4]));
+    }
+
+    #[test]
+    fn textures_written_whole_need_no_zeros() {
+        for sizes in SIZES {
+            let no = |w, h, depth, format| assert!(!needs(Shape { size: [w, h], depth, format }, LAYOUT_UNORDERED_ACCESS, sizes));
+            for format in [10, 24, 26, 41, 42, 49, 61, 62] {
+                no(sizes[0], sizes[1], 1, format);
+                no(sizes[2], sizes[3], 1, format);
+            }
+            for format in [34, 41, 42, 49, 54, 57] {
+                no(sizes[0] / 2, sizes[1] / 2, 1, format);
+            }
+            for format in [24, 26, 42] {
+                no(sizes[0].div_ceil(16), sizes[1].div_ceil(16), 68, format);
+            }
+            no(2048, 2048, 1, 42);
+            no(2048, 4096, 1, 62);
+        }
+        // An odd render size's half is rounded either way.
+        for [w, h] in [[1129, 635], [1130, 636]] {
+            assert!(!needs(Shape { size: [w, h], depth: 1, format: 42 }, LAYOUT_UNORDERED_ACCESS, [2259, 1271, 3840, 2160]));
+        }
+    }
+
+    #[test]
+    fn only_the_waters_edge_is_cleared_to_be_drawn_into() {
+        let sizes = SIZES[0];
+        let drawn = entry(8, [LAYOUT_UNDEFINED, LAYOUT_RENDER_TARGET], WHOLE, 1);
+        let edge = Shape { size: [1280, 720], depth: 1, format: 49 };
+        assert!(waters_edge(&drawn, edge, sizes));
+        assert!(!waters_edge(&drawn, Shape { format: 28, ..edge }, sizes));
+        assert!(!waters_edge(&drawn, Shape { size: [2048, 2048], ..edge }, sizes));
+        assert!(!waters_edge(&Texture { flags: 0, ..drawn }, edge, sizes));
+        assert_eq!((ends_in(&[drawn], 0, true), left_in(&[drawn], 0, true)), (Some(LAYOUT_RENDER_TARGET), None));
+    }
+
+    #[test]
+    fn the_switch_names_its_modes() {
+        let said = [None, Some("1"), Some("need"), Some(" 0 "), Some("all")].map(mode_of);
+        assert_eq!(said, [Mode::Need, Mode::Need, Mode::Need, Mode::Off, Mode::All]);
+    }
+
+    #[test]
+    fn a_mip_counts_for_its_own_bytes() {
+        // 64 + 16 + 4 + 1 texels, times two slices.
+        assert_eq!(share([0, 4, 0, 2], 4, 2, 1700), 1700);
+        assert_eq!(share([0, 1, 0, 1], 4, 2, 1700), 640);
+        assert_eq!(share([2, 2, 1, 1], 4, 2, 1700), 50);
     }
 
     #[test]
