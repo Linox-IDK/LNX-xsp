@@ -293,7 +293,7 @@ const GIMZZY: &[(&str, &str)] = &[
     ("first_person", "off"),
     ("mouse_capture", "off"),
     ("menu_background", "picture"),
-    ("menu_color", "magenta"),
+    ("menu_color", "crimson"),
 ];
 
 #[cfg(test)]

@@ -28,32 +28,6 @@
 > Ray tracing
 = Engine
 > Moteur
-= Controller, camera and mouse.
-> Manette, caméra et souris.
-= Off unless turned on here. Takes effect at the next start.
-> Désactivé sauf si activé ici. Prend effet au prochain lancement.
-= Other things.
-> Autres options.
-= How the menu and panels look.
-> Apparence du menu et des panneaux.
-= Read in the title's code.
-> Lu dans le code du jeu.
-= LNX-xsp fixes. Default: as extra-env.txt. Next start.
-> Correctifs LNX-xsp. Défaut : selon extra-env.txt. Prochain lancement.
-= The game's shadows. Effect not confirmed for all.
-> Les ombres du jeu. Effet non confirmé pour tous.
-= Lighting, fog and reflections. Effect not confirmed for all.
-> Lumière, brouillard et reflets. Effet non confirmé pour tous.
-= Textures and their distances. Effect not confirmed for all.
-> Textures et leurs distances. Effet non confirmé pour tous.
-= Objects, trees, hair, vehicles. Effect not confirmed for all.
-> Objets, arbres, cheveux, véhicules. Effet non confirmé pour tous.
-= The game's water. Effect not confirmed for all.
-> L'eau du jeu. Effet non confirmé pour tous.
-= The game's ray tracing. Effect not confirmed for all.
-> Le ray tracing du jeu. Effet non confirmé pour tous.
-= The game's engine switches. Effect not confirmed for all.
-> Les options du moteur du jeu. Effet non confirmé pour tous.
 = Restart now
 > Redémarrer
 = Click again to restart
@@ -62,8 +36,6 @@
 > Quitter
 = Click again to quit
 > Recliquer pour quitter
-= settings
-> réglages
 = environment
 > environnement
 = now, resets
@@ -888,8 +860,8 @@
 > Mo/image
 = CPU (game)
 > CPU (jeu)
-=   limited by
->   limité par
+= limited by
+> limité par
 = CPU / sync
 > CPU / synchro
 = FG off
@@ -902,10 +874,10 @@
 > RAM (engagée)
 = VRAM used
 > VRAM utilisée
-=   aim / budget
->   cible / budget
-= ! OVER BUDGET BY
-> ! HORS BUDGET DE
+= aim / budget
+> cible / budget
+= OVER BUDGET BY
+> HORS BUDGET DE
 = lower textures or res
 > baissez textures/réso
 = shared
@@ -964,8 +936,6 @@
 > 8 Go
 = 12 GB
 > 12 Go
-= Compiling pipelines
-> Compilation pipelines
 = Language of the F10 menu (not the game's: Game language).
 > Langue du menu F10 (pas celle du jeu : Langue du jeu).
 = spanish
@@ -976,3 +946,37 @@
 > allemand
 = italian
 > italien
+= Display
+> Affichage
+= Upscaling & frames
+> Mise à l'échelle
+= Performance
+> Performances
+= Video memory
+> Mémoire vidéo
+= Picture effects
+> Effets d'image
+= World detail
+> Détail du monde
+= Menu & language
+> Menu et langue
+= Fixes
+> Correctifs
+= The game's own setting: its effect is not confirmed.
+> Réglage du jeu : son effet n'est pas confirmé.
+= Building shaders
+> Création des shaders
+= Almost done
+> Presque fini
+= less than a minute left
+> moins d'une minute
+= about {} min left
+> environ {} min restantes
+= The menu answers when this is done.
+> Le menu répondra une fois terminé.
+= Load
+> Charge
+= Memory
+> Mémoire
+= crimson
+> cramoisi

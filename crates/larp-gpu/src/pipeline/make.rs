@@ -1268,6 +1268,8 @@ fn progress() {
         let mut batch_from = FINISHED.load(Ordering::Relaxed);
         let mut empty_since: Option<Instant> = None;
         let mut shown: Option<(u64, u64)> = None;
+        // The last half minute's counts, for the time left.
+        let mut seen: std::collections::VecDeque<(Instant, u64)> = std::collections::VecDeque::new();
         loop {
             std::thread::sleep(Duration::from_millis(250));
             let waiting = WAITING.load(Ordering::Relaxed);
@@ -1289,6 +1291,7 @@ fn progress() {
                 }
                 if !HOLD.load(Ordering::Relaxed) {
                     batch_from = FINISHED.load(Ordering::Relaxed);
+                    seen.clear();
                     if shown.take().is_some() {
                         crate::overlay::hide_top();
                     }
@@ -1299,34 +1302,18 @@ fn progress() {
             }
             if (hold || of >= SHOWN_FROM) && shown != Some((made, of)) {
                 shown = Some((made, of));
-                crate::overlay::show_at_top(progress_panel(made, of));
+                seen.push_back((Instant::now(), made));
+                while seen.len() > 1 && seen[0].0.elapsed() > Duration::from_secs(30) {
+                    seen.pop_front();
+                }
+                let left = crate::overlay::notice::time_left(&seen, waiting);
+                crate::overlay::show_at_top(crate::overlay::notice::progress(made, of, left, hold));
             }
         }
     });
     if let Err(e) = spawned {
         tracing::warn!(error = %e, "pipelines: no thread for their progress, the title is not held at its menu");
         HOLD.store(false, Ordering::Relaxed);
-    }
-}
-
-/// The progress panel: the count, and a bar under it.
-fn progress_panel(made: u64, of: u64) -> crate::overlay::Panel {
-    use crate::overlay::{Band, Panel, Row, Span, Tone};
-    const COLUMNS: u16 = 40;
-    let count = format!("{made} / {of}");
-    let filled = if of == 0 { u16::MAX } else { (made * u64::from(u16::MAX) / of) as u16 };
-    Panel {
-        columns: COLUMNS,
-        rows: vec![
-            Row {
-                band: Band::Plain,
-                spans: vec![
-                    Span { column: 0, text: crate::overlay::tr("Compiling pipelines").into(), tone: Tone::Text },
-                    Span { column: COLUMNS - count.chars().count() as u16, text: count, tone: Tone::Value },
-                ],
-            },
-            Row { band: Band::Meter { parts: vec![(filled, [120, 170, 255])], mark: None, thick: 4 }, spans: Vec::new() },
-        ],
     }
 }
 

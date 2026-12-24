@@ -28,32 +28,6 @@
 > Raytracing
 = Engine
 > Engine
-= Controller, camera and mouse.
-> Controller, Kamera und Maus.
-= Off unless turned on here. Takes effect at the next start.
-> Aus, außer hier eingeschaltet. Gilt beim nächsten Start.
-= Other things.
-> Weitere Dinge.
-= How the menu and panels look.
-> Wie Menü und Panels aussehen.
-= Read in the title's code.
-> Aus dem Code des Spiels gelesen.
-= LNX-xsp fixes. Default: as extra-env.txt. Next start.
-> LNX-xsp-Fixes. Standard: laut extra-env.txt. Nächster Start.
-= The game's shadows. Effect not confirmed for all.
-> Die Schatten des Spiels. Wirkung nicht bei allen bestätigt.
-= Lighting, fog and reflections. Effect not confirmed for all.
-> Licht, Nebel und Spiegelungen. Wirkung nicht bei allen bestätigt.
-= Textures and their distances. Effect not confirmed for all.
-> Texturen und ihre Distanzen. Wirkung nicht bei allen bestätigt.
-= Objects, trees, hair, vehicles. Effect not confirmed for all.
-> Objekte, Bäume, Haare, Fahrzeuge. Wirkung nicht bei allen bestätigt.
-= The game's water. Effect not confirmed for all.
-> Das Wasser des Spiels. Wirkung nicht bei allen bestätigt.
-= The game's ray tracing. Effect not confirmed for all.
-> Das Raytracing des Spiels. Wirkung nicht bei allen bestätigt.
-= The game's engine switches. Effect not confirmed for all.
-> Engine-Schalter des Spiels. Wirkung nicht bei allen bestätigt.
 = Restart now
 > Jetzt neu starten
 = Click again to restart
@@ -62,8 +36,6 @@
 > Spiel beenden
 = Click again to quit
 > Nochmal klicken zum Beenden
-= settings
-> Optionen
 = environment
 > Umgebung
 = now, resets
@@ -888,8 +860,8 @@
 > MB/Bild
 = CPU (game)
 > CPU (Spiel)
-=   limited by
->   begrenzt durch
+= limited by
+> begrenzt durch
 = CPU / sync
 > CPU / Sync
 = FG off
@@ -902,10 +874,10 @@
 > RAM (belegt)
 = VRAM used
 > VRAM belegt
-=   aim / budget
->   Ziel / Budget
-= ! OVER BUDGET BY
-> ! ÜBER BUDGET UM
+= aim / budget
+> Ziel / Budget
+= OVER BUDGET BY
+> ÜBER BUDGET UM
 = lower textures or res
 > Texturen oder Aufl. senken
 = shared
@@ -964,8 +936,6 @@
 > 8 GB
 = 12 GB
 > 12 GB
-= Compiling pipelines
-> Pipelines kompilieren
 = Language of the F10 menu (not the game's: Game language).
 > Sprache des F10-Menüs (nicht die des Spiels: Spielsprache).
 = spanish
@@ -976,3 +946,37 @@
 > deutsch
 = italian
 > italienisch
+= Display
+> Anzeige
+= Upscaling & frames
+> Upscaling & Bilder
+= Performance
+> Leistung
+= Video memory
+> Grafikspeicher
+= Picture effects
+> Bildeffekte
+= World detail
+> Weltdetails
+= Menu & language
+> Menü & Sprache
+= Fixes
+> Korrekturen
+= The game's own setting: its effect is not confirmed.
+> Einstellung des Spiels: Wirkung nicht bestätigt.
+= Building shaders
+> Shader werden erstellt
+= Almost done
+> Fast fertig
+= less than a minute left
+> unter einer Minute
+= about {} min left
+> noch etwa {} Min.
+= The menu answers when this is done.
+> Das Menü reagiert, sobald dies fertig ist.
+= Load
+> Last
+= Memory
+> Speicher
+= crimson
+> karminrot

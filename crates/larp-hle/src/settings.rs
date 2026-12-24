@@ -25,15 +25,15 @@
 
 mod menu;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use larp_game::hooks::SettingsManager;
 use larp_game::settings::file::{self, save};
-use larp_game::settings::{BLOCK_SIZE, Kind, Page, Pick, SETTINGS, Setting, Target, When, parse, setting_with_hdr_steps, size, size_of};
+use larp_game::settings::{BLOCK_SIZE, Kind, Pick, SETTINGS, Setting, Target, When, parse, setting_with_hdr_steps, size, size_of};
 
-pub use menu::{BACK, CONFIRM, DOWN, FIRST_PERSON, LEFT, NEXT_PAGE, PREV_PAGE, RIGHT, TOGGLE, UP, capture, click_header, input, typed};
+pub use menu::{BACK, CONFIRM, DOWN, FIRST_PERSON, LEFT, NEXT_PAGE, PREV_PAGE, RIGHT, TOGGLE, UP, capture, click, input, typed};
 
 struct Opt {
     def: &'static Setting,
@@ -262,7 +262,10 @@ fn ours(target: Target, value: Option<f64>) {
         Target::FirstPerson => crate::firstperson::set(value == Some(1.0)),
         Target::Fov => crate::fov::set(value.unwrap_or(1.0) as f32),
         Target::Speckle => larp_gpu::planes::ask_speckle(value.unwrap_or(1.0) >= 0.5),
-        Target::Theme(which) => larp_gpu::overlay::set_theme(usize::from(which), value.unwrap_or(0.0) as usize),
+        Target::Theme(which) => {
+            let default = if which == 1 { larp_gpu::overlay::CRIMSON } else { 0 };
+            larp_gpu::overlay::set_theme(usize::from(which), value.map_or(default, |v| v as usize));
+        }
         Target::TextureCache => larp_gpu::mips::set_kept_mips_cap(value.unwrap_or(0.0) as u64),
         Target::MemorySaver => larp_gpu::memory_saver::set(match value {
             Some(1.0) => Some(false),

@@ -28,32 +28,6 @@
 > Ray tracing
 = Engine
 > Motor
-= Controller, camera and mouse.
-> Controler, cameră și mouse.
-= Off unless turned on here. Takes effect at the next start.
-> Oprit dacă nu e pornit aici. Se aplică la următoarea pornire.
-= Other things.
-> Alte opțiuni.
-= How the menu and panels look.
-> Cum arată meniul și panourile.
-= Read in the title's code.
-> Citit din codul jocului.
-= LNX-xsp fixes. Default: as extra-env.txt. Next start.
-> Reparații LNX-xsp. Implicit: ca în extra-env.txt. La următoarea pornire.
-= The game's shadows. Effect not confirmed for all.
-> Umbrele jocului. Efect neconfirmat pentru toate.
-= Lighting, fog and reflections. Effect not confirmed for all.
-> Lumini, ceață și reflexii. Efect neconfirmat pentru toate.
-= Textures and their distances. Effect not confirmed for all.
-> Texturi și distanțele lor. Efect neconfirmat pentru toate.
-= Objects, trees, hair, vehicles. Effect not confirmed for all.
-> Obiecte, copaci, păr, vehicule. Efect neconfirmat pentru toate.
-= The game's water. Effect not confirmed for all.
-> Apa jocului. Efect neconfirmat pentru toate.
-= The game's ray tracing. Effect not confirmed for all.
-> Ray tracing-ul jocului. Efect neconfirmat pentru toate.
-= The game's engine switches. Effect not confirmed for all.
-> Opțiunile motorului jocului. Efect neconfirmat pentru toate.
 = Restart now
 > Repornește
 = Click again to restart
@@ -62,8 +36,6 @@
 > Ieșire
 = Click again to quit
 > Clic din nou: ieșire
-= settings
-> setări
 = environment
 > mediu
 = now, resets
@@ -888,8 +860,8 @@
 > MB/cadru
 = CPU (game)
 > CPU (joc)
-=   limited by
->   limitat de
+= limited by
+> limitat de
 = CPU / sync
 > CPU / sincron
 = FG off
@@ -902,10 +874,10 @@
 > RAM (alocată)
 = VRAM used
 > VRAM folosită
-=   aim / budget
->   țintă / buget
-= ! OVER BUDGET BY
-> ! PESTE BUGET CU
+= aim / budget
+> țintă / buget
+= OVER BUDGET BY
+> PESTE BUGET CU
 = lower textures or res
 > scade texturi/rezoluția
 = shared
@@ -964,8 +936,6 @@
 > 8 GB
 = 12 GB
 > 12 GB
-= Compiling pipelines
-> Compilare pipeline-uri
 = Language of the F10 menu (not the game's: Game language).
 > Limba meniului F10 (nu a jocului: Limba jocului).
 = spanish
@@ -976,3 +946,37 @@
 > germană
 = italian
 > italiană
+= Display
+> Afișaj
+= Upscaling & frames
+> Upscaling și cadre
+= Performance
+> Performanță
+= Video memory
+> Memorie video
+= Picture effects
+> Efecte de imagine
+= World detail
+> Detaliile lumii
+= Menu & language
+> Meniu și limbă
+= Fixes
+> Remedieri
+= The game's own setting: its effect is not confirmed.
+> Setare a jocului: efectul nu este confirmat.
+= Building shaders
+> Se creează shaderele
+= Almost done
+> Aproape gata
+= less than a minute left
+> mai puțin de un minut
+= about {} min left
+> încă circa {} min
+= The menu answers when this is done.
+> Meniul răspunde când se termină.
+= Load
+> Încărcare
+= Memory
+> Memorie
+= crimson
+> carmin
