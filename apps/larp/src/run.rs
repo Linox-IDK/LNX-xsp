@@ -217,6 +217,8 @@ pub fn run(
     crate::rain::install(&hash, image.base(), image.info().size_of_image as usize, crate::weather::installed());
     // No vignette when aiming or moving fast, no lens flare (LARP_NO_AIM_VIGNETTE, LARP_NO_LENS_FLARE).
     crate::effects::install(image.base(), image.info().size_of_image as usize);
+    // Hair shadowed by its own programs in the sun (`LNX_HAIR_SHADOWS=0`: not).
+    crate::hair::install(image.base(), image.info().size_of_image as usize);
     larp_hle::modules::gameinput::install_dualsense();
     // The moving benchmark (`LARP_DRIVE_BENCH=1`; unset: nothing installed or started).
     // SAFETY: the image is mapped at its base and no title code runs yet.
