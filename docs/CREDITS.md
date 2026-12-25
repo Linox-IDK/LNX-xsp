@@ -70,6 +70,7 @@ source; our working notes, written before that work, do.
 | First bind of a pipeline (`LNX_FIRST_BIND_LOCK`) | VODKA `42d8d128` | the driver fault and the way around it |
 | Kept table rows served first (`LNX_ROWS_FIRST`) | larp-dilih 1.1 (GPL-3.0-or-later) | that the kept bytes can be served before asking the card; our own code |
 | Streaming in order (`LNX_STREAM_FIFO`) | VODKA `e06be485` | the fault and the fix |
+| Texture detail while driving fast (`LNX_SPEED_TEXTURES`) | DarlingLucia (GPL-3.0) | which function of the title lowers it, and that half size is enough at speed; our own code |
 | Texture repair (`LNX_MIP_REPAIR`) | larp-more-better, from VODKA #4020 by Htaie | the method |
 | 16-bit depth bias (`LNX_D16_BIAS`) | larp-more-better, which credits "Beer" | the method |
 | Compacted ray tracing structures (`LNX_RT_COMPACT`) | larp-more-better | the method |

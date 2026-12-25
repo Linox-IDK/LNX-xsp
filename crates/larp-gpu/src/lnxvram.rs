@@ -22,6 +22,7 @@
 
 pub(crate) mod fit;
 mod gentle;
+pub(crate) mod speed;
 
 use std::sync::Mutex;
 use std::sync::OnceLock;
@@ -361,7 +362,7 @@ fn line(exit: bool) {
             if order_on() { "on" } else { "off" },
             if calm_on() { "on" } else { "off" },
             CALM_IDLE.load(std::sync::atomic::Ordering::Relaxed)
-        ) + &if gentle::on() { gentle::words() } else { String::new() } + &fit::words()
+        ) + &if gentle::on() { gentle::words() } else { String::new() } + &fit::words() + &speed::words()
     } else {
         String::new()
     };

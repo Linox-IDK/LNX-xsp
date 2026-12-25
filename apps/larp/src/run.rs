@@ -188,6 +188,7 @@ pub fn run(
     dlss(&hash, &image)?;
     crate::hooks::view_pool_free(&hash, image.base());
     crate::hooks::stream_band_choice(&hash, image.base());
+    crate::hooks::speed_textures(&hash, image.base());
     crate::hooks::settings(&hash, image.base());
     crate::hooks::first_person(&hash, image.base());
     // An output the title does not list (21:9, 32:9) made one of its display modes.
