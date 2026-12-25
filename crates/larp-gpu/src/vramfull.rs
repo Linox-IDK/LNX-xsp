@@ -6,7 +6,9 @@
 //! on the card and in the PC's memory, the heaps' free space, what is in no
 //! pool (the driver's, DLSS's and the runtime's), and what each pool's objects
 //! grew and lost since the line before. Every 30 s: the largest objects alive,
-//! with their age. Turns `LNX_VRAM_WHO` on, so pipelines, upscaler and swap
+//! with their age. Every 10 s: each of the layer's heaps on the card, what is
+//! taken in it and by what, and why a streamed texture heap cannot be emptied
+//! ([`empty`]). Turns `LNX_VRAM_WHO` on, so pipelines, upscaler and swap
 //! chain growth are in the file too.
 //!
 //! Not here: when an object was last read. Shaders reach textures through
@@ -24,6 +26,8 @@ const EVERY: Duration = Duration::from_secs(2);
 /// Samples between two lists of the largest objects.
 const OBJECTS_EACH: u64 = 15;
 const LARGEST: usize = 60;
+/// Samples between two lists of the heaps.
+const HEAPS_EACH: u64 = 5;
 
 struct Object {
     pool: Pool,
@@ -143,6 +147,38 @@ fn largest(at_s: u64) -> String {
     format!("{{\"type\":\"largest\",\"at_s\":{at_s},\"objects\":{count},\"list\":[{}]}}", rows.join(","))
 }
 
+/// The layer's heaps on the card, one list each, in KiB. `buffer_heaps`:
+/// length, free, the longest free run, then taken by geometry, ray tracing and
+/// all else. `texture_heaps`: pool, taken, of it movable now, in an open
+/// change, shown by two handles, never movable, and shown by no handle.
+fn empty(at_s: u64) -> String {
+    let k = |b: u64| b >> 10;
+    let buffers: Vec<String> = crate::heaps::card_heaps()
+        .iter()
+        .map(|h| {
+            let [geometry, rays] = [Pool::Geometry, Pool::RayTracing].map(|p| h.taken[p as usize]);
+            let other = h.taken.iter().sum::<u64>() - geometry - rays;
+            format!("[{},{},{},{},{},{}]", k(h.len), k(h.free), k(h.longest), k(geometry), k(rays), k(other))
+        })
+        .collect();
+    let held = crate::mips::held_by_heap();
+    let textures: Vec<String> = crate::texheap::pool_fills()
+        .unwrap_or_default()
+        .iter()
+        .map(|(id, taken, pool)| {
+            let h = held.get(id).copied().unwrap_or_default();
+            let none = taken.saturating_sub(h.movable + h.busy + h.shared + h.fixed);
+            format!("[{pool},{},{},{},{},{},{}]", k(*taken), k(h.movable), k(h.busy), k(h.shared), k(h.fixed), k(none))
+        })
+        .collect();
+    format!(
+        "{{\"type\":\"empty\",\"at_s\":{at_s},\"texture_heap\":{},\"buffer_heaps\":[{}],\"texture_heaps\":[{}]}}",
+        k(crate::texheap::block()),
+        buffers.join(","),
+        textures.join(",")
+    )
+}
+
 fn start() {
     static STARTED: OnceLock<()> = OnceLock::new();
     STARTED.get_or_init(|| {
@@ -160,6 +196,9 @@ fn start() {
                 let mut lines = sample(at) + "\n";
                 if n % OBJECTS_EACH == 0 {
                     lines += &(largest(at) + "\n");
+                }
+                if n % HEAPS_EACH == 0 {
+                    lines += &(empty(at) + "\n");
                 }
                 if file.write_all(lines.as_bytes()).is_err() {
                     return;
