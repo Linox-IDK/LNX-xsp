@@ -255,6 +255,7 @@ fn place(
         Flags: D3D12_HEAP_FLAG_ALLOW_ONLY_RT_DS_TEXTURES,
     };
     let mut heap: Option<ID3D12Heap> = None;
+    let _slow = crate::slowmake::begin(crate::slowmake::What::Target, size); // `LNX_SLOW_MAKE`
     // SAFETY: plain creation.
     unsafe { device.CreateHeap(&heap_desc, &mut heap) }.map_err(refused("CreateHeap"))?;
     let heap = heap.ok_or(("CreateHeap", E_FAIL.into()))?;

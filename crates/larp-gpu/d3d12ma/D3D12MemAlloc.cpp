@@ -49,6 +49,25 @@ static bool has(ID3D12Heap* heap) {
 }
 } } // namespace D3D12MA::lnx_draining
 
+// LNX-xsp (LNX_SLOW_MAKE, `larp_gpu::slowmake`): the heaps this thread made since it last asked:
+// their nanoseconds and bytes. Report only.
+namespace D3D12MA { namespace lnx_made {
+static thread_local UINT64 ns = 0;
+static thread_local UINT64 bytes = 0;
+struct Timer {
+    LARGE_INTEGER from;
+    const UINT64 size;
+    explicit Timer(UINT64 size) : size(size) { QueryPerformanceCounter(&from); }
+    ~Timer() {
+        LARGE_INTEGER to, hz;
+        QueryPerformanceCounter(&to);
+        QueryPerformanceFrequency(&hz);
+        ns += (UINT64)((double)(to.QuadPart - from.QuadPart) * 1e9 / (double)hz.QuadPart);
+        bytes += size;
+    }
+};
+} } // namespace D3D12MA::lnx_made
+
 // larp patch (LARP_TEX_SPARES, 7 Dec 2026; the layer's, not AMD's): a pool keeps empty heaps as
 // spares up to a bound across all pools, where stock keeps at most one empty heap a pool and gives
 // the next one back at once. Idea credit: the public fork "larp-dilih" 1.2 (DropItLikeItsHot,
@@ -7922,6 +7941,8 @@ HRESULT AllocatorPimpl::AllocateHeap(
 
     HRESULT hr;
     ID3D12Heap* heap = nullptr;
+    {
+    const lnx_made::Timer lnx_timer(heapDesc.SizeInBytes); // LNX_SLOW_MAKE
 #ifdef __ID3D12Device4_INTERFACE_DEFINED__
     if (m_Device4)
         hr = m_Device4->CreateHeap1(&heapDesc, committedAllocParams.m_ProtectedSession, D3D12MA_IID_PPV_ARGS(&heap));
@@ -7932,6 +7953,7 @@ HRESULT AllocatorPimpl::AllocateHeap(
             hr = m_Device->CreateHeap(&heapDesc, D3D12MA_IID_PPV_ARGS(&heap));
         else
             hr = E_NOINTERFACE;
+    }
     }
 
     if (SUCCEEDED(hr))
@@ -8495,6 +8517,8 @@ HRESULT MemoryBlock::Init(ID3D12ProtectedResourceSession* pProtectedSession, boo
     heapDesc.Flags = m_HeapFlags;
 
     HRESULT hr;
+    {
+    const lnx_made::Timer lnx_timer(m_Size); // LNX_SLOW_MAKE
 #ifdef __ID3D12Device4_INTERFACE_DEFINED__
     ID3D12Device4* const device4 = m_Allocator->GetDevice4();
     if (device4)
@@ -8506,6 +8530,7 @@ HRESULT MemoryBlock::Init(ID3D12ProtectedResourceSession* pProtectedSession, boo
             hr = m_Allocator->GetDevice()->CreateHeap(&heapDesc, D3D12MA_IID_PPV_ARGS(&m_Heap));
         else
             hr = E_NOINTERFACE;
+    }
     }
 
     if (SUCCEEDED(hr))
@@ -10919,6 +10944,12 @@ VirtualBlock::~VirtualBlock()
 
 // larp (LARP_TEX_SPARES): the switch, the card's pressure and the counts, for `d3d12ma/shim.cpp`
 // and `larp_gpu::texheap::spares`. Set the mode before the first allocation.
+// `made`: the nanoseconds and bytes of the heaps this thread made since the last call here.
+extern "C" void lnx_d3d12ma_heap_made(UINT64* made) {
+    made[0] = D3D12MA::lnx_made::ns;
+    made[1] = D3D12MA::lnx_made::bytes;
+    D3D12MA::lnx_made::ns = D3D12MA::lnx_made::bytes = 0;
+}
 extern "C" void lnx_d3d12ma_set_fitting(int on) { D3D12MA::lnx_draining::fitting = on != 0; }
 extern "C" void larp_d3d12ma_spares_mode(UINT32 mode, UINT64 cap) {
     D3D12MA::larp_spares::cap.store(cap, std::memory_order_relaxed);

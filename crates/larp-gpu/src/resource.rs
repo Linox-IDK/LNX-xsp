@@ -488,6 +488,8 @@ fn twin_texture(
         ..Default::default()
     };
     let mut texture: Option<ID3D12Resource> = None;
+    let size = d.width.saturating_mul(u64::from(d.height) * if stencil { 1 } else { 4 });
+    let slow = crate::slowmake::begin(crate::slowmake::What::DepthTwin, size); // `LNX_SLOW_MAKE`
     // SAFETY: the description has the host layout, as in `host_texture`;
     // the out pointer is ours.
     let made = unsafe {
@@ -500,6 +502,7 @@ fn twin_texture(
             &mut texture,
         )
     };
+    drop(slow);
     if let Err(e) = made {
         tracing::warn!(error = %e, desc = ?d, "no colour twin for a depth texture");
     }
@@ -553,6 +556,7 @@ fn twin_texture(
             39
         };
         let mut texture: Option<ID3D12Resource> = None;
+        let slow = crate::slowmake::begin(crate::slowmake::What::DepthTwin, d.width.saturating_mul(u64::from(d.height) * 4)); // `LNX_SLOW_MAKE`
         // SAFETY: as for the first twin.
         let made = unsafe {
             host.device.CreateCommittedResource(
@@ -564,6 +568,7 @@ fn twin_texture(
                 &mut texture,
             )
         };
+        drop(slow);
         if let Err(e) = made {
             tracing::warn!(error = %e, desc = ?d, "no twin for a depth plane");
         }
@@ -2348,6 +2353,7 @@ fn host_texture(
         let mut texture: Option<ID3D12Resource> = None;
         if let Some((pool_heap, offset)) = &in_pool {
             let _zone = larp_tracy::zone!("host texture: CreatePlacedResource2");
+            let slow = crate::slowmake::texture(crate::slowmake::What::PoolTexture, &plain); // `LNX_SLOW_MAKE`
             // SAFETY: as the committed creation below, in a live heap at
             // an offset of its layout's.
             let made = unsafe {
@@ -2361,6 +2367,7 @@ fn host_texture(
                     &mut texture,
                 )
             };
+            drop(slow);
             match (made, texture.take()) {
                 (Ok(()), Some(t)) if crate::poolheap::hold(&t, pool_heap) => {
                     pooled.set(true);
@@ -2391,6 +2398,7 @@ fn host_texture(
             }
         }
         let _zone = larp_tracy::zone!("host texture: CreateCommittedResource3");
+        let _slow = crate::slowmake::texture(crate::slowmake::What::TitleTexture, &plain); // `LNX_SLOW_MAKE`
         // SAFETY: a description of the host's layout, a clear value of the
         // same (format, then color or depth and stencil), the formats as
         // many as given; the out pointer is ours.

@@ -1690,6 +1690,7 @@ impl FrameWarpEngine {
             ..Default::default()
         };
         let mut out: Option<ID3D12Resource> = None;
+        let slow = crate::slowmake::texture(crate::slowmake::What::FrameGen, &desc); // `LNX_SLOW_MAKE`
         // SAFETY: plain UAV-capable default-heap texture creation.
         if unsafe {
             device.CreateCommittedResource(
@@ -1705,6 +1706,7 @@ impl FrameWarpEngine {
         {
             return false;
         }
+        drop(slow);
         self.output = out;
         self.out_size = size;
         self.out_fmt = fmt;
@@ -1730,6 +1732,7 @@ impl FrameWarpEngine {
             ..Default::default()
         };
         let mut made: Option<ID3D12Resource> = None;
+        let _slow = crate::slowmake::texture(crate::slowmake::What::FrameGen, &desc); // `LNX_SLOW_MAKE`
         // SAFETY: plain creation of a texture.
         unsafe {
             device.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_RENDER_TARGET, None, &mut made)

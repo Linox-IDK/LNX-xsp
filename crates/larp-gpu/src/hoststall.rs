@@ -111,6 +111,23 @@ const KIND_NAMES: [&str; KINDS] = [
 ];
 
 impl Kind {
+    /// What `crate::slowmake` calls it; none for a release.
+    fn made(self) -> Option<crate::slowmake::What> {
+        use crate::slowmake::What;
+        Some(match self {
+            Kind::SharedCreate => What::PcBuffer,
+            Kind::SharedMap => What::PcBufferMap,
+            Kind::CardMapped => What::MappedCardBuffer,
+            Kind::CardBuffer => What::CardBuffer,
+            Kind::CardHeap => What::OwnHeap,
+            Kind::CardPlaced | Kind::PiecesPlaced => What::PlacedBuffer,
+            Kind::Upload => What::UploadBuffer,
+            Kind::PiecesHeap => What::BufferHeap,
+            Kind::SlabHeap => What::SlabHeap,
+            Kind::ReaperRelease | Kind::InlineDrop | Kind::CopyLost => return None,
+        })
+    }
+
     fn release(self) -> bool {
         matches!(self, Kind::ReaperRelease | Kind::InlineDrop | Kind::CopyLost)
     }
@@ -298,6 +315,8 @@ fn keep_longest(list: &Mutex<Vec<Long>>, l: &Long) -> u64 {
 /// (`crate::stutters`) ends with it; that one is there with this switch off.
 pub(crate) struct Timed {
     _stutter: crate::stutters::Waiting,
+    /// `LNX_SLOW_MAKE`: the same, for a make.
+    _slow: Option<crate::slowmake::Making>,
     _call: Option<Call>,
 }
 
@@ -314,12 +333,17 @@ struct Call {
 }
 
 /// Begins timing a call of `kind` on `size` bytes, for this module and for
-/// the stutter recorder; `None` with neither.
+/// the stutter recorder and `crate::slowmake`; `None` with none of them.
 #[inline]
+#[track_caller]
 pub(crate) fn begin(kind: Kind, size: u64) -> Option<Timed> {
     let stutter = crate::stutters::wait(crate::stutters::Wait::Memory);
+    let slow = match kind.made() {
+        Some(what) => crate::slowmake::begin(what, size),
+        None => None,
+    };
     let call = begin_call(kind, size);
-    (stutter.noted() || call.is_some()).then_some(Timed { _stutter: stutter, _call: call })
+    (stutter.noted() || slow.is_some() || call.is_some()).then_some(Timed { _stutter: stutter, _slow: slow, _call: call })
 }
 
 /// `None` with the switch off (one cached load).

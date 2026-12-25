@@ -344,6 +344,7 @@ impl Pass {
         };
         let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() };
         let mut made: Option<ID3D12Resource> = None;
+        let _slow = crate::slowmake::texture(crate::slowmake::What::Effects, &made_desc); // `LNX_SLOW_MAKE`
         // SAFETY: plain creation of a texture; the common state is the
         // common layout.
         let result = unsafe {

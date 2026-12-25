@@ -13008,6 +13008,7 @@ impl Host {
             ..Default::default()
         };
         let mut buffer: Option<ID3D12Resource> = None;
+        let slow = crate::slowmake::begin(crate::slowmake::What::ReadBackBuffer, size); // `LNX_SLOW_MAKE`
         // SAFETY: plain creation of a read-back buffer.
         let made = unsafe {
             self.device.CreateCommittedResource(
@@ -13019,6 +13020,7 @@ impl Host {
                 &mut buffer,
             )
         };
+        drop(slow);
         match made {
             Ok(()) => buffer.inspect(|b| {
                 crate::hostmem::committed(pool, &heap, b);
@@ -14649,6 +14651,7 @@ impl Host {
 
     /// [`Host::card_mapped_buffer`], with `uav` one shaders may also write
     /// (unordered access).
+    #[track_caller]
     pub(crate) fn card_mapped_buffer_as(
         &self,
         pool: Pool,
@@ -14770,12 +14773,12 @@ impl Host {
     /// first byte ([`Host::uav_buffer_from`]). Zeroed, as a committed buffer
     /// is: the heap is new and made zeroed. The heap is counted in `pool`
     /// (`crate::hostmem`).
-    #[track_caller]
     ///
     /// `lead` (a multiple of 64 KiB) is room in the heap ahead of the
     /// buffer: the heap is `lead + size` bytes and the buffer begins `lead`
     /// into it, so a further buffer can also begin below the first one's
     /// first byte.
+    #[track_caller]
     pub(crate) fn uav_buffer_in_heap(&self, pool: Pool, size: u64, lead: u64) -> Option<(ID3D12Resource, ID3D12Heap)> {
         crate::made::at("card buffer", size);
         MADE[4].fetch_add(1, Ordering::Relaxed);
@@ -14812,6 +14815,7 @@ impl Host {
     /// `from` (a multiple of 64 KiB) of `heap`, a heap of
     /// [`Host::uav_buffer_in_heap`]'s: it takes no memory of its own and
     /// shows the heap's bytes from `from` on.
+    #[track_caller]
     pub(crate) fn uav_buffer_from(&self, heap: &ID3D12Heap, from: u64, size: u64) -> Option<ID3D12Resource> {
         let desc = D3D12_RESOURCE_DESC {
             Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
