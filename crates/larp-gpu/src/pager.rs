@@ -289,8 +289,8 @@ fn lower_budget() {
 /// lowest priority owners of a category over its budget, so this lowers
 /// the category budgets by a sixteenth of the title's own at a time while
 /// the use stays within a thirty-second of the budget for [`FOLLOW_OVER`],
-/// and gives a sixteenth back after [`FOLLOW_ROOM`] with [`FOLLOW_SPARE`]
-/// free under the layer's target. Never under [`FOLLOW_LEAST`] sixteenths,
+/// and gives a sixteenth back after a while with room under the layer's
+/// target ([`Back`]). Never under [`FOLLOW_LEAST`] sixteenths,
 /// never over the title's own (or the launch's `--stream-budget`).
 ///
 /// The pool's budget is lowered with them but never under the pool's use
@@ -300,10 +300,58 @@ static BASE: OnceLock<(u64, [u64; CATEGORIES])> = OnceLock::new();
 
 const FOLLOW_LEAST: u32 = 8;
 const FOLLOW_OVER: std::time::Duration = std::time::Duration::from_secs(8);
-const FOLLOW_ROOM: std::time::Duration = std::time::Duration::from_secs(45);
-const FOLLOW_SPARE: u64 = 2 << 30;
 const FOLLOW_POOL_ROOM: u64 = 128 << 20;
 const FOLLOW_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// When [`follow`] gives a sixteenth back: after `held` with `spare` bytes
+/// free under the layer's target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Back {
+    spare: u64,
+    held: std::time::Duration,
+}
+
+/// `LNX_STREAM_BACK=0`: 2 GB free for 45 s, as before.
+const BACK_BEFORE: Back = Back { spare: 2 << 30, held: std::time::Duration::from_secs(45) };
+/// The least room asked for.
+const BACK_LEAST: u64 = 512 << 20;
+/// A budget from which on [`BACK_LARGE_HELD`] is enough (a 12 GB card is given
+/// about 11).
+const BACK_LARGE: u64 = 10 << 30;
+const BACK_LARGE_HELD: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// `LNX_STREAM_BACK` (on unless `0`): the budgets come back once two steps'
+/// worth of the title's own pool is free, and sooner on a large card.
+///
+/// 2 GB free is a third of an 8 GB card's budget and much of a 12 GB one's:
+/// one full moment (a load, another program) can leave the budgets at half
+/// for the run. In 43 logged runs on an 8 GB card they went down in each and
+/// came back in none. (There the use never fell under the target afterwards,
+/// so this gives that card nothing back while it is that full.)
+///
+/// What a step gives back is at most a sixteenth of the pool, so with two
+/// free the use ends a step under the target and under the line where a step
+/// down begins ([`follow_line`]): no going back and forth. That a large card
+/// near its target should get its detail back sooner is larp-more-better
+/// 0.8.1's idea; its pressure levels are not ours, and neither is its code.
+fn back(pool: u64, budget: u64, on: bool) -> Back {
+    if !on {
+        return BACK_BEFORE;
+    }
+    Back {
+        spare: (pool / 8).clamp(BACK_LEAST, BACK_BEFORE.spare),
+        held: if budget >= BACK_LARGE { BACK_LARGE_HELD } else { BACK_BEFORE.held },
+    }
+}
+
+fn back_on() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = crate::switch_on("LNX_STREAM_BACK");
+        tracing::info!(on, "streamed memory: lowered budgets come back with less room free (LNX_STREAM_BACK=0 turns it off)");
+        on
+    })
+}
 
 struct Follow {
     sixteenths: u32,
@@ -332,15 +380,20 @@ fn follow_on() -> bool {
 }
 
 /// The sixteenths after a look: one less after `over` at the budget, one
-/// more after `room` with memory to spare, else the same.
-fn follow_step(sixteenths: u32, over: std::time::Duration, room: std::time::Duration) -> u32 {
+/// more after `room` with memory to spare for `held`, else the same.
+fn follow_step(sixteenths: u32, over: std::time::Duration, room: std::time::Duration, held: std::time::Duration) -> u32 {
     if over >= FOLLOW_OVER {
         sixteenths.saturating_sub(1).max(FOLLOW_LEAST)
-    } else if room >= FOLLOW_ROOM {
+    } else if room >= held {
         (sixteenths + 1).min(16)
     } else {
         sixteenths
     }
+}
+
+/// The use past which [`follow`] steps down.
+fn follow_line(budget: u64) -> u64 {
+    budget.saturating_sub((budget / 32).max(128 << 20))
 }
 
 /// A budget of `base` at `sixteenths`, a multiple of 64 KiB.
@@ -373,12 +426,15 @@ pub(crate) fn follow(budget: u64, target: u64, used: u64) {
         return;
     }
     f.looked = Some(now);
-    let over = used > budget.saturating_sub((budget / 32).max(128 << 20));
-    let room = used.saturating_add(FOLLOW_SPARE) < target;
+    let over = used > follow_line(budget);
+    let back = back(pool, budget, back_on());
+    // (`LNX_CARD_TARGET_PCT` can put the target over the line.)
+    let under = if back_on() { target.min(follow_line(budget)) } else { target };
+    let room = used.saturating_add(back.spare) < under;
     f.over_since = if over { f.over_since.or(Some(now)) } else { None };
     f.room_since = if room { f.room_since.or(Some(now)) } else { None };
     let since = |at: Option<std::time::Instant>| at.map_or(std::time::Duration::ZERO, |at| now.duration_since(at));
-    let next = follow_step(f.sixteenths, since(f.over_since), since(f.room_since));
+    let next = follow_step(f.sixteenths, since(f.over_since), since(f.room_since), back.held);
     // SAFETY: the title's counter and budgets, eight bytes each in its
     // mapped image, as in `lower_budget`; an aligned eight-byte store is
     // whole to the title's readers.
@@ -1691,7 +1747,8 @@ mod follow_tests {
 
     #[test]
     fn budgets_step_down_at_the_budget_and_back_with_room() {
-        let (none, over, room) = (Duration::ZERO, FOLLOW_OVER, FOLLOW_ROOM);
+        let (none, over, room) = (Duration::ZERO, FOLLOW_OVER, BACK_BEFORE.held);
+        let follow_step = |s, over, room| follow_step(s, over, room, BACK_BEFORE.held);
         assert_eq!(follow_step(16, none, none), 16);
         assert_eq!(follow_step(16, over - Duration::from_millis(1), none), 16);
         assert_eq!(follow_step(16, over, none), 15);
@@ -1700,6 +1757,37 @@ mod follow_tests {
         assert_eq!(follow_step(16, none, room), 16);
         // At the budget wins over room (both cannot hold, but the order is fixed).
         assert_eq!(follow_step(12, over, room), 11);
+    }
+
+    #[test]
+    fn lowered_budgets_come_back_with_two_steps_free() {
+        const MB: u64 = 1 << 20;
+        assert_eq!(back(3977 * MB, 6884 * MB, false), BACK_BEFORE);
+        assert_eq!(back(3977 * MB, 16 << 30, false), BACK_BEFORE);
+        // The 8 GB card of the logs; a 12 GB card; a larger pool; bounds.
+        assert_eq!(back(3977 * MB, 6884 * MB, true), Back { spare: 512 * MB, held: BACK_BEFORE.held });
+        assert_eq!(back(3977 * MB, BACK_LARGE, true).held, BACK_LARGE_HELD);
+        assert_eq!(back(3977 * MB, BACK_LARGE - 1, true).held, BACK_BEFORE.held);
+        assert_eq!(back(8192 * MB, 16 << 30, true).spare, 1024 * MB);
+        assert_eq!(back(u64::MAX, 32 << 30, true).spare, BACK_BEFORE.spare);
+        assert_eq!(follow_step(8, Duration::ZERO, BACK_LARGE_HELD, BACK_LARGE_HELD), 9);
+        assert_eq!(follow_step(8, FOLLOW_OVER, BACK_LARGE_HELD, BACK_LARGE_HELD), 8);
+    }
+
+    /// The use after a step back, with all it may take, stays under the
+    /// target, and so under the line where [`follow`] steps down.
+    #[test]
+    fn a_step_back_never_brings_a_step_down() {
+        const MB: u64 = 1 << 20;
+        for budget in (4096..=32768).step_by(256).map(|mb| mb * MB) {
+            for pool in (1024..=16384).step_by(512).map(|mb| mb * MB) {
+                for target in [budget - (budget / 16).max(256 * MB), budget / 100 * 98] {
+                    let under = target.min(follow_line(budget));
+                    let used = under - back(pool, budget, true).spare;
+                    assert!(used + pool / 16 < under, "{budget} {pool}");
+                }
+            }
+        }
     }
 
     #[test]

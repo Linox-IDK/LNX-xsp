@@ -71,6 +71,7 @@ source; our working notes, written before that work, do.
 | Kept table rows served first (`LNX_ROWS_FIRST`) | larp-dilih 1.1 (GPL-3.0-or-later) | that the kept bytes can be served before asking the card; our own code |
 | Streaming in order (`LNX_STREAM_FIFO`) | VODKA `e06be485` | the fault and the fix |
 | Texture repair (`LNX_MIP_REPAIR`) | larp-more-better, from VODKA #4020 by Htaie | the method |
+| Texture budgets that come back sooner (`LNX_STREAM_BACK`) | larp-more-better 0.8.1 | that a card of 12 GB or more should get its texture detail back while near its target; another mechanism here, our own code |
 | 16-bit depth bias (`LNX_D16_BIAS`) | larp-more-better, which credits "Beer" | the method |
 | Compacted ray tracing structures (`LNX_RT_COMPACT`) | larp-more-better | the method |
 | One-tap point samplers (`LNX_ONE_TAP_POINT`) | larp-more-better and VODKA | the idea |
