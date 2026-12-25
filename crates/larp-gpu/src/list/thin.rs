@@ -289,6 +289,10 @@ impl Front {
         let words = std::mem::replace(&mut self.words, fresh);
         let refs = std::mem::take(&mut self.refs);
         recording.handed.fetch_add(1, Release);
+        // (The submitting thread may hand over a list's end: no task of its own.)
+        if let task @ 1.. = crate::recorder::place() {
+            recording.task.store(task, Relaxed);
+        }
         let schedule = {
             let mut inner = held(&recording.inner);
             inner.chunks.push_back(words);
@@ -555,6 +559,8 @@ pub(crate) struct Recording {
     translated: AtomicU64,
     /// A submission waits on it (`LNX_LIST_PRIORITY`).
     required: AtomicBool,
+    /// The title's recording task it was last written for (`crate::recorder`).
+    task: std::sync::atomic::AtomicU16,
 }
 
 #[derive(Default)]
@@ -586,6 +592,7 @@ impl Recording {
             handed: AtomicU64::new(0),
             translated: AtomicU64::new(0),
             required: AtomicBool::new(false),
+            task: std::sync::atomic::AtomicU16::new(0),
         }
     }
 
@@ -749,7 +756,9 @@ impl Recording {
                 raise((self.required.load(Acquire) && SUBMITTING.load(Acquire) != 0) || self.waiters.load(Acquire) != 0);
             }
             // (A global table is read under [`reading`], at each draw.)
+            let work = crate::recorder::working(self.task.load(Relaxed));
             let (_calls, closed) = translate(back, &chunk, &self.abandoned);
+            drop(work);
             prev = Some((chunk, closed));
         }
     }

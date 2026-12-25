@@ -71,7 +71,7 @@ use std::time::Instant;
 
 use larp_loader::callhook::{self, Regs};
 
-const PREFERRED: usize = 0x1_4000_0000;
+pub(crate) const PREFERRED: usize = 0x1_4000_0000;
 
 /// The call that makes a task (`sub_1455CC030`), in the render thread's row.
 const MADE_CALL: usize = 0x043c_3c67;
@@ -81,29 +81,29 @@ const MADE: usize = 0x055c_c030;
 const AWAITED_CALL: usize = 0x043c_3d4f;
 const AWAITED: usize = 0x055a_cf10;
 /// The call with which a thread runs a task (`sub_1443C4370`).
-const RUN_CALL: usize = 0x043c_430f;
-const RUN: usize = 0x043c_4370;
+pub(crate) const RUN_CALL: usize = 0x043c_430f;
+pub(crate) const RUN: usize = 0x043c_4370;
 /// The first call of a row (`sub_1407D1550`).
 const ROW_CALL: usize = 0x043c_3a45;
 const ROW: usize = 0x007d_1550;
 
 /// The ring of task pointers and its words.
-const RING: usize = 0x09c3_ba30;
-const RING_LEN: usize = 128;
+pub(crate) const RING: usize = 0x09c3_ba30;
+pub(crate) const RING_LEN: usize = 128;
 const RING_LOCK: usize = 0x09c3_be30;
-const TAKEN: usize = 0x09c3_be4c;
-const COUNT: usize = 0x09c3_be50;
-const LOCK: usize = 0x04e9_b640;
+pub(crate) const TAKEN: usize = 0x09c3_be4c;
+pub(crate) const COUNT: usize = 0x09c3_be50;
+pub(crate) const LOCK: usize = 0x04e9_b640;
 const UNLOCK: usize = 0x04e9_b630;
 /// The row's tasks (48 bytes each, in the order they were made).
-const TASKS: usize = 0x09c3_be60;
-const TASK: usize = 48;
+pub(crate) const TASKS: usize = 0x09c3_be60;
+pub(crate) const TASK: usize = 48;
 /// How far above the lowest task left in the ring a task taken may be
 /// numbered: less than the 64 places the lists are handed on through.
-const REACH: usize = 60;
+pub(crate) const REACH: usize = 60;
 /// The reserve of command chunks (`u32`), and what it is set to at a row's
 /// begin: more than a row can take.
-const RESERVE: usize = 0x09c3_d7ec;
+pub(crate) const RESERVE: usize = 0x09c3_d7ec;
 const MOST_RESERVE: u32 = 1 << 20;
 
 /// Code the order relies on, each piece whole, as the build has it: where it
@@ -149,7 +149,7 @@ thread_local! {
 }
 
 /// Where `key` is kept, taking a free place for it if it has none (`take`).
-fn place(key: u64, take: bool) -> Option<usize> {
+pub(crate) fn place(key: u64, take: bool) -> Option<usize> {
     let mut i = (key.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 56) as usize;
     for _ in 0..KEYS.len() {
         match KEYS[i].load(Relaxed) {
@@ -168,12 +168,12 @@ fn place(key: u64, take: bool) -> Option<usize> {
 }
 
 /// How long the list of `key` took in the rows before, 0 if it is not known.
-fn took(key: u64) -> u32 {
+pub(crate) fn took(key: u64) -> u32 {
     place(key, false).map_or(0, |i| MICROS[i].load(Relaxed))
 }
 
 /// The list of `key` took `micros` this time.
-fn learn(key: u64, micros: u32) {
+pub(crate) fn learn(key: u64, micros: u32) {
     if let Some(i) = place(key, true) {
         let old = MICROS[i].load(Relaxed);
         let new = if old == 0 { micros } else { ((u64::from(old) * 3 + u64::from(micros)) / 4) as u32 };
@@ -199,7 +199,7 @@ fn in_reach(ring: &[(u32, u64, usize)], reach: usize) -> Vec<(u32, u64, usize)> 
 
 /// # Safety
 /// `at` is readable memory of the title's holding a `T`.
-unsafe fn read<T: Copy>(at: usize) -> T {
+pub(crate) unsafe fn read<T: Copy>(at: usize) -> T {
     // SAFETY: the caller's promise.
     unsafe { (at as *const T).read_unaligned() }
 }
@@ -210,7 +210,7 @@ unsafe fn read<T: Copy>(at: usize) -> T {
 /// # Safety
 /// `task` is a task of the title's whose list lives (one in the ring, or one
 /// a thread runs).
-unsafe fn key_of(base: usize, task: u64) -> u64 {
+pub(crate) unsafe fn key_of(base: usize, task: u64) -> u64 {
     // SAFETY: the task's first word is its list; the list's function and
     // number as the thread reads them.
     let (run, number) = unsafe {
@@ -319,13 +319,13 @@ unsafe extern "C" fn dealt(_rax: u64, slot: *mut u64) {
     unsafe { &*((base + RESERVE) as *const AtomicU32) }.store(MOST_RESERVE, Relaxed);
 }
 
-fn bytes(base: usize, rva: usize, n: usize) -> &'static [u8] {
+pub(crate) fn bytes(base: usize, rva: usize, n: usize) -> &'static [u8] {
     // SAFETY: inside the mapped image (the code is in its .text).
     unsafe { std::slice::from_raw_parts((base + rva) as *const u8, n) }
 }
 
 /// FNV-1a, 64 bits.
-fn fnv1a64(bytes: &[u8]) -> u64 {
+pub(crate) fn fnv1a64(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
 }
 
@@ -354,11 +354,24 @@ pub unsafe fn install(base: usize) {
     if !CHECKED.load(Relaxed) {
         return;
     }
+    // `LNX_PHASES_LONG_FIRST`, when set, chooses the order in place of `LARP_RECORD_ORDER`.
+    match crate::phases_first::asked() {
+        crate::phases_first::Asked::Unset => {}
+        crate::phases_first::Asked::Title => {
+            tracing::info!("recording tasks: in the title's own order (LNX_PHASES_LONG_FIRST=0)");
+            return;
+        }
+        crate::phases_first::Asked::Held => {
+            // SAFETY: the caller's promise; [`check`] found the ring's code.
+            unsafe { crate::phases_first::install(base) };
+            return;
+        }
+    }
     if std::env::var("LARP_RECORD_ORDER").is_ok_and(|v| v.trim() == "0") {
         tracing::info!("recording tasks as queued (LARP_RECORD_ORDER=0)");
         return;
     }
-    tracing::info!("recording tasks longest first (LARP_RECORD_ORDER=0 turns it off)");
+    tracing::info!("recording tasks: longest first, all of them (LNX_PHASES_LONG_FIRST unset; =1: only long ones, by rules; =0: the title's order)");
     let (stub, stub_dealt) = match (callhook::after_stub(ran), callhook::after_stub(dealt)) {
         (Ok(ran), Ok(dealt)) => (ran, dealt),
         (Err(e), _) | (_, Err(e)) => {
