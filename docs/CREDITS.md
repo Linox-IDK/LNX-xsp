@@ -69,6 +69,7 @@ source; our working notes, written before that work, do.
 | Values taken out of a loop (`LNX_UNIFORM_LOOPS`) | VODKA and larp-more-better | comparing with their analysis showed the fault |
 | First bind of a pipeline (`LNX_FIRST_BIND_LOCK`) | VODKA `42d8d128` | the driver fault and the way around it |
 | Kept table rows served first (`LNX_ROWS_FIRST`) | larp-dilih 1.1 (GPL-3.0-or-later) | that the kept bytes can be served before asking the card; our own code |
+| Driver cache mapped ahead (`LNX_DRIVER_CACHE_WARM`) | DarlingLucia `f6634bc` (GPL-3.0) | the idea: the driver maps its cache late, and a program unknown to it may bring that forward; our own code |
 | Streaming in order (`LNX_STREAM_FIFO`) | VODKA `e06be485` | the fault and the fix |
 | Texture detail while driving fast (`LNX_SPEED_TEXTURES`) | DarlingLucia (GPL-3.0) | which function of the title lowers it, and that half size is enough at speed; our own code |
 | Texture repair (`LNX_MIP_REPAIR`) | larp-more-better, from VODKA #4020 by Htaie | the method |

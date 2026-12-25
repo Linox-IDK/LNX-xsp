@@ -86,6 +86,7 @@ No crash happened in any of these sessions.
 | Far trees sharpened with it | this fork | `LNX_FAR_TREES=0` turns it off | on with the line above |
 | No grainy sun shadows: the game's anti-aliasing stays on while DLSS, FSR or XeSS runs | this fork | `LNX_TAA_GUARD=0` turns it off | on |
 | No wait for the card when the game reads a small table from a texture: fewer stutters while driving (not confirmed in the game yet) | this fork, order from larp-dilih | `LNX_ROWS_FIRST=0` turns it off | on |
+| Asks the NVIDIA driver to read its shader cache file while the menu loads, against rare freezes of seconds. An experiment: not shown to work yet | this fork, idea from DarlingLucia | `LNX_DRIVER_CACHE_WARM=1` | off |
 | A full recording queue waits for room instead of freezing the game | this fork | `LNX_RECORD_QUEUE=0` turns it off | on |
 | After a driver crash, the pipelines written around it are built again at the next start | this fork | `LNX_CRASH_CLEAN=0` turns it off | on |
 | Stutter recorder: the most likely cause of each stutter ([how to read it](docs/stutters.md)); who holds the RAM, once a minute in the log | this fork | `LNX_STUTTERS=0`, `LNX_RAM_REPORT=0` turn them off | on |

@@ -1122,6 +1122,7 @@ fn next_urgent() -> Arc<Pending> {
 fn listed() {
     HOLD.store(true, Ordering::Relaxed);
     warm::began();
+    crate::drivercache::warm();
     let spawned = std::thread::Builder::new().name("larp-pipelines-listed".into()).spawn(|| {
         let began = Instant::now();
         let list = super::created::list();
