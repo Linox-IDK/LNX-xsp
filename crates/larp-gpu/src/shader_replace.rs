@@ -150,6 +150,9 @@ struct File {
     /// The same program compiled at shader model 6.10 (`6_10` in the folder),
     /// used where the host device runs that model ([`code`]).
     at_6_10: Option<Box<File>>,
+    /// The same program in its steadier form (`steady` in the folder), used with
+    /// `LNX_STEADY_LIGHT=1` ([`code`]).
+    steady: Option<Box<File>>,
 }
 
 /// The usable files of the folder, or why the folder was not read.
@@ -181,9 +184,31 @@ pub(crate) fn set_triangle_positions(supported: bool) {
     );
 }
 
-/// The container used for a usable file: its shader model 6.10 compile where the host device
-/// runs that model, else its own.
+/// The folder of the containers compiled with `STEADY` defined.
+const STEADY: &str = "steady";
+
+/// `LNX_STEADY_LIGHT=1`: the soft light (`34fb51b8a0312e82`) remembers longer on a still view.
+/// Off by default: light that changes over a still pixel then settles more slowly too. The finding
+/// is DarlingLucia's (GPL-3.0); the weights are ours.
+fn steady_light() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| steady_asked(std::env::var("LNX_STEADY_LIGHT").ok().as_deref()))
+}
+
+fn steady_asked(value: Option<&str>) -> bool {
+    value.is_some_and(|v| v.trim() == "1")
+}
+
+/// The container used for a usable file: its steadier form where asked for, its shader model
+/// 6.10 compile where the host device runs that model, else its own.
 fn code(file: &File) -> &File {
+    form(file, steady_light())
+}
+
+fn form(file: &File, steady: bool) -> &File {
+    if steady && let Some(at) = &file.steady {
+        return at;
+    }
     match &file.at_6_10 {
         Some(at) if TRIANGLE_POSITIONS.get().copied().unwrap_or(false) => &**at,
         _ => file,
@@ -457,6 +482,26 @@ fn read(dir: &Path) -> Result<HashMap<(String, &'static str), File>, String> {
             }
         }
     }
+    // The steadier forms, each with the folder's own of its name.
+    for (key, own) in &mut files {
+        let path = dir.join(STEADY).join(format!("{}.{}.dxil", key.0, key.1));
+        if !path.is_file() {
+            continue;
+        }
+        match load(&path) {
+            Ok((_, file)) => own.steady = Some(Box::new(file)),
+            Err(why) => {
+                refused += 1;
+                tracing::warn!(file = %path.display(), "steadier shader replacement refused: {why}; the folder's own is used");
+            }
+        }
+    }
+    if steady_light() {
+        tracing::info!(
+            usable = files.values().filter(|f| f.steady.is_some()).count(),
+            "steadier soft light (LNX_STEADY_LIGHT); 0 usable: `shader-replace\\steady` is not beside the program"
+        );
+    }
     REFUSED.fetch_add(refused, Relaxed);
     tracing::info!(
         folder = %dir.display(),
@@ -613,6 +658,7 @@ fn load(path: &Path) -> Result<((String, &'static str), File), String> {
         heap: false,
         interface: None,
         at_6_10: None,
+        steady: None,
     };
     Ok(((hash, stage), file))
 }
@@ -1060,5 +1106,68 @@ mod replacement_guards {
         let s_1f1f = include_str!("../../../shaders/replace/1f1fbd86759b3da2.compute.hlsl");
         assert!(s_1f1f.contains("tree_sum()"));
         assert!(s_1f1f.contains("sqrt(max(far2, 0.0f))"));
+    }
+}
+
+#[cfg(test)]
+mod steady_tests {
+    use super::{form, load, read, steady_asked};
+
+    const SOFT_LIGHT: &str = "34fb51b8a0312e82";
+
+    #[test]
+    fn the_steady_form_is_off_unless_asked_for() {
+        assert!(steady_asked(Some(" 1 ")));
+        for value in [None, Some(""), Some("0"), Some("off")] {
+            assert!(!steady_asked(value), "{value:?}");
+        }
+    }
+
+    /// On the build's own output, where there is one: the soft light alone has a steadier form,
+    /// other code on the same bindings, and it is used only when asked for.
+    #[test]
+    fn the_soft_light_alone_has_a_steady_form() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/shader-replace");
+        if !dir.join("steady").is_dir() {
+            eprintln!("{}: not built, not checked", dir.display());
+            return;
+        }
+        let files = read(&dir).unwrap();
+        let with: Vec<&str> = files.iter().filter(|(_, f)| f.steady.is_some()).map(|(k, _)| k.0.as_str()).collect();
+        assert_eq!(with, [SOFT_LIGHT]);
+        let own = &files[&(SOFT_LIGHT.to_owned(), "compute")];
+        let steady = form(own, true);
+        assert_eq!(form(own, false).bytes, load(&dir.join(format!("{SOFT_LIGHT}.compute.dxil"))).unwrap().1.bytes);
+        assert_ne!(steady.bytes, own.bytes);
+        let places = |f: &super::File| -> Vec<[u32; 4]> {
+            f.bindings.iter().map(|b| [b.kind, b.space, b.lower, b.upper]).collect()
+        };
+        assert_eq!(places(steady), places(own));
+    }
+
+    /// The weight the steadier form gives a pixel's past, as its source has it: the title's for
+    /// up to 8 frames, never less, and of a light that comes and goes every 32 frames at most
+    /// half as much is left as with the title's.
+    #[test]
+    fn the_past_weighs_more_only_on_a_view_that_lasts() {
+        let source = include_str!("../../../shaders/replace/34fb51b8a0312e82.compute.hlsl");
+        assert!(source.contains("clampedHist = max(clampedHist, 4 * (clampedHist - 6));"));
+        let weight = |n: i32| n.max(4 * (n - 6));
+        // What a blend of 1 part in n leaves of a wave of 32 frames.
+        let left = |n: i32| {
+            let a = 1.0 / f64::from(n);
+            let turn = std::f64::consts::TAU / 32.0;
+            a / (a * a + 2.0 * (1.0 - a) * (1.0 - turn.cos())).sqrt()
+        };
+        for n in 1..=16 {
+            assert!(weight(n) >= n);
+            if n <= 8 {
+                assert_eq!(weight(n), n);
+            }
+        }
+        assert_eq!((weight(12), weight(16)), (24, 40));
+        for n in [12, 16] {
+            assert!(left(weight(n)) < 0.55 * left(n), "{n}: {} of {}", left(weight(n)), left(n));
+        }
     }
 }

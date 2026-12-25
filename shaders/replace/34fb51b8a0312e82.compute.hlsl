@@ -415,6 +415,14 @@ void main(uint3 dtid : SV_DispatchThreadID)
             specHistFactor = specHistScale * roughMod4;
             effHistCount = min((int)max(1.0f, 16.0f * conf * specHistFactor), histCount);
             int clampedHist = min(select(isMat1Or2, maxHistB, maxHistA), effHistCount);
+#ifdef STEADY
+            // LNX_STEADY_LIGHT=1 (compiled into `steady/`, `apps/larp/build.rs`): a pixel seen for
+            // more than 8 frames lets its past weigh as more of them, 24 for 12 and 40 for 16. The
+            // light's rays are drawn by a pattern said to come back every 32 frames, longer than the
+            // title's 16 of memory, so a still view kept stirring. The stored count stays, so a
+            // pixel newly seen or changed starts from 1 as before, and so does a camera cut.
+            clampedHist = max(clampedHist, 4 * (clampedHist - 6));
+#endif
             blendFactor = 1.0f - (1.0f / (float)clampedHist);
 
             // Perceptually compressed HDR temporal blend for diffuse GI.
