@@ -115,6 +115,21 @@ It cannot reach memory that is in none of the layer's pools (the driver's, DLSS'
 logs of an 8 GB card that was 1.3 to 1.5 GB without frame generation and 1.6 to 2.3 GB
 with it.
 
+## Empty space (`LNX_CARD_HEAP_MB`, `LNX_VRAM_WAITING`, both off)
+
+Measured, 2026-12-25, 8 GB card, 10 minutes, medians: 848 MB reserved and empty. 382 MB of it lay in the
+streamed textures' heaps (208 MB is the reserve kept on purpose), 450 MB in the 64 MB heaps of placed buffers.
+Not in that figure: about 200 MB of geometry's 1 MiB chunks that no piece lies on.
+
+- `LNX_CARD_HEAP_MB=16|32|64`: shorter heaps for the card's placed buffers. A piece over half of one keeps the
+  usual heap. Geometry and ray tracing fell by 627 MB in that run and 1 of 27 heaps went back; shorter ones
+  empty sooner. A model fed with the run's totals had 75 to 110 MB less empty at 16 MB, with four times the heaps
+  made. Not measured in the game.
+- `LNX_VRAM_WAITING=1` (gentle compaction): when no heap can be picked, up to two sparse heaps that only passing
+  things hold take no new texture for up to 3 s; when all in one may move, it is emptied as usual. About 205 MB were
+  stuck in heaps with something in them that could not move; how much of that is passing is not known.
+- `LNX_VRAM_FULL=1` writes an `empty` line every 10 s: each heap, what lies in it, and why it cannot be emptied.
+
 ## Must-be-zero counters (logged every 5 s and at exit)
 
 - moves whose new texture landed in a draining block

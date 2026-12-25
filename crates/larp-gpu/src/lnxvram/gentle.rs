@@ -29,6 +29,13 @@
 //! - A heap that is not empty after [`GIVE_UP`] takes textures again and is
 //!   left alone for [`COOL`].
 //!
+//! - `LNX_VRAM_WAITING=1` (off): when no heap can be picked, up to
+//!   [`WAITERS`] sparse ones that only passing things hold: a texture with a
+//!   change open, or one no handle shows (let go, or not shown yet). They take
+//!   no new texture, and nothing is moved out of one until all left in it may
+//!   move, so a wait that comes to nothing has copied nothing. It lasts
+//!   [`WAIT`]; a heap whose wait failed rests twice as long each time.
+//!
 //! The governor's wait for compaction (`LNX_VRAM_ORDER`) goes by the pass a
 //! second, which does not run here: with this switch it never waits.
 //!
@@ -45,6 +52,11 @@ const STEP_BYTES: u64 = 8 << 20;
 const STEP_TEXTURES: usize = 8;
 const GIVE_UP: Duration = Duration::from_secs(10);
 const COOL: Duration = Duration::from_secs(60);
+/// `LNX_VRAM_WAITING`: heaps waited for at once, and for how long.
+const WAITERS: usize = 2;
+const WAIT: Duration = Duration::from_secs(3);
+/// A failed wait's rest doubles this many times at most (32 minutes).
+const RESTS: u32 = 5;
 /// No long frame for this long.
 const CALM: Duration = Duration::from_secs(1);
 /// Between two looks for heaps to empty, and between two steps' looks at the
@@ -62,6 +74,28 @@ pub(crate) fn on() -> bool {
                 _ => super::fit::on(),
             }
     })
+}
+
+fn waiting_on() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LNX_VRAM_WAITING").is_ok_and(|v| v.trim() == "1"))
+}
+
+/// All that `h` has taken may move (64 KiB less is alignment).
+fn all_moves(h: &Heap, movable: &HashMap<usize, u64>) -> bool {
+    movable.get(&h.id).is_some_and(|&m| m + (64 << 10) >= h.taken)
+}
+
+/// For a wait: the bytes by heap [`pick`] is to take as movable, all of a
+/// heap's where nothing known to stay is in it.
+fn passing(heaps: &[Heap], held: &HashMap<usize, crate::mips::Held>) -> HashMap<usize, u64> {
+    let stays = |h: &Heap| held.get(&h.id).is_some_and(|h| h.shared + h.fixed > 0);
+    heaps.iter().filter(|h| !stays(h)).map(|h| (h.id, h.taken)).collect()
+}
+
+/// How long a heap rests after its `fails`th failed wait (from 1).
+fn rest(fails: u32) -> Duration {
+    COOL * (1 << fails.saturating_sub(1).min(RESTS))
 }
 
 /// A heap of the streamed textures' pools.
@@ -83,7 +117,7 @@ pub(crate) fn pick(heaps: &[Heap], block: u64, reserve: u64, most_taken: u64, mo
     let mut sparse: Vec<&Heap> = heaps
         .iter()
         .filter(|h| h.taken > 0 && h.taken <= most_taken)
-        .filter(|h| movable.get(&h.id).is_some_and(|&m| m + (64 << 10) >= h.taken))
+        .filter(|h| all_moves(h, movable))
         .collect();
     sparse.sort_unstable_by_key(|h| (h.taken, h.id));
     let mut picked: Vec<&Heap> = Vec::new();
@@ -129,7 +163,7 @@ impl Tokens {
 /// room, handles found changed on the way, heaps emptied, heaps given up,
 /// steps held back by a long frame; must be zero: textures placed in a heap
 /// being emptied.
-static COUNTS: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
+static COUNTS: [AtomicU64; 11] = [const { AtomicU64::new(0) }; 11];
 const MOVED: usize = 0;
 const BYTES: usize = 1;
 const REFUSED: usize = 2;
@@ -138,6 +172,11 @@ const EMPTIED: usize = 4;
 const GIVEN_UP: usize = 5;
 const HELD: usize = 6;
 const LANDED_BACK: usize = 7;
+/// `LNX_VRAM_WAITING`: heaps waited for, those that could then be emptied (or
+/// were by themselves), those that could not.
+const WAITED: usize = 8;
+const CLEARED: usize = 9;
+const IN_VAIN: usize = 10;
 
 /// The longest step, in microseconds of this thread's time.
 static LONGEST_US: AtomicU64 = AtomicU64::new(0);
@@ -148,11 +187,11 @@ fn count(what: usize, n: u64) {
 
 /// For the line of [`super`].
 pub(super) fn words() -> String {
-    let c: [u64; 8] = std::array::from_fn(|i| COUNTS[i].load(Relaxed));
+    let c: [u64; 11] = std::array::from_fn(|i| COUNTS[i].load(Relaxed));
     format!(
         "; gentle compaction (LNX_VRAM_GENTLE=1): heaps emptied {}, given up {}; {} textures moved ({} MB copied), {} found no \
          room, {} changed on the way; longest step {:.1} ms on its own thread; steps held back by a \
-         long frame {}; MUST BE ZERO: moved into a heap being emptied {}",
+         long frame {}; MUST BE ZERO: moved into a heap being emptied {}; heaps waited for (LNX_VRAM_WAITING {}) {}, then free to empty {}, in vain {}",
         c[EMPTIED],
         c[GIVEN_UP],
         c[MOVED],
@@ -161,7 +200,11 @@ pub(super) fn words() -> String {
         c[CHANGED],
         LONGEST_US.load(Relaxed) as f64 / 1000.0,
         c[HELD],
-        c[LANDED_BACK]
+        c[LANDED_BACK],
+        if waiting_on() { "on" } else { "off" },
+        c[WAITED],
+        c[CLEARED],
+        c[IN_VAIN]
     )
 }
 
@@ -172,6 +215,10 @@ struct Work {
     /// Handles whose textures lie in them.
     queue: Vec<u64>,
     cooled: HashMap<usize, Instant>,
+    /// Of `draining`, those waited for: nothing is moved out of them yet.
+    waiting: Vec<usize>,
+    /// Failed waits by heap.
+    fails: HashMap<usize, u32>,
     tokens: Tokens,
     frame: u64,
     looked: Option<Instant>,
@@ -184,6 +231,8 @@ pub(super) fn run() {
         draining: Vec::new(),
         queue: Vec::new(),
         cooled: HashMap::new(),
+        waiting: Vec::new(),
+        fails: HashMap::new(),
         tokens: Tokens { left: 0, at: Duration::ZERO },
         frame: 0,
         looked: None,
@@ -235,20 +284,61 @@ impl Work {
         let mut movable = crate::mips::movable_by_heap();
         movable.retain(|id, _| !self.cooled.contains_key(id));
         let most = if pressed { block / 2 } else { block / 4 };
-        let ids = pick(&heaps, block, reserve, most, &movable);
+        let mut ids = pick(&heaps, block, reserve, most, &movable);
+        if ids.is_empty() && waiting_on() {
+            self.fails.retain(|id, _| heaps.iter().any(|h| h.id == *id));
+            let mut passing = passing(&heaps, &crate::mips::held_by_heap());
+            passing.retain(|id, _| !self.cooled.contains_key(id));
+            ids = pick(&heaps, block, reserve, most, &passing);
+            ids.truncate(WAITERS);
+            self.waiting.clone_from(&ids);
+            count(WAITED, ids.len() as u64);
+        }
         if ids.is_empty() {
             return;
         }
         crate::texheap::set_draining(&ids);
         self.draining = ids.iter().map(|&id| (id, Instant::now())).collect();
         self.looked = Some(Instant::now());
-        self.queue = crate::mips::handles_in(&ids);
+        let ready = self.ready();
+        self.queue = if ready.is_empty() { Vec::new() } else { crate::mips::handles_in(&ready) };
+    }
+
+    /// The heaps being emptied in which nothing is waited for.
+    fn ready(&self) -> Vec<usize> {
+        self.ids().into_iter().filter(|id| !self.waiting.contains(id)).collect()
+    }
+
+    /// The heaps waited for: those gone, empty or all movable by now are
+    /// waited for no more, and one waited for long enough is let go.
+    fn look_at_waiting(&mut self, heaps: &[Heap]) {
+        if self.waiting.is_empty() {
+            return;
+        }
+        let movable = crate::mips::movable_by_heap();
+        for id in std::mem::take(&mut self.waiting) {
+            let Some(since) = self.draining.iter_mut().find(|d| d.0 == id).map(|d| &mut d.1) else { continue };
+            if heaps.iter().find(|h| h.id == id && h.taken > 0).is_none_or(|h| all_moves(h, &movable)) {
+                count(CLEARED, 1);
+                *since = Instant::now(); // (its time to empty begins)
+                self.fails.remove(&id);
+            } else if since.elapsed() >= WAIT {
+                count(IN_VAIN, 1);
+                let fails = self.fails.entry(id).or_insert(0);
+                *fails += 1;
+                self.cooled.insert(id, Instant::now() + rest(*fails));
+                self.draining.retain(|d| d.0 != id);
+            } else {
+                self.waiting.push(id);
+            }
+        }
     }
 
     /// Lets go of the heaps that are empty or gone, and of those that did not
     /// empty in time; looks for what is left in the others.
     fn settle(&mut self) {
         let Some(heaps) = heaps() else { return };
+        self.look_at_waiting(&heaps);
         let before = self.draining.len();
         self.draining.retain(|&(id, _)| heaps.iter().any(|h| h.id == id && h.taken > 0));
         count(EMPTIED, (before - self.draining.len()) as u64);
@@ -264,8 +354,9 @@ impl Work {
         count(GIVEN_UP, (before - self.draining.len()) as u64);
         let ids = self.ids();
         crate::texheap::set_draining(&ids);
-        if self.queue.is_empty() && !ids.is_empty() {
-            self.queue = crate::mips::handles_in(&ids);
+        let ready = self.ready();
+        if self.queue.is_empty() && !ready.is_empty() {
+            self.queue = crate::mips::handles_in(&ready);
         }
     }
 
@@ -341,6 +432,30 @@ mod tests {
         assert_eq!(pick(&h, 32 * MB, 0, 8 * MB, &m), [3]);
         m.remove(&3);
         assert!(pick(&h, 32 * MB, 0, 8 * MB, &m).is_empty());
+    }
+
+    #[test]
+    fn only_heaps_held_by_passing_things_are_waited_for() {
+        use crate::mips::Held;
+        let h = heaps(&[(0, 10), (0, 4), (0, 6), (0, 5)]);
+        let held: HashMap<usize, Held> = [
+            (2, Held { movable: 3 * MB, busy: MB, ..Held::default() }),
+            (3, Held { movable: 5 * MB, shared: MB, ..Held::default() }),
+            (4, Held { movable: 4 * MB, fixed: MB, ..Held::default() }),
+        ]
+        .into_iter()
+        .collect();
+        let strict = held.iter().map(|(&id, h)| (id, h.movable)).collect();
+        assert!(pick(&h, 32 * MB, 0, 8 * MB, &strict).is_empty());
+        assert_eq!(pick(&h, 32 * MB, 0, 8 * MB, &passing(&h, &held)), [2]);
+    }
+
+    #[test]
+    fn a_heap_waited_for_in_vain_rests_longer_each_time() {
+        assert_eq!(rest(1), COOL);
+        assert_eq!(rest(2), COOL * 2);
+        assert_eq!(rest(6), COOL * 32);
+        assert_eq!(rest(60), COOL * 32);
     }
 
     #[test]

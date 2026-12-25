@@ -3513,6 +3513,54 @@ pub(crate) fn movable_by_heap() -> std::collections::HashMap<usize, u64> {
     by
 }
 
+/// What the textures shown in a pool heap are to compaction, in bytes: they
+/// may move now; they may once an open change of theirs is done; two handles
+/// show them; they never may (loaded, read by the CPU, or a part of their
+/// levels only). What a heap has taken beyond these is no handle's (or not
+/// any more, or not yet).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Held {
+    pub movable: u64,
+    pub busy: u64,
+    pub shared: u64,
+    pub fixed: u64,
+}
+
+/// [`Held`] of each pool heap with a texture of a handle's or a kept one.
+pub(crate) fn held_by_heap() -> std::collections::HashMap<usize, Held> {
+    let mut by: std::collections::HashMap<usize, Held> = std::collections::HashMap::new();
+    let kept = with_mips(|m| {
+        let kept = m.store.kept.values().filter_map(|name| m.store.by_name.get(name));
+        kept.filter_map(|s| Some((s.hosted.heap()?, s.hosted.bytes()?))).collect::<Vec<_>>()
+    });
+    for (heap, bytes) in kept {
+        by.entry(heap).or_default().movable += bytes;
+    }
+    // (One two handles show is counted once.)
+    let mut seen = std::collections::HashSet::new();
+    each_shown(|store, _, r, h| {
+        let (Some(heap), Some(bytes)) = (h.heap(), h.bytes()) else { return };
+        let users = r.shown_name.and_then(|name| store.by_name.get(&name)).map_or(1, |s| s.users);
+        if users > 1 && !seen.insert(std::ptr::from_ref(h) as usize) {
+            return;
+        }
+        let of = by.entry(heap).or_default();
+        let part = if movable(store, r) {
+            &mut of.movable
+        } else if r.loaded.is_some() || r.range.cpu_read {
+            &mut of.fixed
+        } else if users > 1 {
+            &mut of.shared
+        } else if !r.changes.is_empty() {
+            &mut of.busy
+        } else {
+            &mut of.fixed
+        };
+        *part += bytes;
+    });
+    by
+}
+
 /// Handles looked at under one hold of the handles' lock.
 const AT_ONCE: usize = 1024;
 
