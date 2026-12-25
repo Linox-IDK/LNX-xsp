@@ -670,6 +670,8 @@ struct Pipeline {
     quad: OnceLock<Arc<make::Pending>>,
     /// One of the ray-tracing structure builder's ([`of_builder`]): never made nor run.
     builder: bool,
+    /// Which of [`SHADOW_PAIRS`] its program is the half of ([`full_shadows`]).
+    half_shadows: Option<usize>,
 }
 const _: () = assert!(offset_of!(Pipeline, packet) == 0x10);
 
@@ -697,6 +699,48 @@ pub(crate) fn bound(this: This) {
     }
 }
 
+/// The title's two programs that shade the sun's shadows a tile at a time, and their halves:
+/// (half, whole), the tiles without and with see-through casters.
+///
+/// The half (`CS_ShadowRenderTiledCascadesCB`, `..AlphaCB`) computes one pixel of two along a
+/// row, the other one the next frame (its x is `2 * lane + ((row + frame) & 1)`), and gives the
+/// result to the neighbour too unless the depths of its wave lie far apart. A shadow's edge is
+/// then made of steps two drawn pixels wide: four of the screen's under DLSS Performance.
+/// The title runs both kinds in a frame and puts most tiles on the half's list.
+///
+/// The whole can stand in for its half. Read in the title's code: both take the tile from the
+/// same list at the same place (a group a tile of 16 x 16), read the same tables at the same
+/// offsets (the half two views more), and store the same two targets and the same mark in the
+/// tile's word. That one may take the other's place: DarlingLucia (GPL-3.0), for the first pair.
+const SHADOW_PAIRS: [(&str, &str); 2] =
+    [("be6ce5d849d51127", "191ecaed66eea3b1"), ("922e1d0ee1e19a85", "ab5455fc6abb804f")];
+
+/// Per pair of [`SHADOW_PAIRS`], what the whole's host pipeline is made from, once the title has
+/// created it.
+static WHOLE_SHADOWS: [OnceLock<Arc<make::Pending>>; 2] = [const { OnceLock::new() }; 2];
+
+/// Which pair the only program of a pipeline is the half of, and which the whole of.
+fn shadow_pair(shaders: &[&str]) -> (Option<usize>, Option<usize>) {
+    let &[only] = shaders else { return (None, None) };
+    (SHADOW_PAIRS.iter().position(|p| p.0 == only), SHADOW_PAIRS.iter().position(|p| p.1 == only))
+}
+
+/// `LNX_FULL_SHADOWS=1`: every pixel of the sun's shadows is computed ([`SHADOW_PAIRS`]). Off by
+/// default: the halves took 1 to 2 ms a frame at 1280x720 on an RTX 5060 Ti, and the wholes do
+/// up to twice the work. No video memory: the title makes both pipelines anyway.
+fn full_shadows() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = full_shadows_asked(std::env::var("LNX_FULL_SHADOWS").ok().as_deref());
+        tracing::info!(on, "sun shadows: every pixel computed (LNX_FULL_SHADOWS)");
+        on
+    })
+}
+
+fn full_shadows_asked(value: Option<&str>) -> bool {
+    value.is_some_and(|v| v.trim() == "1")
+}
+
 /// The host pipeline of a title pipeline; `None` if one of its shaders does
 /// not translate, the host refuses it, or it is still being made (its first
 /// use starts that, see [`make`]).
@@ -704,7 +748,16 @@ pub(crate) fn host_pipeline<'a>(this: This) -> Option<&'a host::HostPipeline> {
     if this.is_null() {
         return None;
     }
-    make::ready(&pipeline(this).host)
+    let p = pipeline(this);
+    // (While the whole is not there the half runs as ever.)
+    if let Some(pair) = p.half_shadows
+        && full_shadows()
+        && let Some(whole) = WHOLE_SHADOWS[pair].get()
+        && let Some(made) = make::ready(whole)
+    {
+        return Some(made);
+    }
+    make::ready(&p.host)
 }
 
 /// The quad mask variant of a title pipeline's host pipeline: its pixel
@@ -875,6 +928,11 @@ fn hand_out(
         created::note(host.key(), &record, &shaders);
         make::created(host)
     };
+    let hashes: Vec<&str> = shaders.iter().map(|s| &*s.hash).collect();
+    let (half_shadows, whole) = shadow_pair(&hashes);
+    if let Some(pair) = whole {
+        let _ = WHOLE_SHADOWS[pair].set(host.clone());
+    }
     let quad = OnceLock::new();
     let pipeline = Box::new(Pipeline {
         object: Object::new(&FUNCTIONS),
@@ -882,6 +940,7 @@ fn hand_out(
         host,
         quad,
         builder,
+        half_shadows,
         shaders,
         bound: std::sync::atomic::AtomicBool::new(false),
     });
@@ -1302,5 +1361,71 @@ mod stream_tests {
         // Checked arithmetic still rejects wrapped offsets and ends.
         assert_eq!(subobject_end(usize::MAX, 8, 4, usize::MAX), None);
         assert_eq!(subobject_end(usize::MAX - 3, 8, 4, usize::MAX), None);
+    }
+}
+
+#[cfg(test)]
+mod full_shadow_tests {
+    use super::{full_shadows_asked, shadow_pair};
+
+    #[test]
+    fn only_the_two_halves_get_a_stand_in() {
+        assert_eq!(shadow_pair(&["be6ce5d849d51127"]), (Some(0), None));
+        assert_eq!(shadow_pair(&["191ecaed66eea3b1"]), (None, Some(0)));
+        assert_eq!(shadow_pair(&["922e1d0ee1e19a85"]), (Some(1), None));
+        assert_eq!(shadow_pair(&["ab5455fc6abb804f"]), (None, Some(1)));
+        // A half of the other shadow technique, two programs, none.
+        assert_eq!(shadow_pair(&["20b78ee12ecdb57d"]), (None, None));
+        assert_eq!(shadow_pair(&["be6ce5d849d51127", "191ecaed66eea3b1"]), (None, None));
+        assert_eq!(shadow_pair(&[]), (None, None));
+    }
+
+    #[test]
+    fn full_shadows_are_off_unless_asked_for() {
+        assert!(full_shadows_asked(Some(" 1 ")));
+        for value in [None, Some(""), Some("0"), Some("off")] {
+            assert!(!full_shadows_asked(value), "{value:?}");
+        }
+    }
+
+    /// With `LARP_CREATED_SHADERS` naming a local `created-shaders.bin`: each half reads
+    /// every table entry its whole reads and has the same root layout, so the tables a list has
+    /// bound for the half serve the whole.
+    #[test]
+    fn a_whole_reads_nothing_its_half_does_not() {
+        use larp_shader::{Container, FourCC, ResourceType, RootType, native_programs};
+        let Some(path) = std::env::var_os("LARP_CREATED_SHADERS") else { return };
+        let file = std::fs::read(path).unwrap();
+        assert_eq!(&file[..8], b"VICPSHD1");
+        let mut programs = std::collections::HashMap::new();
+        let mut at = 8;
+        while at + 4 <= file.len() {
+            let len = u32::from_le_bytes(file[at..at + 4].try_into().unwrap()) as usize;
+            let Some(container) = file.get(at + 4..at + 4 + len) else { break };
+            at += 4 + len;
+            let hash = blake3::hash(container).to_hex()[..16].to_owned();
+            if super::SHADOW_PAIRS.iter().any(|p| p.0 == hash || p.1 == hash) {
+                let c = Container::parse(container).unwrap();
+                programs.insert(hash, native_programs(c.part(FourCC::DXIL).unwrap().data).unwrap().remove(0));
+            }
+        }
+        for (half, whole) in super::SHADOW_PAIRS {
+            let (Some(half), Some(whole)) = (programs.get(half), programs.get(whole)) else {
+                eprintln!("{half}, {whole}: not both in that file, not checked");
+                continue;
+            };
+            let layout = |p: &larp_shader::NativeProgram| -> Vec<(u8, RootType, u32)> {
+                p.layout.iter().map(|r| (r.slot, r.root, r.sgprs)).collect()
+            };
+            assert_eq!(layout(half), layout(whole));
+            let used = |p: &larp_shader::NativeProgram| -> Vec<(u8, RootType, ResourceType, u32)> {
+                p.used.iter().map(|u| (u.slot, u.root, u.kind, u.table_offset_dwords)).collect()
+            };
+            let has = used(half);
+            assert!(!used(whole).is_empty());
+            for u in used(whole) {
+                assert!(has.contains(&u), "{u:?} is the whole's alone");
+            }
+        }
     }
 }
