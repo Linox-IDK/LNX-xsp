@@ -48,7 +48,7 @@ static TALLIES: Mutex<[Tally; 3]> = Mutex::new([Tally { running: 0, from: 0, byt
 
 fn on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var("LNX_VRAM_WHO").is_ok_and(|v| v.trim().eq_ignore_ascii_case("report")))
+    *ON.get_or_init(|| crate::vramfull::on() || std::env::var("LNX_VRAM_WHO").is_ok_and(|v| v.trim().eq_ignore_ascii_case("report")))
 }
 
 fn used() -> u64 {
