@@ -286,7 +286,7 @@ fn note(s: &mut State, now: u64, e: Event) {
 
 /// The file the log goes to, from the handle the launcher gave us; none
 /// where the output is no file (a console).
-fn log_file() -> Option<PathBuf> {
+pub(crate) fn log_file() -> Option<PathBuf> {
     use std::os::windows::ffi::OsStringExt;
     use std::os::windows::io::AsRawHandle;
     #[link(name = "kernel32")]

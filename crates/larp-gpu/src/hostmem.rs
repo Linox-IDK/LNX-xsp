@@ -235,7 +235,8 @@ pub(crate) fn piece_back(pool: Pool, place: Place, bytes: u64) {
 
 /// Counts `bytes` at `place` into `pool` until the host destroys `object`.
 fn tag(object: &ID3D12Object, pool: Pool, place: Place, bytes: u64, kind: Option<crate::vramwho::Kind>) {
-    let tag = Box::into_raw(Box::new(Tag { methods: &METHODS, refs: AtomicU32::new(1), pool, place, bytes, kind }));
+    let full = crate::vramfull::made(pool, place, bytes, kind);
+    let tag = Box::into_raw(Box::new(Tag { methods: &METHODS, refs: AtomicU32::new(1), pool, place, bytes, kind, full }));
     // SAFETY: a COM object of ours, its first field its method table; the
     // `IUnknown` made here owns the reference it was made with.
     let unknown = unsafe { IUnknown::from_raw(tag.cast()) };
@@ -263,6 +264,8 @@ struct Tag {
     bytes: u64,
     /// A texture object's shape, where the account of them is on.
     kind: Option<crate::vramwho::Kind>,
+    /// [`crate::vramfull`]'s number of the object (0: not followed).
+    full: u64,
 }
 
 #[repr(C)]
@@ -306,6 +309,7 @@ impl Tag {
             // SAFETY: the last reference: made by `Box::into_raw` in `tag`.
             let tag = unsafe { Box::from_raw(this.cast::<Tag>()) };
             sub(tag.pool as usize, tag.place as usize, tag.bytes);
+            crate::vramfull::gone(tag.full);
             if let Some(kind) = tag.kind {
                 crate::vramwho::gone(kind, tag.bytes);
             }
