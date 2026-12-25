@@ -79,6 +79,8 @@ source; our working notes, written before that work, do.
 | One-tap point samplers (`LNX_ONE_TAP_POINT`) | larp-more-better and VODKA | the idea |
 | Small textures of the alias pool apart (`LNX_SMALL_APART`) | DarlingLucia (GPL-3.0) | that a neighbour laid over a small texture clears it; our own code |
 | Sun shadows at full size (`LNX_FULL_SHADOWS`) | DarlingLucia (GPL-3.0) | that the title's full shadow program can run in place of its half one; the pair with see-through casters is ours, and our own code |
+| Recording threads by the processor (`LNX_RECORD_THREADS_BY_CORES`) | Mandy, after skuza-oss/vodka v0.7.3 (GPL-3.0) | the rule: half the processor's threads, 6 to 8; our own code |
+| Long recording tasks ahead by rules (`LNX_PHASES_LONG_FIRST`) | Mandy, after skuza-oss/vodka v0.7.6 (GPL-3.0) | the choice as a thread takes a task, what must hold one back, and where the title keeps a task's number; our own code |
 | Steadier soft light (`LNX_STEADY_LIGHT`) | DarlingLucia (GPL-3.0) | that the light's pattern is longer than the 16 frames of memory, and to weigh the past more; the weights and the code are ours |
 | Steadier reflections in glass (`LNX_STEADY_GLASS`) | DarlingLucia (GPL-3.0) | that the past is dropped where the rays agree, and to hold their spread to a quarter of the mean; our own code |
 | Anisotropic filtering (`LNX_ANISO`) | VIctory Bogdy | the idea of the option |
