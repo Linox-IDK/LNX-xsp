@@ -1,6 +1,6 @@
 # Plugins
 
-LNX-xsp can load one plugin: a DLL of the user's own at `mods\Acheron.dll`, beside `larp.exe`. No plugin is part of this repository or of the package.
+LNX-xsp can load one plugin: a DLL of the user's own at `mods\Acheron.dll`, beside `lnx.exe`. No plugin is part of this repository or of the package.
 
 - **No file there:** nothing is loaded, hooked or changed.
 - **`LNX_MOD_MENU=0`:** the file is not loaded.
@@ -29,14 +29,14 @@ What the plugin then gets:
 
 The layer checks numbers and list lengths it gets from a plugin. It cannot protect the title from a plugin that crashes.
 
-Added later, without another version: a plugin sees by `Host::size` whether they are there (`Host::has_previews`), and does without them in an older `larp.exe`.
+Added later, without another version: a plugin sees by `Host::size` whether they are there (`Host::has_previews`), and does without them in an older `lnx.exe`.
 
 - **`title_picture`** reads a texture out of one of the title's own stores (`.ttpf`), from the user's own copy, by the hash of its name. **`file_picture`** reads a JPEG, PNG or WebP. Both can take a moment, so not in `step` or `input`. At most 64 are kept; **`drop_picture`** gives one up.
 - **`show_beside` and `hide_beside`** put a second panel left of the first. It is left out where the picture is too narrow for it.
 - **`replace_picture`** (`Host::has_replace`) gives the title a picture of the user's whenever it reads one certain texture out of a store. It has to be asked for in `lnx_plugin_start`, before the title reads it. The store on the disk stays as it is. It works for a texture of BC7 blocks in one size, in a zlib chunk of its own.
 - **`show_low` and `hide_low`** (`Host::has_low`) show a small panel on the left, so far from the bottom left corner of the picture, and take it away. It stays when the plugin's menu closes, and is not seen while a menu is open, the layer's or the plugin's. The distances grow with the height of the picture, as the panel does.
 
-A plugin that insists on the exact size of an older `Host` does not start in a newer `larp.exe`: check that it is at least as large as the part you use.
+A plugin that insists on the exact size of an older `Host` does not start in a newer `lnx.exe`: check that it is at least as large as the part you use.
 
 ## The launcher
 

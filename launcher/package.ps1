@@ -14,7 +14,7 @@ $ErrorActionPreference = 'Stop'
 $from = $PSScriptRoot
 $repo = Split-Path -Parent $from
 if (-not $Target) { $Target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $repo 'target' } }
-if (-not $Exe) { $Exe = Join-Path $Target 'release\larp.exe' }
+if (-not $Exe) { $Exe = Join-Path $Target 'release\lnx.exe' }
 if ($Version -notmatch '^[\w.-]+$') { throw "not a version: $Version" }
 $name = "LNX-xsp-$Version-windows-x64"
 $pkg = Join-Path $Out $name
@@ -34,7 +34,7 @@ $bin = Join-Path $pkg 'bin'
 New-Item -ItemType Directory -Force $bin | Out-Null
 Copy-Item -Path (Join-Path $Runtime '*') -Destination $bin -Recurse
 Copy-Item -Path (Join-Path $from 'bin\*') -Destination $bin -Recurse -Force
-Copy-Item -LiteralPath $Exe -Destination (Join-Path $bin 'larp.exe') -Force
+Copy-Item -LiteralPath $Exe -Destination (Join-Path $bin 'lnx.exe') -Force
 $shaders = Join-Path $Target 'shader-replace'
 if (Test-Path -LiteralPath $shaders) { Copy-Item -LiteralPath $shaders -Destination $bin -Recurse -Force }
 Copy-Item -LiteralPath $launcher -Destination (Join-Path $pkg 'LNX-xsp.exe')
@@ -42,7 +42,7 @@ Copy-Item -LiteralPath (Join-Path $from 'options.ini'), (Join-Path $from 'README
 Copy-Item -LiteralPath (Join-Path $repo 'LICENSE') -Destination (Join-Path $pkg 'LICENSE.txt')
 Copy-Item -LiteralPath (Join-Path $repo 'docs\THIRD-PARTY-NOTICES.txt'), (Join-Path $repo 'docs\COPYRIGHT-GIMZZY.txt') -Destination $pkg
 
-$need = 'LNX-xsp.exe', 'options.ini', 'README.txt', 'LICENSE.txt', 'THIRD-PARTY-NOTICES.txt', 'bin\larp.exe', 'bin\launch.ps1', 'bin\game-config.ps1',
+$need = 'LNX-xsp.exe', 'options.ini', 'README.txt', 'LICENSE.txt', 'THIRD-PARTY-NOTICES.txt', 'bin\lnx.exe', 'bin\launch.ps1', 'bin\game-config.ps1',
     'bin\nvidia-profile.ps1', 'bin\bindings.ini', 'bin\extra-env.txt', 'bin\SDL3.dll', 'bin\D3D12\D3D12Core.dll', 'bin\shader-replace'
 $missing = @($need | Where-Object { -not (Test-Path -LiteralPath (Join-Path $pkg $_)) })
 # One player's own files, never for others.

@@ -127,7 +127,7 @@ $mfg = Join-Path $bin 'mfg\MFGUnlocker.dll'
 if (Test-Path $mfg) {
     $env:LARP_MFG_UNLOCKER_DLL = $mfg
     # The mod's own Backspace menu is taken away: its key becomes F24 (135), which keyboards lack.
-    # Frame generation is set in the F10 menu. The mod keeps this file beside larp.exe.
+    # Frame generation is set in the F10 menu. The mod keeps this file beside the program.
     $ui = Join-Path $bin 'RTX40MFG-UI.ini'
     $lines = @(); if (Test-Path $ui) { $lines = @(Get-Content $ui | Where-Object { $_ -notmatch '^\s*(ToggleKey|FirstLaunchMenuShown)\s*=' }) }
     if ($lines -notcontains '[Overlay]') { $lines += '[Overlay]' }
@@ -139,6 +139,10 @@ $logs = Join-Path $home_ 'logs'
 New-Item -ItemType Directory -Force $env:LARP_CACHE_DIR, $env:LARP_DATA_DIR, $logs | Out-Null
 $log = Join-Path $logs 'play.log'
 Set-Location $here
+# lnx.exe; larp.exe is its name in older packages, used only where lnx.exe is not there.
+$program = Join-Path $bin 'lnx.exe'
+$older = Join-Path $bin 'larp.exe'
+if (-not (Test-Path -LiteralPath $program) -and (Test-Path -LiteralPath $older)) { $program = $older }
 $args_ = @('run', "`"$title`"", '--execute')
 if ($SeriesS) { $args_ += @('--console', 'series-s') }
 if ($opt['stream_budget'] -ne 'default') { $args_ += @('--stream-budget', $opt['stream_budget']) }
@@ -220,7 +224,7 @@ do {
             Select-Object -Skip 10 | Remove-Item -Force
     }
     catch { Write-Host "keeping the last log failed: $($_.Exception.Message)" -ForegroundColor Yellow }
-$p = Start-Process -FilePath (Join-Path $bin 'larp.exe') -ArgumentList $args_ -NoNewWindow -PassThru `
+$p = Start-Process -FilePath $program -ArgumentList $args_ -NoNewWindow -PassThru `
     -RedirectStandardOutput $log -RedirectStandardError "$log.err"
 $null = $p.Handle
 $p.WaitForExit()

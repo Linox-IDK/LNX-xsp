@@ -98,7 +98,8 @@ fn running(install: &Install) -> bool {
     use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS};
     use windows::Win32::System::Threading::{OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
     use windows::core::PWSTR;
-    let exe = play::exe(install).display().to_string();
+    // Either name: an older package's program, or one put beside it.
+    let ours = play::PROGRAMS.map(|n| install.root.join("bin").join(n).display().to_string());
     let mut found = false;
     // SAFETY: the snapshot and process handles are closed here; the buffers outlive the calls.
     unsafe {
@@ -107,13 +108,15 @@ fn running(install: &Install) -> bool {
         let mut more = Process32FirstW(all, &mut e).is_ok();
         while more && !found {
             let end = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(0);
-            if String::from_utf16_lossy(&e.szExeFile[..end]).eq_ignore_ascii_case("larp.exe")
+            let name = String::from_utf16_lossy(&e.szExeFile[..end]);
+            if play::PROGRAMS.iter().any(|n| name.eq_ignore_ascii_case(n))
                 && let Ok(p) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, e.th32ProcessID)
             {
                 let mut path = [0u16; 1024];
                 let mut len = path.len() as u32;
                 if QueryFullProcessImageNameW(p, PROCESS_NAME_WIN32, PWSTR(path.as_mut_ptr()), &mut len).is_ok() {
-                    found = String::from_utf16_lossy(&path[..len as usize]).eq_ignore_ascii_case(&exe);
+                    let path = String::from_utf16_lossy(&path[..len as usize]);
+                    found = ours.iter().any(|o| path.eq_ignore_ascii_case(o));
                 }
                 let _ = CloseHandle(p);
             }

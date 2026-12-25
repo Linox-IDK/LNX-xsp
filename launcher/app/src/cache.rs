@@ -72,7 +72,7 @@ fn removable(i: &Install, from: &Path) -> bool {
     let others = [Some(i.root.clone()), Some(i.script.home.clone()), Some(i.data()), i.game_dir()];
     let holds = others.into_iter().flatten().any(|o| within(&o, from));
     let link = fs::symlink_metadata(from).is_ok_and(|m| m.file_type().is_symlink());
-    let foreign = ["saves", "storage", "settings.ini", "bin", "larp.exe", "MicrosoftGame.config"].iter().any(|n| from.join(n).exists());
+    let foreign = ["saves", "storage", "settings.ini", "bin", "lnx.exe", "larp.exe", "MicrosoftGame.config"].iter().any(|n| from.join(n).exists());
     is_cache(from) && !holds && !link && !foreign && !within(from, &i.data())
 }
 

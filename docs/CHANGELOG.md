@@ -25,6 +25,7 @@ Seen in the game: a plugin's station, picture and small panel, and smooth sun sh
 - Far trees get the same sharpness as the rest with "Sharper textures with upscaler": their shaders carry a texture filter of their own that the setting did not reach, and one finer level of their pictures is loaded (`LNX_FAR_TREES=0` turns it off). Only the far trees' two shaders are built again.
 - "Sharper textures with upscaler" (`LARP_MIP_BIAS=auto-soft` or `auto`) now does something: the game makes nearly all its samplers before the upscaler starts, so the bias was 0. It goes by the settings' render scale until then (`LNX_MIP_BIAS_EARLY=0` for the old way). Still off unless chosen; no shader is built again.
 - Launcher: four places now (Play, Settings, Mods, Help & tools).
+- The game's program is `lnx.exe` now, not `larp.exe`. The launcher and `launch.ps1` still start a `larp.exe` where there is no `lnx.exe`. The compiled shaders are kept. The graphics driver has a cache of its own for each program path, so it starts that one again: expect some extra stutter at first. Windows' "strong card" choice and the NVIDIA setting go by the program's name, too: the launcher asks for the NVIDIA setting at the first start (`lnx.exe` is put into the profile that holds `larp.exe`, if there is one), and Help & tools, Check this PC sets the card.
 
 ### Removed
 - The `.cmd` files, which the 2.0.0 package still has, and the scripts only they used (`menu`, `configure`, `fix-gpu`, `report-issue`, `send-logs`, `shaders`, `share`).

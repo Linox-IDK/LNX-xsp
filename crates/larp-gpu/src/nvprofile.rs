@@ -14,7 +14,9 @@
 //!   (`NvAPI_DRS_FindApplicationByName`): one a user made by hand is kept
 //!   and used. With none, the program's file name is put into a profile of
 //!   our own ([`PROFILE`]), made if it is not there, so a renamed program
-//!   gets its own entry in the same profile.
+//!   gets its own entry in the same profile. The program was [`OLD_NAME`]
+//!   before: a profile that holds that name is taken instead of ours, so
+//!   that what a user set there by hand goes on. The old name stays in it.
 //! - The bit is added to the value the profile has, and the database is
 //!   saved only when the profile or the value changed: every start after
 //!   the first reads and writes nothing more.
@@ -26,7 +28,7 @@
 //!   `NvAPI_DRS_SetSetting` to a user without them with
 //!   `NVAPI_INVALID_USER_PRIVILEGE` (-137, `nvapi_lite_common.h`), and the
 //!   game is not started as administrator. So the steps are also the
-//!   command `larp nvprofile` ([`command`]), whose exit code says whether
+//!   command `lnx nvprofile` ([`command`]), whose exit code says whether
 //!   it needs those rights. The Windows package's launcher sets the same
 //!   with a script of its own, as administrator after asking (one prompt
 //!   of Windows'), before the game is started. At each start the game
@@ -36,7 +38,7 @@
 //! `LARP_NVPROFILE` (ours) gates only the steps at each start ([`apply`]):
 //! `1` or unset, as above; `report`, the reads only and a line of what
 //! would be written; `0`, nothing read or written (a warning says so). The
-//! command `larp nvprofile` is asked for by name and is not gated.
+//! command `lnx nvprofile` is asked for by name and is not gated.
 //!
 //! Not known: whether a write takes effect in the process that made it
 //! (the driver may have read the profile already), so the line of a write
@@ -64,6 +66,9 @@ const BIT: u32 = 0x4000_0000;
 
 /// The profile a program with none is put into.
 const PROFILE: &str = "GIMZZY";
+
+/// The program's file name in earlier builds.
+const OLD_NAME: &str = "larp.exe";
 
 /// `NvAPI_Status` values with a meaning here.
 const SETTING_NOT_FOUND: i32 = -160;
@@ -154,8 +159,10 @@ impl Drop for Session<'_> {
 
 /// What [`write`] found or did (with `dry`: found, and would do).
 pub struct Done {
-    /// The program was in no profile and was put into [`PROFILE`].
+    /// The program was in no profile and was put into one.
     pub added: bool,
+    /// That one is the profile of [`OLD_NAME`], not [`PROFILE`].
+    pub beside_old: bool,
     /// [`PROFILE`] was not there and was made (`dry`: would be).
     pub made_profile: bool,
     /// The setting was in the profile before.
@@ -163,6 +170,13 @@ pub struct Done {
     /// The setting's value in the profile before, and now.
     pub before: u32,
     pub now: u32,
+}
+
+impl Done {
+    /// The profile the program was put into.
+    fn joined(&self) -> &'static str {
+        if self.beside_old { "the one that holds larp.exe" } else { PROFILE }
+    }
 }
 
 /// Why [`write`] did not finish: the step, and NVAPI's status where a call
@@ -314,15 +328,27 @@ fn write(api: &Api, dry: bool) -> Result<Done, Refused> {
         unsafe { (api.find_application_by_name)(session.handle, full.as_mut_ptr(), &mut profile, &mut *application) };
     let added = found == EXECUTABLE_NOT_FOUND;
     let mut made_profile = false;
+    let mut beside_old = false;
+    if added {
+        let mut old = text(OLD_NAME).expect("a short name");
+        // SAFETY: as above.
+        let status =
+            unsafe { (api.find_application_by_name)(session.handle, old.as_mut_ptr(), &mut profile, &mut *application) };
+        beside_old = status == 0;
+    }
     if added {
         let mut ours = text(PROFILE).expect("a short name");
-        // SAFETY: the session, a terminated string and an out pointer.
-        let status = unsafe { (api.find_profile_by_name)(session.handle, ours.as_mut_ptr(), &mut profile) };
+        let status = if beside_old {
+            0
+        } else {
+            // SAFETY: the session, a terminated string and an out pointer.
+            unsafe { (api.find_profile_by_name)(session.handle, ours.as_mut_ptr(), &mut profile) }
+        };
         made_profile = status == PROFILE_NOT_FOUND;
         if dry {
             if made_profile {
                 // Nothing to read: a profile made now would hold no value.
-                return Ok(Done { added, made_profile, present: false, before: 0, now: BIT });
+                return Ok(Done { added, beside_old, made_profile, present: false, before: 0, now: BIT });
             }
             ok(status, "NvAPI_DRS_FindProfileByName")?;
         } else if status == PROFILE_NOT_FOUND {
@@ -360,7 +386,7 @@ fn write(api: &Api, dry: bool) -> Result<Done, Refused> {
     };
     let now = before | BIT;
     if dry {
-        return Ok(Done { added, made_profile, present, before, now });
+        return Ok(Done { added, beside_old, made_profile, present, before, now });
     }
     if now != before {
         let mut setting = zeroed::<Setting>();
@@ -374,7 +400,7 @@ fn write(api: &Api, dry: bool) -> Result<Done, Refused> {
         // SAFETY: the session.
         ok(unsafe { (api.save_settings)(session.handle) }, "NvAPI_DRS_SaveSettings")?;
     }
-    Ok(Done { added, made_profile, present, before, now })
+    Ok(Done { added, beside_old, made_profile, present, before, now })
 }
 
 /// What [`ensure`] found or did.
@@ -421,7 +447,7 @@ pub(crate) fn apply() {
                 setting = format_args!("{SETTING:#010x}"),
                 bit = format_args!("{BIT:#010x}"),
                 "NVIDIA driver profile: LARP_NVPROFILE=0, nothing read or written; without this bit in the program's \
-                 profile (set by hand, by `larp nvprofile`, or by an earlier start) the title is reported to crash on \
+                 profile (set by hand, by `lnx nvprofile`, or by an earlier start) the title is reported to crash on \
                  that driver"
             );
             return;
@@ -437,11 +463,11 @@ pub(crate) fn apply() {
         Outcome::Set(now) => {
             tracing::info!(%setting, value = format_args!("{now:#010x}"), "NVIDIA driver profile: the shader heap setting is set");
         }
-        Outcome::Written(Done { added, before, now, .. }) => tracing::info!(
+        Outcome::Written(done) => tracing::info!(
             %setting,
-            before = format_args!("{before:#010x}"),
-            now = format_args!("{now:#010x}"),
-            program_added_to_profile = added.then_some(PROFILE),
+            before = format_args!("{:#010x}", done.before),
+            now = format_args!("{:#010x}", done.now),
+            program_added_to_profile = done.added.then(|| done.joined()),
             "NVIDIA driver profile: the shader heap setting was written for this program; the driver may have read \
              the profile before this, the next start has it for certain"
         ),
@@ -450,7 +476,7 @@ pub(crate) fn apply() {
             bit = format_args!("{BIT:#010x}"),
             why,
             "NVIDIA driver profile: the shader heap setting is not set, and writing it needs administrator rights: \
-             run `larp nvprofile` as administrator once (or use the launcher: Help & tools, NVIDIA setting), or set \
+             run `lnx nvprofile` as administrator once (or use the launcher: Help & tools, NVIDIA setting), or set \
              it by hand in this program's profile (NVIDIA Profile Inspector)"
         ),
         Outcome::Refused { why, needs_administrator: false } => tracing::warn!(
@@ -478,10 +504,10 @@ fn report() {
     };
     let setting = format_args!("{SETTING:#010x}");
     match write(&api, true) {
-        Ok(Done { added, made_profile, present, before, now }) => tracing::info!(
+        Ok(done @ Done { added, made_profile, present, before, now, .. }) => tracing::info!(
             %setting,
             bit = format_args!("{BIT:#010x}"),
-            profile = if added { PROFILE } else { "the driver's profile for this program's path" },
+            profile = if added { done.joined() } else { "the driver's profile for this program's path" },
             value_there_now = %if present { format!("{before:#010x}") } else { "absent".to_owned() },
             value_that_would_be_written = %if now != before || !present { format!("{now:#010x}") } else { "none (already set)".to_owned() },
             would_make_profile = made_profile,
@@ -497,7 +523,7 @@ fn report() {
     }
 }
 
-/// `larp nvprofile`: [`ensure`], said in one line on standard output. The
+/// `lnx nvprofile`: [`ensure`], said in one line on standard output. The
 /// exit code: 0 the setting is set (now or before), 1 a step failed, 2 the
 /// write needs administrator rights, 3 nothing to do here (no NVIDIA
 /// driver settings).
@@ -512,8 +538,9 @@ pub fn command() -> i32 {
             println!("NVIDIA driver profile: the shader heap setting is set for {path} ({SETTING:#010x} = {now:#010x})");
             0
         }
-        Outcome::Written(Done { added, before, now, .. }) => {
-            let profile = if added { format!(" in profile \"{PROFILE}\", the program added to it") } else { String::new() };
+        Outcome::Written(done) => {
+            let Done { added, before, now, .. } = done;
+            let profile = if added { format!(" in profile \"{}\", the program added to it", done.joined()) } else { String::new() };
             println!(
                 "NVIDIA driver profile: the shader heap setting written for {path}{profile} ({SETTING:#010x}: \
                  {before:#010x} -> {now:#010x})"

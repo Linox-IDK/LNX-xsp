@@ -1,5 +1,5 @@
 //! GIMZZY: the user's own picture behind every panel: `background.png` or
-//! `.jpg` next to `larp.exe` or one folder up, decoded by Windows (WIC).
+//! `.jpg` next to `lnx.exe` or one folder up, decoded by Windows (WIC).
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;

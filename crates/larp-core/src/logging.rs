@@ -50,15 +50,28 @@ use tracing_subscriber::util::SubscriberInitExt;
 const CAP: LevelFilter = LevelFilter::TRACE;
 
 /// The filter without `LARP_LOG`: info, and in a diagnostics build the
-/// debug lines of the layer's own crates (every target starting `larp`).
+/// debug lines of the layer's own crates (every target starting `larp`, and
+/// the program's own, `lnx`: [`with_program`]).
 const DEFAULT: &str = "info,larp=debug";
+
+/// `filter` with each part for `larp` said for `lnx` as well: the program's own
+/// lines had targets starting `larp::` until it was built as `lnx.exe`, and
+/// filters written before that go on meaning them. The added parts come
+/// first, so that one the filter has for `lnx` itself wins.
+fn with_program(filter: &str) -> String {
+    let own = filter.split(',').map(str::trim).filter_map(|part| {
+        let rest = part.strip_prefix("larp")?;
+        (rest.is_empty() || rest.starts_with(['=', ':', '['])).then(|| format!("lnx{rest},"))
+    });
+    own.chain([filter.to_owned()]).collect()
+}
 
 pub fn init() {
     let filter = std::env::var("LARP_LOG")
         .or_else(|_| std::env::var("RUST_LOG"))
         .ok()
-        .and_then(|v| EnvFilter::try_new(v).ok())
-        .unwrap_or_else(|| EnvFilter::new(DEFAULT));
+        .and_then(|v| EnvFilter::try_new(with_program(&v)).ok())
+        .unwrap_or_else(|| EnvFilter::new(with_program(DEFAULT)));
     let _ = tracing_subscriber::registry()
         .with(CAP)
         .with(filter)
@@ -70,4 +83,17 @@ pub fn init() {
                 .with_writer(std::io::stderr),
         )
         .try_init();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::with_program;
+
+    #[test]
+    fn a_filter_for_larp_is_also_the_programs() {
+        assert_eq!(with_program("info,larp=trace"), "lnx=trace,info,larp=trace");
+        assert_eq!(with_program("larp::run=debug, larp_gpu=trace"), "lnx::run=debug,larp::run=debug, larp_gpu=trace");
+        assert_eq!(with_program("info,larp=trace,lnx=warn"), "lnx=trace,info,larp=trace,lnx=warn");
+        assert_eq!(with_program("larp_loader=trace,info"), "larp_loader=trace,info");
+    }
 }

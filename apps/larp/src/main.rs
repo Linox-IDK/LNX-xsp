@@ -1,5 +1,5 @@
 // GIMZZY - modified build, 2026-12-05. SPDX-License-Identifier: GPL-3.0-or-later
-//! `larp`: the command-line front end.
+//! `lnx`: the command-line front end.
 //!
 //! Every command reads the user's own files and writes only to stdout or to
 //! the user's cache directory (outside the repository).
@@ -34,7 +34,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 
 #[derive(Parser)]
 #[command(
-    name = "larp",
+    name = "lnx",
     version,
     about = "Run an Xbox Series title natively on Windows"
 )]
