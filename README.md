@@ -91,6 +91,8 @@ No crash happened in any of these sessions.
 | No wait for the card when the game reads a small table from a texture: fewer stutters while driving (not confirmed in the game yet) | this fork, order from larp-dilih | `LNX_ROWS_FIRST=0` turns it off | on |
 | Asks the NVIDIA driver to read its shader cache file while the menu loads, against rare freezes of seconds. An experiment: not shown to work yet | this fork, idea from DarlingLucia | `LNX_DRIVER_CACHE_WARM=1` | off |
 | A full recording queue waits for room instead of freezing the game | this fork | `LNX_RECORD_QUEUE=0` turns it off | on |
+| Recording threads by the processor: 6 instead of 8 on 6 cores (not measured) | this fork, idea from Mandy and Vodka | `LNX_RECORD_THREADS_BY_CORES=1` | off |
+| Only long recording tasks start ahead of their turn, by rules that keep the order where it matters (not measured) | this fork, idea from Mandy and Vodka | `LNX_PHASES_LONG_FIRST=1`; `0`: the game's own order; unset: longest first, all of them | unset |
 | After a driver crash, the pipelines written around it are built again at the next start | this fork | `LNX_CRASH_CLEAN=0` turns it off | on |
 | Stutter recorder: the most likely cause of each stutter ([how to read it](docs/stutters.md)); who holds the RAM, once a minute in the log | this fork | `LNX_STUTTERS=0`, `LNX_RAM_REPORT=0` turn them off | on |
 | NaN guards in three replacement shaders: no purple dots or outlines | Vodka, upstream larp | always on | on |

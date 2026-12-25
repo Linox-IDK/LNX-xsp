@@ -61,6 +61,7 @@ mod placedrt;
 mod residency;
 mod mip_bias;
 pub mod pager;
+pub mod recorder;
 pub mod pieces;
 /// Streamed mip levels on the card, under handles (in the title's memory's place).
 pub mod mips;

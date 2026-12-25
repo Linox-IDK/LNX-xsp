@@ -4025,9 +4025,8 @@ impl State {
         // frame.
         // shortcut: what the title writes into such buffers between lists
         // of one frame is seen a frame late.
-        static FRAME: AtomicU64 = AtomicU64::new(u64::MAX);
         let frame = crate::frame::current();
-        if FRAME.swap(frame, Ordering::Relaxed) == frame {
+        if !crate::recorder::asks_for_the_pass(frame) {
             return Some(gpu);
         }
         let started = std::time::Instant::now();

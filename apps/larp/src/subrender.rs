@@ -739,19 +739,59 @@ fn tag_stub(s: &Subrender) -> Vec<u8> {
 
 /// The recording threads to run, if more than the build's: what
 /// `LARP_SUBRENDER_WORKERS` asks for, else `most`.
+///
+/// `LNX_RECORD_THREADS_BY_CORES=1` (off): with no count asked, half the
+/// processor's threads instead ([`by_cores`]).
 fn asked(most: usize) -> Option<usize> {
-    let Ok(text) = std::env::var("LARP_SUBRENDER_WORKERS") else {
-        return (most > BUILT).then_some(most);
+    let count = std::env::var("LARP_SUBRENDER_WORKERS").ok().filter(|v| !v.trim().is_empty());
+    let fewer = std::env::var("LNX_RECORD_THREADS_BY_CORES").is_ok_and(|v| v.trim() == "1");
+    let logical = std::thread::available_parallelism().map_or(0, |n| n.get());
+    let (chosen, why) = choose(most, count.as_deref(), fewer, logical);
+    tracing::info!(
+        threads = chosen.unwrap_or(BUILT),
+        processor_threads = logical,
+        "recording threads: chosen {why} (LNX_RECORD_THREADS_BY_CORES={}, LARP_SUBRENDER_WORKERS={})",
+        u8::from(fewer),
+        count.as_deref().map_or("unset", str::trim),
+    );
+    chosen
+}
+
+/// Recording threads for a processor of `logical` threads: half of them, 6
+/// at least and `most` at most. The title's own job threads, and ours that
+/// translate lists (half as well), want the rest. (0: not known, `most`.)
+fn by_cores(most: usize, logical: usize) -> usize {
+    if logical == 0 { most } else { (logical / 2).max(BUILT + 1).min(most) }
+}
+
+/// The count to run (`None`: the build's), and by what: a count asked goes
+/// before the processor.
+fn choose(most: usize, count: Option<&str>, fewer: bool, logical: usize) -> (Option<usize>, &'static str) {
+    let Some(text) = count else {
+        return match (most > BUILT, fewer) {
+            (false, _) => (None, "by the build"),
+            (true, true) => (Some(by_cores(most, logical)), "by the processor"),
+            (true, false) => (Some(most), "by default"),
+        };
     };
-    match text.trim().parse::<usize>() {
+    let chosen = match text.trim().parse::<usize>() {
         Ok(n) if n == BUILT => None,
         Ok(n) if (BUILT + 1..=most).contains(&n) => Some(n),
         _ => {
             tracing::warn!("recording threads: LARP_SUBRENDER_WORKERS={text} is not {BUILT} to {most}; the title keeps its {BUILT}");
             None
         }
-    }
+    };
+    (chosen, "as asked")
 }
+
+/// The recording threads the title runs with, once [`recording_threads`] is
+/// done.
+pub fn count() -> usize {
+    COUNT.load(Ordering::Relaxed)
+}
+
+static COUNT: AtomicUsize = AtomicUsize::new(BUILT);
 
 /// Gives the title in the image at `base` the recording threads
 /// [`asked`] says, if it is a build we have the table
@@ -803,9 +843,12 @@ fn threads(blake3_hex: &str, base: usize) {
     }
 
     match place(s, base, tls, threads) {
-        Ok(replayed) => tracing::info!(
-            "recording threads: {threads} (index bytes {added:?} for the added ones), {replayed} setters reach each; async compute off"
-        ),
+        Ok(replayed) => {
+            COUNT.store(threads, Ordering::Relaxed);
+            tracing::info!(
+                "recording threads: {threads} (index bytes {added:?} for the added ones), {replayed} setters reach each; async compute off"
+            );
+        }
         Err(e) => tracing::warn!("recording threads: {e}; the title keeps its {BUILT}"),
     }
 }
@@ -1084,5 +1127,29 @@ fn async_watch(blake3_hex: &str, base: usize) {
     match placed {
         Ok(()) => tracing::info!("async compute: the title's async query watched (LARP_ASYNC_COMPUTE={:?})", async_mode()),
         Err(e) => tracing::warn!("async compute: the title's async query at title+{ASYNC_QUERY_RVA:#x} not watched: {e}"),
+    }
+}
+
+#[cfg(test)]
+mod count_tests {
+    use super::{by_cores, choose};
+
+    #[test]
+    fn half_the_processors_threads_from_six_to_most() {
+        let counts = [4, 8, 12, 14, 16, 24, 32].map(|logical| by_cores(8, logical));
+        assert_eq!(counts, [6, 6, 6, 7, 8, 8, 8]);
+        assert_eq!(by_cores(7, 32), 7);
+        assert_eq!(by_cores(8, 0), 8, "not known: as before");
+    }
+
+    #[test]
+    fn the_processor_chooses_only_when_asked_to_and_no_count_is_given() {
+        assert_eq!(choose(8, None, false, 12).0, Some(8));
+        assert_eq!(choose(8, None, true, 12).0, Some(6));
+        assert_eq!(choose(8, Some("8"), true, 12).0, Some(8));
+        assert_eq!(choose(8, Some(" 7 "), false, 12).0, Some(7));
+        assert_eq!(choose(8, Some("5"), true, 12).0, None);
+        assert_eq!(choose(8, Some("9"), false, 12).0, None);
+        assert_eq!(choose(5, None, true, 12).0, None);
     }
 }
