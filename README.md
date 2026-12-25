@@ -85,6 +85,7 @@ No crash happened in any of these sessions.
 | Sharper textures under DLSS/FSR (texture LOD bias from the render scale) | Vodka | `LARP_MIP_BIAS=auto-soft` (or `auto`, or a number) | off |
 | Far trees sharpened with it | this fork | `LNX_FAR_TREES=0` turns it off | on with the line above |
 | No grainy sun shadows: the game's anti-aliasing stays on while DLSS, FSR or XeSS runs | this fork | `LNX_TAA_GUARD=0` turns it off | on |
+| Steadier soft light on a still view; changing light settles more slowly (not seen in the game yet) | this fork, idea from DarlingLucia | `LNX_STEADY_LIGHT=1` | off |
 | No wait for the card when the game reads a small table from a texture: fewer stutters while driving (not confirmed in the game yet) | this fork, order from larp-dilih | `LNX_ROWS_FIRST=0` turns it off | on |
 | Asks the NVIDIA driver to read its shader cache file while the menu loads, against rare freezes of seconds. An experiment: not shown to work yet | this fork, idea from DarlingLucia | `LNX_DRIVER_CACHE_WARM=1` | off |
 | A full recording queue waits for room instead of freezing the game | this fork | `LNX_RECORD_QUEUE=0` turns it off | on |

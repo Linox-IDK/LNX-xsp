@@ -88,10 +88,11 @@ fn dxc() -> PathBuf {
 
 /// One file compiled; written beside the output and renamed, so a reader
 /// never sees half a file, and on failure the old output stays.
-fn compile(dxc: &Path, from: &Path, to: &Path, profile: &str) -> Result<(), String> {
+fn compile(dxc: &Path, from: &Path, to: &Path, profile: &str, defines: &[&str]) -> Result<(), String> {
     let part = to.with_extension("dxil.part");
     let run = Command::new(dxc)
         .args(["-nologo", "-T", profile, "-E", "main", "-HV", "2021", "-O3", "-Qstrip_reflect"])
+        .args(defines.iter().flat_map(|d| ["-D", d]))
         .arg(from)
         .arg("-Fo")
         .arg(&part)
@@ -154,13 +155,28 @@ fn replacements_in(shaders: &Path, sources: &Path, out: &Path, strict: bool) {
         let fresh = |to: &Path| modified(to).is_some_and(|made| Some(made) >= from && Some(made) >= include);
         let to = out.join(format!("{name}.dxil"));
         if !fresh(&to)
-            && let Err(e) = compile(compiler.get_or_insert_with(dxc), path, &to, profile)
+            && let Err(e) = compile(compiler.get_or_insert_with(dxc), path, &to, profile, &[])
         {
             failed.push(e);
         }
+        let text = std::fs::read_to_string(path).unwrap_or_default();
+        // A source with a steadier form of itself (`#ifdef STEADY`) is compiled again with it into
+        // `steady`, used with `LNX_STEADY_LIGHT=1`.
+        if strict && text.contains("#ifdef STEADY") {
+            let at = out.join("steady");
+            let to = at.join(format!("{name}.dxil"));
+            if !fresh(&to) {
+                let made = std::fs::create_dir_all(&at)
+                    .map_err(|e| e.to_string())
+                    .and_then(|()| compile(compiler.get_or_insert_with(dxc), path, &to, profile, &["STEADY=1"]));
+                if let Err(e) = made {
+                    failed.push(e);
+                }
+            }
+        }
         // A source that reads the hit triangle's corners from the structure is compiled again
         // at shader model 6.10 into `6_10` (dxc 1.10 or newer, named in `DXC_6_10`).
-        if !std::fs::read_to_string(path).is_ok_and(|text| text.contains("CommittedTriangleObjectPositions")) {
+        if !text.contains("CommittedTriangleObjectPositions") {
             continue;
         }
         let at = out.join("6_10");
@@ -175,7 +191,7 @@ fn replacements_in(shaders: &Path, sources: &Path, out: &Path, strict: bool) {
         };
         let made = std::fs::create_dir_all(&at)
             .map_err(|e| e.to_string())
-            .and_then(|()| compile(&newer, path, &to, &profile.replace("_6_6", "_6_10")));
+            .and_then(|()| compile(&newer, path, &to, &profile.replace("_6_6", "_6_10"), &[]));
         if let Err(e) = made {
             failed.push(e);
         }
