@@ -1,7 +1,7 @@
 # Changelog
 
 ## Test build (25 Dec 2026), not released
-Every change of behaviour has its own switch. After 2.0.0 nothing here builds the shaders again, except two of the far trees' if "Sharper textures with upscaler" is on.
+Every change of behaviour has its own switch. The first start builds the shaders once more.
 
 Seen in the game: a plugin's station, picture and small panel, and smooth sun shadows with an upscaler once the game's anti-aliasing is on. Not confirmed in the game yet: the fix for stutters while driving (`LNX_ROWS_FIRST`). The others have run, or passed their tests, without a comparison in the game.
 
@@ -12,6 +12,7 @@ Seen in the game: a plugin's station, picture and small panel, and smooth sun sh
 - Launcher: a colour wheel for the light bar of a DualShock 4 or DualSense (Settings, Controls), shown while one is connected. The controller lights up in the colour while you pick it. The choice is the `LARP_DS_LIGHTBAR=RRGGBB` line of `bin\extra-env.txt` (`off` leaves the bar alone).
 - The stutter recorder names the game's own background work (`game_jobs`) and says how long Reflex held each long frame. `LNX_STUTTERS_WHO=1` (off by default) also writes what every thread did in the middle of a stutter to `stutters.stacks.txt`. `LNX_JOB_TIME=1` (off by default) says in the log which of the game's jobs its main thread was waiting for.
 - An experiment, off by default: `LNX_DRIVER_CACHE_WARM=1` asks the NVIDIA driver to read its shader cache file (up to 16 GB) while the menu loads. In a few runs one shader held the game for 1 to 7 s, it seems for that file. Not shown to work yet; the log says whether the file was read.
+- Steadier reflections in glass, off by default: `LNX_STEADY_GLASS=1`. In dark glass the game threw a pixel's past away though nothing had changed, so the reflection kept stirring; now a past within about a quarter of the brightness around it is kept. No cost in fps or video memory. It does not make reflections sharper. A build with this change builds the shaders once more, switch on or off. Not seen in the game yet.
 
 ### Fixed
 - Stutters of 15 to 80 ms while driving into new places: a small table the game reads from a texture was fetched back from the graphics card, and the game's other background work stood waiting for it. The layer already had the same bytes in memory and now uses them (`LNX_ROWS_FIRST=0` for the old way). Not confirmed in the game yet.
