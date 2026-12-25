@@ -36,6 +36,21 @@
 //! Cost: none with the switch unset. On: a thread that wakes [`LOOKS`]
 //! times; each look one `VirtualQuery` walk of the address space and one
 //! `QueryWorkingSetEx` per 64 MiB of the views (printed in ms).
+//!
+//! `LNX_DRIVER_CACHE_WARM=1` (off unless set), [`warm`]: in some runs one
+//! pipeline takes the driver 1.4 to 9.6 s, and others beside it wait too; in
+//! the one such run with a RAM report the file (16 GB) was mapped from then
+//! on, 9.9 GB of it read. Mostly that falls in the menu, but in 3 runs of
+//! 58 it stopped play (1.4, 3.7 and 6.7 s). With the switch a thread of
+//! its own compiles one tiny program no cache can know while the menu's
+//! pipelines are made, to have the driver map the file then, and takes its
+//! pages out of the working set again.
+//!
+//! Off as it is not proven: a program with a small cache of its own maps
+//! nothing for such a compile (the test below), and 5 small compiles in the
+//! runs of 24 December did not map the game's file either. The line it logs
+//! says whether the file is mapped after. If it is, each start reads
+//! gigabytes that most runs never need.
 
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant};
@@ -159,6 +174,117 @@ fn at_exit() {
     );
 }
 
+/// Off unless the switch is `1`.
+fn warm_asked(raw: Option<&str>) -> bool {
+    raw.is_some_and(|v| v.trim() == "1")
+}
+
+/// The least PC memory available for [`warm`] to have gigabytes of file read.
+const WARM_ROOM: u64 = 4 << 30;
+/// A view this large is the driver's store itself: its files of an index for
+/// one program have 64 KiB.
+const STORE_VIEW: usize = 64 << 20;
+
+/// Whether the driver's store is among `views`.
+fn store_mapped(views: &[(usize, usize)]) -> bool {
+    views.iter().any(|v| v.1 >= STORE_VIEW)
+}
+
+/// `LNX_DRIVER_CACHE_WARM=1`: asks the driver to map its cache now, once, on a
+/// thread of its own (see the module's text). Called when the listed
+/// pipelines are queued, with the title held at its menu; nothing waits for
+/// it, and a failure is only said.
+pub(crate) fn warm() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        if !warm_asked(std::env::var("LARP_DRIVER_CACHE_WARM").ok().as_deref()) {
+            return;
+        }
+        let spawned = std::thread::Builder::new().name("lnx driver cache warm".into()).spawn(|| {
+            let Some(host) = crate::host::host() else { return };
+            if crate::vendor::vendor() != crate::vendor::NVIDIA || crate::host::on_wine() {
+                return;
+            }
+            let room = crate::host::available_physical_ram().unwrap_or(0);
+            if room < WARM_ROOM {
+                tracing::info!(
+                    available_mb = room >> 20,
+                    "driver shader cache (LNX_DRIVER_CACHE_WARM): not mapped ahead, too little PC memory is available"
+                );
+                return;
+            }
+            warm_now(&host.device);
+        });
+        if let Err(e) = spawned {
+            tracing::warn!(error = %e, "driver shader cache (LNX_DRIVER_CACHE_WARM): no thread to map it ahead");
+        }
+    });
+}
+
+/// Compiles a program the driver has not seen unless its store is mapped
+/// already, then takes the store's pages out of the working set. The
+/// compile's time, if there was one.
+fn warm_now(device: &windows::Win32::Graphics::Direct3D12::ID3D12Device) -> Option<Duration> {
+    let before = store_mapped(&find());
+    let mut took = None;
+    if !before {
+        let began = Instant::now();
+        let compiled = compile_unknown(device);
+        took = Some(began.elapsed());
+        if let Err(e) = compiled {
+            tracing::warn!(error = %e, "driver shader cache (LNX_DRIVER_CACHE_WARM): the program was not compiled");
+            return took;
+        }
+    }
+    let views: Vec<(usize, usize)> = find().into_iter().filter(|v| v.1 >= STORE_VIEW).collect();
+    let mut in_ram = [0u64; 2];
+    for &(base, len) in &views {
+        in_ram[0] += resident(base, len);
+        take_out(base, len);
+        in_ram[1] += resident(base, len);
+    }
+    tracing::info!(
+        mapped_already = before,
+        mapped_now = !views.is_empty(),
+        compile_ms = took.map_or(0, |t| t.as_millis() as u64),
+        views = views.len(),
+        mapped_mb = views.iter().map(|v| v.1 as u64).sum::<u64>() >> 20,
+        in_working_set_mb = in_ram[0] >> 20,
+        left_in_it_mb = in_ram[1] >> 20,
+        "driver shader cache (LNX_DRIVER_CACHE_WARM): asked to be mapped before play (mapped_now=false: the driver did not)"
+    );
+    took
+}
+
+/// Compiles a compute program no cache holds (it writes the time it was
+/// made at) and lets it go; it is never run.
+fn compile_unknown(device: &windows::Win32::Graphics::Direct3D12::ID3D12Device) -> windows::core::Result<()> {
+    use windows::Win32::Graphics::Direct3D12::{
+        D3D12_COMPUTE_PIPELINE_STATE_DESC, D3D12_ROOT_PARAMETER_TYPE_UAV, D3D12_SHADER_BYTECODE, ID3D12PipelineState,
+    };
+    let now = std::time::UNIX_EPOCH.elapsed().map_or(0, |t| t.as_nanos() as u64);
+    let source = format!(
+        "RWByteAddressBuffer to : register(u0); [numthreads(1, 1, 1)] void main() {{ to.Store2(0, uint2({}u, {}u)); }}",
+        now as u32,
+        (now >> 32) as u32,
+    );
+    let code = crate::host::compile(&source, windows::core::s!("main"), windows::core::s!("cs_5_1"))?;
+    let root = crate::host::root_signature_from_params(
+        device,
+        &[crate::host::root_param_descriptor(D3D12_ROOT_PARAMETER_TYPE_UAV, 0)],
+    )?;
+    let mut desc = D3D12_COMPUTE_PIPELINE_STATE_DESC {
+        pRootSignature: std::mem::ManuallyDrop::new(Some(root)),
+        CS: D3D12_SHADER_BYTECODE { pShaderBytecode: code.as_ptr().cast(), BytecodeLength: code.len() },
+        ..Default::default()
+    };
+    // SAFETY: the description's root signature and bytecode live through the call.
+    let made = unsafe { device.CreateComputePipelineState::<ID3D12PipelineState>(&desc) };
+    // SAFETY: dropped once, not used after.
+    unsafe { std::mem::ManuallyDrop::drop(&mut desc.pRootSignature) };
+    made.map(drop)
+}
+
 fn query(at: usize) -> Option<windows_sys::Win32::System::Memory::MEMORY_BASIC_INFORMATION> {
     use windows_sys::Win32::System::Memory::{MEMORY_BASIC_INFORMATION, VirtualQuery};
     // SAFETY: plain data filled in by the query.
@@ -268,5 +394,37 @@ mod tests {
         assert!(is_driver_cache(r"\Device\HarddiskVolume3\Users\x\AppData\Local\NVIDIA\DXCache\408da91c99a368bd.nvph"));
         assert!(is_driver_cache(r"\Device\HarddiskVolume3\Users\x\AppData\Local\NVIDIA\DxCache\0002a91c.nvph"));
         assert!(!is_driver_cache(r"\Device\HarddiskVolume3\Users\x\AppData\Local\D3DSCache\31ef\a.dxcache-shm"));
+    }
+
+    #[test]
+    fn the_warm_is_off_unless_asked() {
+        assert!(warm_asked(Some("1")) && warm_asked(Some(" 1 ")));
+        assert!(!warm_asked(None) && !warm_asked(Some("")) && !warm_asked(Some("0")));
+    }
+
+    #[test]
+    fn only_the_store_counts_as_mapped() {
+        assert!(!store_mapped(&[]));
+        assert!(!store_mapped(&[(0x1000, 64 << 10), (0x9000, 4096)]));
+        assert!(store_mapped(&[(0x1000, 64 << 10), (0x100_0000, 256 << 20)]));
+    }
+
+    /// The first program unknown to the driver against the ones after it. The
+    /// driver seems to keep a file per program, so this sees the test's own small
+    /// one, not the game's.
+    #[test]
+    #[ignore = "needs an NVIDIA card; prints times"]
+    fn unknown_programs_and_the_map() {
+        let device = &crate::host::host().expect("a device").device;
+        eprintln!("mapped before: {:?}", find());
+        let first = warm_now(device);
+        eprintln!("first compile {first:?}, mapped after: {:?}", find());
+        for _ in 0..3 {
+            let began = Instant::now();
+            compile_unknown(device).expect("compiled");
+            let took = began.elapsed();
+            let back: u64 = find().iter().map(|&(b, l)| resident(b, l)).sum();
+            eprintln!("next compile {took:?}, back in the working set {} MB", back >> 20);
+        }
     }
 }
