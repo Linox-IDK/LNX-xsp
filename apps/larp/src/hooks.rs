@@ -2100,6 +2100,60 @@ pub fn stream_band_choice(blake3_hex: &str, base: usize) {
     }
 }
 
+/// The motion state [`speed_band`] reads, and its offsets; set before the hook
+/// is placed.
+static SPEED_BAND: std::sync::OnceLock<(usize, larp_game::hooks::SpeedBand)> = std::sync::OnceLock::new();
+
+/// In place of `tex_stream_band_motion_demote_q(new, old, entity)`: the band a
+/// streamed texture is asked for while driving fast
+/// (`larp_hle::cardmem::speed_band` has the title's rule and ours).
+extern "system" fn speed_band(new: u8, old: u8, entity: *const u8) -> u32 {
+    // The common case, and all of it on a panic: the band as asked for.
+    if new <= old {
+        return u32::from(new);
+    }
+    let ours = || {
+        let Some(&(motion, s)) = SPEED_BAND.get() else { return new };
+        // SAFETY: the title's own state, in the image, read as the function
+        // it replaces reads it; each field is aligned.
+        let m = unsafe {
+            larp_hle::cardmem::Motion {
+                speed: ((motion + s.speed_at) as *const f32).read_volatile(),
+                least: ((motion + s.least_at) as *const f32).read_volatile(),
+                driving: ((motion + s.driving_at) as *const u8).read_volatile() == 1,
+                aside: ((motion + s.aside_at) as *const u8).read_volatile() != 0,
+            }
+        };
+        // SAFETY: the title's entity or null, whose radius the function it
+        // replaces reads in the same case.
+        let radius = || (!entity.is_null()).then(|| unsafe { entity.add(s.radius_at).cast::<f32>().read_unaligned() });
+        larp_hle::cardmem::speed_band(new, old, radius, &m)
+    };
+    u32::from(guard_or("tex_stream_band_motion_demote_q", || new, ours))
+}
+
+/// Replaces the title's rule for streamed textures at speed in the image at
+/// `base` ([`speed_band`]), if it is a build we have it for and
+/// `LNX_SPEED_TEXTURES` is not 0. Call before the title runs.
+pub fn speed_textures(blake3_hex: &str, base: usize) {
+    const WITHOUT: &str = "small things lose their texture detail while driving fast, as in the title";
+    if !larp_hle::cardmem::speed_textures() {
+        return;
+    }
+    let Some(s) = larp_game::hooks::hooks(blake3_hex).and_then(|h| h.speed_band) else {
+        tracing::warn!("hook: none for this build (tex_stream_band_motion_demote_q): {WITHOUT}");
+        return;
+    };
+    let _ = SPEED_BAND.set((base + s.motion, s));
+    let f = s.choose;
+    // SAFETY: the table is for this exact image (its hash), mapped at `base`, its entry compared by
+    // the call; the replacement has the function's signature and no title code runs yet.
+    match unsafe { larp_loader::replace(base + f.rva, f.entry, speed_band as *const () as usize) } {
+        Ok(()) => tracing::debug!("hook: tex_stream_band_motion_demote_q at title+{:#x} replaced (LNX_SPEED_TEXTURES)", f.rva),
+        Err(e) => tracing::warn!("hook: tex_stream_band_motion_demote_q at title+{:#x} not replaced: {e}; {WITHOUT}", f.rva),
+    }
+}
+
 /// `frame_settings_mgr_apply` and `frame_settings_mgr_update` as they were.
 static SETTINGS_APPLY: AtomicUsize = AtomicUsize::new(0);
 #[cfg(feature = "diagnostics")]

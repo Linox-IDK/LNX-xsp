@@ -624,6 +624,7 @@ fn look() -> (Option<Figures>, u64) {
     if let Some(f) = &l.figures {
         crate::pager::follow(f.budget, f.target(), f.used);
         crate::lnxvram::fit::looked(f);
+        crate::lnxvram::speed::looked(f);
     }
     // `LARP_PLACE_LINE`: the same must-be-zero, counted apart.
     if let Some(f) = &l.figures {
@@ -675,6 +676,10 @@ pub fn texture_drop() -> u32 {
 pub fn texture_reach() -> f32 {
     crate::lnxvram::fit::reach()
 }
+
+/// `LNX_SPEED_TEXTURES`: the streamed textures' level while driving fast
+/// (`apps/larp` `hooks.rs` `speed_band`).
+pub use crate::lnxvram::speed::{Motion, band as speed_band, wanted as speed_textures};
 
 /// GIMZZY: `LARP_DYNAMIC_VRAM=1` (off unless set). After MiniXS's dynamic VRAM pressure governor
 /// (Androtim/MiniXS 1beb5a4, GPL-3.0): the streamed textures' detail is taken down a level when

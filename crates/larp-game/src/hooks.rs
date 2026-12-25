@@ -547,6 +547,22 @@ pub struct VideoPlanes {
     pub planes: u32,
 }
 
+/// `Hooks::speed_band`: the function, the streaming motion state it reads and
+/// the offsets of its fields, all bytes but the two speeds (f32, m/s).
+#[derive(Debug, Clone, Copy)]
+pub struct SpeedBand {
+    pub choose: Function,
+    pub motion: usize,
+    pub speed_at: usize,
+    /// 1 while the player drives a road vehicle.
+    pub driving_at: usize,
+    /// Not 0 while the camera looks aside.
+    pub aside_at: usize,
+    pub least_at: usize,
+    /// The radius (f32) in the entity.
+    pub radius_at: usize,
+}
+
 /// Mip streaming's decisions, for the diagnostics counts that follow each
 /// mip slot (`larp_gpu` `texevents` `mips`). Read in the title's code;
 /// a mip slot is named by the u16 at texinfo+6, the index into the slot array.
@@ -1198,6 +1214,15 @@ pub struct Hooks {
     /// Replaced whole (`apps/larp` `hooks.rs`
     /// `stream_band`).
     pub stream_band: Option<Function>,
+    /// `tex_stream_band_motion_demote_q(new, old, entity) -> band` (cl, dl,
+    /// r8; the band in eax): `new` unless it is above `old` and the player
+    /// drives a road vehicle at the least speed of [`MipCounts::motion`]'s
+    /// state or more; then 0 with no entity or one of a radius (+0xC8, f32)
+    /// under 7 m, else 1 when the camera looks aside, else at most 2. A leaf
+    /// of 0x5B bytes with nine direct callers, each before a request for the
+    /// texture's levels. Replaced whole (`apps/larp` `hooks.rs`
+    /// `speed_band`).
+    pub speed_band: Option<SpeedBand>,
     pub settings: Option<SettingsManager>,
     pub copy_back: Option<CopyBack>,
     pub mip_counts: Option<MipCounts>,
@@ -1863,6 +1888,17 @@ const HOOKS: &[Hooks] = &[Hooks {
     }),
     // test r8d, r8d; jz short (compared only: the function is replaced, not
     // run).
+    // cmp cl, dl; ja short; mov eax, ecx; ret (compared only: replaced, not
+    // run).
+    speed_band: Some(SpeedBand {
+        choose: Function { rva: 0x4FC_AB50, entry: &[0x38, 0xD1, 0x77, 0x03, 0x89, 0xC8, 0xC3], rip_relative: &[] },
+        motion: 0x98D_7800,
+        speed_at: 0x10,
+        driving_at: 0x1D,
+        aside_at: 0x20,
+        least_at: 0x30,
+        radius_at: 0xC8,
+    }),
     stream_band: Some(Function { rva: 0x4F5_0520, entry: &[0x45, 0x85, 0xC0, 0x74, 0x2C], rip_relative: &[] }),
     settings: Some(SettingsManager {
         apply: Function {
