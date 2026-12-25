@@ -567,6 +567,24 @@ fn lay_out(
             }
         }
     }
+    // `LNX_SMALL_APART`: a small texture shares its place with nothing. It
+    // takes 64 KiB on the host, so any member laid over it covers all of it,
+    // though on the console the two may only have a page in common; a discard
+    // or a clear of that one then took what the title still reads. Costs what
+    // is said below at most.
+    if small_apart() {
+        let small: Vec<bool> =
+            ones.iter().map(|o| is_small(o.desc.Dimension == D3D12_RESOURCE_DIMENSION_BUFFER, o.size)).collect();
+        let shared = keep_apart(&mut shares, &small);
+        let bytes: u64 = ones.iter().zip(&small).filter(|(_, s)| **s).map(|(o, _)| o.size).sum();
+        tracing::info!(
+            small = small.iter().filter(|s| **s).count(),
+            shared,
+            most_kb = bytes >> 10,
+            "alias pool: small textures have a place of their own (LNX_SMALL_APART); shared: of them, those that could \
+             lie under another member; most_kb: the most card memory it takes"
+        );
+    }
     // LNX-xsp, from Vodka 0.5.3 (larpcity #1816): two members sharing a console page
     // usually overlap on part of their bytes only, and the title reads the rest kept
     // even across an UNDEFINED barrier. Any host overlap overwrote those bytes: white,
@@ -1330,6 +1348,36 @@ fn shoreline_fix() -> bool {
     })
 }
 
+/// `LNX_SMALL_APART`: small textures of the pool share their place with no
+/// other member (unset or anything but `0` is on). The problem is
+/// DarlingLucia's finding; the layout is ours.
+fn small_apart() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LARP_SMALL_APART").map_or(true, |v| v.trim() != "0"))
+}
+
+/// A texture that takes no more than one page on the host.
+fn is_small(buffer: bool, size: u64) -> bool {
+    !buffer && size <= PAGE as u64
+}
+
+/// Takes the members of `small` out of every pair that may share. How many of
+/// them could before.
+fn keep_apart(shares: &mut [Vec<bool>], small: &[bool]) -> usize {
+    let mut shared = 0;
+    for i in (0..small.len()).filter(|&i| small[i]) {
+        shared += usize::from(shares[i].contains(&true));
+        shares[i].fill(false);
+    }
+    // The other half of each pair, once all are counted.
+    for row in shares.iter_mut() {
+        for (one, _) in row.iter_mut().zip(small).filter(|(_, s)| **s) {
+            *one = false;
+        }
+    }
+    shared
+}
+
 /// The shoreline RGBA32F storage image and the R11G11B10 render target + storage image
 /// that partly aliases it on the console (Vodka PR #443).
 fn is_shoreline_float_pair(a: &D3D12_RESOURCE_DESC, b: &D3D12_RESOURCE_DESC) -> bool {
@@ -1393,7 +1441,35 @@ fn allowed_overlap(common: u64, bytes_a: u64, size_a: u64, bytes_b: u64, size_b:
 
 #[cfg(test)]
 mod overlap_tests {
-    use super::allowed_overlap;
+    use super::{allowed_overlap, is_small, keep_apart, pack};
+
+    #[test]
+    fn a_small_texture_lies_under_no_other_member() {
+        const K: u64 = 1 << 10;
+        assert!(is_small(false, 64 * K) && !is_small(false, 128 * K) && !is_small(true, 64 * K));
+        // Two large ones, two small ones and a buffer, all on one page.
+        let sizes = [1024 * K, 512 * K, 64 * K, 64 * K, 64 * K];
+        let small: Vec<bool> = sizes.iter().enumerate().map(|(i, &s)| is_small(i == 4, s)).collect();
+        assert_eq!(small, [false, false, true, true, false]);
+        let mut shares: Vec<Vec<bool>> = (0..5).map(|i| (0..5).map(|j| i != j).collect()).collect();
+        let laid = |shares: &[Vec<bool>]| {
+            let items: Vec<_> = sizes.iter().map(|&size| pack::Item { size, alignment: 64 * K, heap: 0 }).collect();
+            pack::pack(&items, &|i, j| if shares[i][j] { u64::MAX } else { 0 }, 1, &[0, 1, 2, 3, 4])
+        };
+        assert_eq!(laid(&shares).bytes, 1024 * K, "all over one another");
+        assert_eq!(keep_apart(&mut shares, &small), 2);
+        let after = laid(&shares);
+        assert_eq!(after.bytes, 1152 * K, "64 KB more for each small one, no more");
+        for i in [2, 3] {
+            let (from, to) = (after.offsets[i], after.offsets[i] + sizes[i]);
+            for j in (0..5).filter(|&j| j != i) {
+                assert!(after.offsets[j] >= to || after.offsets[j] + sizes[j] <= from, "{i} {j}");
+            }
+        }
+        assert_eq!((after.offsets[0], after.offsets[1], after.offsets[4]), (0, 0, 0), "the others as before");
+        // Nothing left to take apart.
+        assert_eq!(keep_apart(&mut shares, &small), 0);
+    }
 
     #[test]
     fn allowed_overlap_scales_common_console_bytes_to_host_size() {

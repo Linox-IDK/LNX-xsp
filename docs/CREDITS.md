@@ -76,6 +76,7 @@ source; our working notes, written before that work, do.
 | 16-bit depth bias (`LNX_D16_BIAS`) | larp-more-better, which credits "Beer" | the method |
 | Compacted ray tracing structures (`LNX_RT_COMPACT`) | larp-more-better | the method |
 | One-tap point samplers (`LNX_ONE_TAP_POINT`) | larp-more-better and VODKA | the idea |
+| Small textures of the alias pool apart (`LNX_SMALL_APART`) | DarlingLucia (GPL-3.0) | that a neighbour laid over a small texture clears it; our own code |
 | Anisotropic filtering (`LNX_ANISO`) | VIctory Bogdy | the idea of the option |
 | Frame pacing (`LNX_FRAME_PACING`) | VODKA (its pacer names MiB119 and LarpedChimera, #2566) | the need for one; the controller here is another |
 | Unused list scratch goes back (`LNX_SCRATCH_TRIM`), empty copy heaps go back (`LNX_SLAB_TRIM`) | VIctory Bogdy | the idea |
