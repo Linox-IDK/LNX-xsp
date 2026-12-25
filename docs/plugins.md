@@ -40,12 +40,13 @@ A plugin that insists on the exact size of an older `Host` does not start in a n
 
 ## The launcher
 
-The **Mods** page never loads the DLL. It reads `Acheron.json` beside it for the list of features, and writes what the user wants on from the start to `Acheron.ini`. See `launcher/app/src/mods.rs`.
+The **Mods** page never loads the DLL. If it is not there, the page says so and where to put it. It reads `Acheron.json` beside it for the list of features, and writes what the user wants on from the start to `Acheron.ini`. See `launcher/app/src/mods.rs`.
 
 ## Testing a plugin
 
 `LNX_PLUGIN_DLL=<path>` makes the test `a_real_plugin_starts_and_opens` load it, open its menu and close it, without running the title. With `LNX_TITLE_EXE=<the title's program>` and `LNX_IMAGES=<a folder for its copy>` the plugin finds the title in memory as in a run, changed by the loader:
 
 - `LNX_PANEL_SHOTS=<folder>` saves its pages as bitmaps.
-- `LNX_TITLE_EXE=<path>` gives the plugin the title's program to check, mapped but not run. Its folder is where `title_picture` looks.
-- `LNX_PLUGIN_PRESSES=<list>` says what to press and when to save: `up`, `down`, `left`, `right`, `confirm`, `next`, `previous`, `wait` (for a picture to be read), `shot:<name>`, with commas between.
+- `LNX_PANEL_SIZE=<width>x<height>` is the size of the picture they are drawn on, 1920x1080 if not given.
+- The folder of `LNX_TITLE_EXE` is where `title_picture` looks. The title's program is mapped but not run, so there are no steps.
+- `LNX_PLUGIN_PRESSES=<list>` says what to press and when to save: `up`, `down`, `left`, `right`, `confirm`, `next`, `previous`, `back`, `key` (the plugin's own, to close and open its menu), `wait` (for a picture to be read), `shot:<name>`, with commas between.

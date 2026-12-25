@@ -1,6 +1,8 @@
 # lnx-vram: LNX-xsp's own video memory manager
 
-Status: design (2026-12-15). Switch: `LNX_VRAM=1` (off = the old `cardmem` path, unchanged).
+Status: in the program since 1.1.0, and on in the shipped `bin/extra-env.txt` (`LNX_VRAM=1` with `LNX_VRAM_CALM=1`).
+Without `LNX_VRAM=1` the old `cardmem` path runs, unchanged. The first sections are the design of 2026-12-15; what came
+later is under [Gentle compaction](#gentle-compaction-lnx_vram_gentle1) and [Fit to the budget](#fit-to-the-budget-lnx_vram_fit).
 
 ## The problem, measured
 
@@ -90,7 +92,7 @@ What a texture goes through is the same as for every change of its levels: copie
 the card ahead of anything that may read the new one, its views made again after that,
 the old one let go when the last submission that may name it has finished.
 
-`LNX_VRAM_CALM` and `LNX_VRAM_ORDER` have no effect with it. The stutter recorder says
+`LNX_VRAM_CALM` and `LNX_VRAM_ORDER` have no effect with it, so on a card under 10 GB the shipped `LNX_VRAM_CALM=1` has none. The stutter recorder says
 which frames were long; with `LNX_STUTTERS=0` every moment counts as calm.
 
 In the log, at the end of the `lnx-vram` line: heaps emptied and given up, textures

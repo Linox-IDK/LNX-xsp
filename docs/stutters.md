@@ -87,3 +87,12 @@ long, how much of it on a processor), and what still ran at the end. A line ever
 5 s has the usual load to compare with. "On a processor" well under 100 % means the
 job waited or the processor was full; pools near 100 % in work means more jobs than
 workers; one function still in work alone at the end means one long job.
+
+## What they found
+
+In a drive, all 31 long waits of the main thread for its scene graph had one cause. A job reads a small table out of
+a texture at an object's first use, under one lock for all such objects. The layer fetched the bytes back from
+the card, behind all the card had to do: 15 to 80 ms in which the other workers stood at that lock.
+`LNX_ROWS_FIRST` (on unless `0`; with `LARP_ROWS_KEEP=1`, the default) uses the copy the layer already has in
+memory. In 47 earlier runs 1,328 fetched tables were compared with it and none differed. That the stutters are
+gone is not confirmed in the game yet. The `rows keep` line at exit says how often it was used (`served at once`).
