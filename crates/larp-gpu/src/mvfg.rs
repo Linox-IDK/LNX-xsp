@@ -281,6 +281,7 @@ fn make_resource(desc: &D3D12_RESOURCE_DESC, state: D3D12_RESOURCE_STATES, what:
     let host = crate::host::host().ok_or("no host device")?;
     let heap = heap_default();
     let mut made: Option<ID3D12Resource> = None;
+    let _slow = crate::slowmake::texture(crate::slowmake::What::FrameGen, desc); // `LNX_SLOW_MAKE`
     // SAFETY: plain creation of a resource.
     unsafe { host.device.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, desc, state, None, &mut made) }
         .map_err(|e| format!("{what} could not be made ({e})"))?;

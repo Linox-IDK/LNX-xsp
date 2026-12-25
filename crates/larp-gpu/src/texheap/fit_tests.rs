@@ -99,3 +99,25 @@ fn a_texture_that_must_fit_makes_no_heap_and_takes_no_empty_one() {
     let f = rig.place(512, GROW).unwrap();
     assert_eq!(heap_of(&f), Some(first), "the title's still takes it");
 }
+
+/// `LNX_SLOW_MAKE`: a heap is told once, by the thread and the make that made it.
+#[test]
+fn a_heap_made_for_a_texture_is_told_with_it() {
+    let rig = Rig::new();
+    let told = || {
+        let mut made = [0u64; 2];
+        // SAFETY: two values, ours.
+        unsafe { lnx_d3d12ma_heap_made(made.as_mut_ptr()) };
+        made
+    };
+    assert_eq!(told(), [0, 0]);
+    let first = rig.place(512, 1).unwrap();
+    let [ns, bytes] = told();
+    assert!(ns > 0 && bytes == BLOCK, "{ns} {bytes}");
+    let second = rig.place(512, 1).unwrap();
+    assert_eq!(told(), [0, 0], "it had room in the heap");
+    // Larger than a heap: one of its own.
+    let own = rig.place(2048, 1).unwrap();
+    assert!(told()[1] >= 16 << 20);
+    drop((first, second, own));
+}

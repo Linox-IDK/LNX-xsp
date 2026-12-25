@@ -174,6 +174,7 @@ fn texture(host: &Host, size: [u32; 2], uav: bool, state: D3D12_RESOURCE_STATES)
         ..Default::default()
     };
     let mut made: Option<ID3D12Resource> = None;
+    let _slow = crate::slowmake::texture(crate::slowmake::What::FrameGen, &desc); // `LNX_SLOW_MAKE`
     // SAFETY: plain creation of a texture.
     match unsafe { host.device.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, state, None, &mut made) } {
         Ok(()) => made,

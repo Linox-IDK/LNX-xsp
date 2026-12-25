@@ -377,6 +377,7 @@ impl Targets {
                 ..Default::default()
             };
             let mut made: Option<ID3D12Resource> = None;
+            let _slow = crate::slowmake::texture(crate::slowmake::What::FrameGen, &desc); // `LNX_SLOW_MAKE`
             // SAFETY: checked extent and typed UAV format, default heap.
             unsafe {
                 device

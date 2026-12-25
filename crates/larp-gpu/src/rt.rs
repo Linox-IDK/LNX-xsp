@@ -604,11 +604,13 @@ fn buffer(size: u64, state: D3D12_RESOURCE_STATES, what: &'static str) -> Option
         ..Default::default()
     };
     let mut made: Option<ID3D12Resource> = None;
+    let slow = crate::slowmake::begin(crate::slowmake::What::RayTracing, size); // `LNX_SLOW_MAKE`
     // SAFETY: plain creation of a buffer.
     let r = unsafe {
         host.device
             .CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, state, None, &mut made)
     };
+    drop(slow);
     match r {
         Ok(()) => made.inspect(|b| {
             crate::hostmem::committed(crate::hostmem::Pool::RayTracing, &heap, b);

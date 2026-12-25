@@ -110,7 +110,7 @@ impl Drop for Waiting {
 
 /// Whether this thread is one a frame waits for: the title's main, render,
 /// recording and submitting threads.
-fn makes_frames() -> bool {
+pub(crate) fn makes_frames() -> bool {
     crate::wcdemand::thread_class() <= 3 || crate::hoststall::frame_thread()
 }
 
@@ -185,6 +185,11 @@ pub(crate) fn memory(budget: u64, used: u64, shared: u64) {
     for (at, now) in MEMORY.iter().zip([budget, used, shared]) {
         at.store(now, Relaxed);
     }
+}
+
+/// The card's budget and use at the system's last answer, bytes (zeros before the first).
+pub(crate) fn card() -> [u64; 2] {
+    [0, 1].map(|i| MEMORY[i].load(Relaxed))
 }
 
 /// Bytes the system moved between the two memories: what one lost and the

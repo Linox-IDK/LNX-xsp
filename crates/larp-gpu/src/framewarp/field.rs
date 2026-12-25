@@ -219,6 +219,7 @@ impl Field {
             ..Default::default()
         };
         let mut texture: Option<ID3D12Resource> = None;
+        let _slow = crate::slowmake::texture(crate::slowmake::What::FrameGen, &desc); // `LNX_SLOW_MAKE`
         // SAFETY: a single-sampled, typed texture and a private shader-visible
         // heap. The one descriptor matches the texture and is written only here.
         unsafe {

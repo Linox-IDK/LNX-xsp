@@ -108,6 +108,7 @@ mod busacct;
 pub mod audiocsv;
 // `LARP_HOST_STALL=report`: host create and release calls timed.
 mod hoststall;
+mod slowmake;
 // `LARP_COPY_SLABS=report|verify|1`, `LARP_ONE_MAKER=report|1`: small host
 // copies from standing heaps; one maker per new copy.
 mod copyslab;

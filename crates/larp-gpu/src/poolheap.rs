@@ -640,8 +640,10 @@ fn lay_out(
         }
         let mut heap: Option<ID3D12Heap> = None;
         let _stutter = crate::stutters::wait(crate::stutters::Wait::Memory); // `LNX_STUTTERS`
+        let slow = crate::slowmake::begin(crate::slowmake::What::PoolHeap, desc.SizeInBytes); // `LNX_SLOW_MAKE`
         // SAFETY: plain creation.
         let made = unsafe { host.device.CreateHeap(&desc, &mut heap) };
+        drop(slow);
         if let Some(h) = heap.as_ref() {
             crate::placedrt::keep_on_card(&host.device, h);
         }

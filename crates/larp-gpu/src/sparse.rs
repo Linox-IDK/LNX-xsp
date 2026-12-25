@@ -297,8 +297,10 @@ impl Sparse {
             ..Default::default()
         };
         let mut made: Option<ID3D12Resource> = None;
+        let slow = crate::slowmake::begin(crate::slowmake::What::Reserved, width); // `LNX_SLOW_MAKE`
         // SAFETY: plain creation of a buffer.
         let r = unsafe { host.device.CreateReservedResource(&desc, state, None, &mut made) };
+        drop(slow);
         let Some(resource) = r.as_ref().ok().and(made) else {
             static SAID: std::sync::Once = std::sync::Once::new();
             SAID.call_once(|| {

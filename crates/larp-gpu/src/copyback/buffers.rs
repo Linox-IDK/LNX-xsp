@@ -137,6 +137,7 @@ impl Block {
             ..Default::default()
         };
         let mut buffer: Option<ID3D12Resource> = None;
+        let _slow = crate::slowmake::begin(crate::slowmake::What::ReadBackBuffer, size); // `LNX_SLOW_MAKE`
         // SAFETY: plain creation of a read-back buffer.
         let made = unsafe {
             host.device.CreateCommittedResource(

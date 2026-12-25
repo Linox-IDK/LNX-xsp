@@ -46,6 +46,7 @@ use windows::core::{HRESULT, Interface};
 
 unsafe extern "C" {
     fn larp_d3d12ma_create(device: *mut c_void, adapter: *mut c_void, block: u64, heaps: *mut *mut c_void) -> HRESULT;
+    fn lnx_d3d12ma_heap_made(made: *mut u64);
     fn larp_d3d12ma_tighter(heaps: *mut c_void, on: i32);
     fn larp_d3d12ma_texture(
         heaps: *mut c_void,
@@ -240,6 +241,7 @@ pub(crate) fn texture(
 ) -> Option<ID3D12Resource> {
     let allocator = allocator(host)?;
     let _stutter = crate::stutters::wait(crate::stutters::Wait::Memory); // `LNX_STUTTERS`
+    let mut slow = crate::slowmake::begin(crate::slowmake::What::HeapTexture, 0); // `LNX_SLOW_MAKE`
     // `LARP_TEX_SPARES`: the card's pressure, once a frame (off: nothing).
     if spares::mode() != 0 {
         spares::frame(allocator.0);
@@ -281,6 +283,12 @@ pub(crate) fn texture(
             )
         }
     };
+    if let Some(mut slow) = slow.take() {
+        let mut heap = [0u64; 2];
+        // SAFETY: two values, ours.
+        unsafe { lnx_d3d12ma_heap_made(heap.as_mut_ptr()) };
+        slow.took(bytes, heap);
+    }
     if let Some(from) = timing {
         make::placed(from, timed, bytes, how, made.is_ok() && !texture.is_null());
     }
