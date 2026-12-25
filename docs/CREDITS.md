@@ -80,6 +80,7 @@ source; our working notes, written before that work, do.
 | Small textures of the alias pool apart (`LNX_SMALL_APART`) | DarlingLucia (GPL-3.0) | that a neighbour laid over a small texture clears it; our own code |
 | Sun shadows at full size (`LNX_FULL_SHADOWS`) | DarlingLucia (GPL-3.0) | that the title's full shadow program can run in place of its half one; the pair with see-through casters is ours, and our own code |
 | Steadier soft light (`LNX_STEADY_LIGHT`) | DarlingLucia (GPL-3.0) | that the light's pattern is longer than the 16 frames of memory, and to weigh the past more; the weights and the code are ours |
+| Steadier reflections in glass (`LNX_STEADY_GLASS`) | DarlingLucia (GPL-3.0) | that the past is dropped where the rays agree, and to hold their spread to a quarter of the mean; our own code |
 | Anisotropic filtering (`LNX_ANISO`) | VIctory Bogdy | the idea of the option |
 | Frame pacing (`LNX_FRAME_PACING`) | VODKA (its pacer names MiB119 and LarpedChimera, #2566) | the need for one; the controller here is another |
 | Unused list scratch goes back (`LNX_SCRATCH_TRIM`), empty copy heaps go back (`LNX_SLAB_TRIM`) | VIctory Bogdy | the idea |

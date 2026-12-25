@@ -159,16 +159,31 @@ fn fog_tile_bounds() -> bool {
         .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false")))
 }
 
-/// The rules of [`CODE`] (and, switched on, [`NO_VIGNETTE`]) for a program's GFX10 code as
+/// `LNX_STEADY_GLASS=1`: the reflections in glass keep more of their past
+/// (`by_hash/steady_glass.rs`). An entry of [`CODE`]'s kind; off, it applies to no program.
+const STEADY_GLASS: &[Code] = include!("by_hash/steady_glass.rs");
+
+fn steady_glass() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| steady_glass_asked(std::env::var("LNX_STEADY_GLASS").ok().as_deref()))
+}
+
+fn steady_glass_asked(value: Option<&str>) -> bool {
+    value.is_some_and(|v| v.trim() == "1")
+}
+
+/// The rules of [`CODE`] (and, switched on, [`NO_VIGNETTE`] and [`STEADY_GLASS`]) for a program's GFX10 code as
 /// stored, on this host, in the table's order: a program may have several, each a stretch of
 /// its own.
 pub(super) fn code_rules(code: &[u8]) -> impl Iterator<Item = &'static Code> {
     let (len, fnv) = (code.len(), code_key(code));
     let opt_in: &[Code] = if no_vignette() { NO_VIGNETTE } else { &[] };
     let fog: &[Code] = if fog_tile_bounds() { FOG_TILE_BOUNDS } else { &[] };
+    let glass: &[Code] = if steady_glass() { STEADY_GLASS } else { &[] };
     CODE.iter()
         .chain(opt_in)
         .chain(fog)
+        .chain(glass)
         .filter(|r| r.every_host || super::host_uses_wave32())
         .filter(move |r| r.len == len && r.fnv == fnv)
 }
@@ -1086,5 +1101,94 @@ mod water_fallback_tests {
         }
         assert_eq!(current_water(), Water::Plain);
         assert_eq!(crate::emit::legacy_mul(), before);
+    }
+}
+
+#[cfg(test)]
+mod steady_glass_tests {
+    use super::*;
+
+    #[test]
+    fn steady_glass_is_off_unless_asked_for() {
+        assert!(steady_glass_asked(Some(" 1 ")));
+        for value in [None, Some(""), Some("0"), Some("off")] {
+            assert!(!steady_glass_asked(value), "{value:?}");
+        }
+    }
+
+    fn texts(words: &[u32]) -> Vec<String> {
+        let code: Vec<u8> = words.iter().chain(&[0xBF81_0000]).flat_map(|w| w.to_le_bytes()).collect();
+        let mut code: Vec<String> = crate::gfx10::decode(&code).expect("decodes").iter().map(|i| i.text(false)).collect();
+        assert_eq!(code.pop().as_deref(), Some("s_endpgm"));
+        code
+    }
+
+    /// The entry fills its stretch, which no entry of the same program in [`CODE`] touches, and
+    /// spells what its comment says.
+    #[test]
+    fn steady_glass_floors_the_spread_and_nothing_else() {
+        let [rule] = STEADY_GLASS else { panic!("one entry") };
+        assert_eq!(rule.to - rule.from, rule.words.len() * 4);
+        let own: Vec<&Code> = CODE.iter().filter(|c| (c.len, c.fnv) == (rule.len, rule.fnv)).collect();
+        assert!(!own.is_empty());
+        assert!(own.iter().all(|c| c.to <= rule.from || rule.to <= c.from));
+        let text = texts(rule.words);
+        for (at, want) in [
+            (0, "v_mul_legacy_f32 v20, v9, v9"),
+            (1, "v_mul_legacy_f32 v20, lit(0xbf700000), v20"),
+            (6, "v_fmac_f32 v20, v14, v19"),
+            (9, "v_sqrt_f32 v13, v20"),
+        ] {
+            assert_eq!(text[at], want);
+        }
+        assert_eq!(text.len(), 14);
+    }
+
+    /// With `LARP_CREATED_SHADERS` naming a local `created-shaders.bin`: beside the four changed
+    /// instructions the stretch holds the title's own, and no branch lands inside it.
+    #[test]
+    fn steady_glass_keeps_the_rest_of_the_stretch() {
+        let Some(path) = std::env::var_os("LARP_CREATED_SHADERS") else { return };
+        let file = std::fs::read(path).unwrap();
+        assert_eq!(&file[..8], b"VICPSHD1");
+        let [rule] = STEADY_GLASS else { panic!("one entry") };
+        let mut at = 8;
+        let mut code = None;
+        while code.is_none() && at + 4 <= file.len() {
+            let len = u32::from_le_bytes(file[at..at + 4].try_into().unwrap()) as usize;
+            let Some(container) = file.get(at + 4..at + 4 + len) else { break };
+            at += 4 + len;
+            let Some(part) = Container::parse(container).ok().and_then(|c| c.part(FourCC::DXIL).map(|p| p.data.to_vec()))
+            else {
+                continue;
+            };
+            code = crate::native_programs(&part)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|p| p.code)
+                .find(|c| c.len() == rule.len && code_key(c) == rule.fnv);
+        }
+        let Some(code) = code else {
+            eprintln!("steady glass: the program is not in that file, not checked");
+            return;
+        };
+        let title: Vec<u32> =
+            code[rule.from..rule.to].chunks(4).map(|w| u32::from_le_bytes(w.try_into().unwrap())).collect();
+        let (title, ours) = (texts(&title), texts(rule.words));
+        let gone: Vec<&String> = title.iter().filter(|t| !ours.contains(t)).collect();
+        let new: Vec<&String> = ours.iter().filter(|t| !title.contains(t)).collect();
+        assert_eq!(gone, ["v_fma_f32 v29, v14, v19, -v20", "v_sqrt_f32 v13, abs(v29)"]);
+        assert_eq!(new, [
+            "v_mul_legacy_f32 v20, lit(0xbf700000), v20",
+            "v_fmac_f32 v20, v14, v19",
+            "v_sqrt_f32 v13, v20"
+        ]);
+        for i in crate::gfx10::decode(&code).unwrap() {
+            let text = i.text(false);
+            if let Some(to) = text.split("label_").nth(1) {
+                let to = usize::from_str_radix(to.trim(), 16).unwrap();
+                assert!(to <= rule.from || to >= rule.to, "{text}");
+            }
+        }
     }
 }
