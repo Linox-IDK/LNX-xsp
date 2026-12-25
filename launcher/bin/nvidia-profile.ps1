@@ -1,7 +1,9 @@
 ﻿# GIMZZY - SPDX-License-Identifier: GPL-3.0-or-later
-# Sets the NVIDIA driver setting 0x001abc0f = 0x40000000 for larp.exe through the driver's own
-# library (nvapi64.dll), in a profile "GIMZZY". If larp.exe is already in another profile, the setting is
-# changed there and the old value is kept in nvidia-profile-backup.txt.
+# Sets the NVIDIA driver setting 0x001abc0f = 0x40000000 for the program (lnx.exe) through the driver's own
+# library (nvapi64.dll), in a profile "GIMZZY". If the program is already in another profile, the setting is
+# changed there and the old value is kept in nvidia-profile-backup.txt. The driver goes by the file name, which
+# was larp.exe in older packages: lnx.exe is put into the profile that holds larp.exe, if there is one, so that
+# everything set there goes on. larp.exe stays in it. Where only larp.exe is in this folder, it is the program.
 #   -Status  only reads: exit 0 if set (or no NVIDIA driver), 1 if not
 #   -Remove  puts the old value back
 param([switch]$Status, [switch]$Remove)
@@ -97,6 +99,9 @@ public static class Drs {
 '@
 
 $name = 'GIMZZY'
+$exe = 'lnx.exe'
+$older = 'larp.exe'
+if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot $exe)) -and (Test-Path -LiteralPath (Join-Path $PSScriptRoot $older))) { $exe = $older }
 $id = [uint32]0x001abc0f
 $value = [uint32]0x40000000
 $backup = Join-Path (Split-Path -Parent $PSScriptRoot) 'nvidia-profile-backup.txt'
@@ -104,14 +109,14 @@ $code = 0
 try {
     [Drs]::Open()
     $cnf = [Drs]::Find($name)
-    $owner = [Drs]::Owner('larp.exe')
+    $owner = [Drs]::Owner($exe)
     $in = if ($owner -ne [IntPtr]::Zero) { [Drs]::NameOf($owner) }
     if ($Status) {
         # One line saying why, for the launcher to show (and a player to send).
-        if (-not $in) { $code = 1; Write-Output 'no NVIDIA profile holds larp.exe yet' }
+        if (-not $in) { $code = 1; Write-Output "no NVIDIA profile holds $exe yet" }
         else {
             $have = [Drs]::Own($owner, $id)
-            if ($null -eq $have) { $code = 1; Write-Output ("profile '{0}' holds larp.exe but does not set 0x{1:x8}" -f $in, $id) }
+            if ($null -eq $have) { $code = 1; Write-Output ("profile '{0}' holds {2} but does not set 0x{1:x8}" -f $in, $id, $exe) }
             elseif ($have -lt $value) { $code = 1; Write-Output ("profile '{0}' sets 0x{1:x8} = 0x{2:x8}, below the 0x{3:x8} the game needs" -f $in, $id, $have, $value) }
             else { Write-Output ("set: 0x{0:x8} = 0x{1:x8} in profile '{2}'" -f $id, $have, $in) }
         }
@@ -135,6 +140,7 @@ try {
     else {
         $made = ''
         if ($in) { $target = $owner; $targetName = $in }
+        elseif (($before = [Drs]::Owner($older)) -ne [IntPtr]::Zero) { $target = $before; $targetName = [Drs]::NameOf($before) }
         else {
             if ($cnf -eq [IntPtr]::Zero) { $cnf = [Drs]::Create($name); $made = 'made' }
             $target = $cnf; $targetName = $name
@@ -149,14 +155,15 @@ try {
                 Set-Content -LiteralPath $backup -Encoding utf8 -Value "$targetName|$was|$made"
                 Write-Host "profile '$targetName', old value: $was"
             }
-            [Drs]::Set($target, $id, $value)
-            if (-not $in) { [Drs]::AddApp($target, 'larp.exe') }
+            # A larger heap in the profile of the older name stays, too.
+            if ($null -eq $old -or $old -lt $value) { [Drs]::Set($target, $id, $value) }
+            if (-not $in) { [Drs]::AddApp($target, $exe) }
             [Drs]::Save()
             # Read back from a fresh session: what the driver really kept.
             [Drs]::Close(); [Drs]::Open()
-            $o2 = [Drs]::Owner('larp.exe')
+            $o2 = [Drs]::Owner($exe)
             $got = if ($o2 -ne [IntPtr]::Zero) { [Drs]::Own($o2, $id) }
-            if ($o2 -eq [IntPtr]::Zero) { Write-Host "NOT kept: after saving, no profile holds larp.exe. Something (NVIDIA App 'optimize', antivirus) undid it." -ForegroundColor Red; $code = 3 }
+            if ($o2 -eq [IntPtr]::Zero) { Write-Host "NOT kept: after saving, no profile holds $exe. Something (NVIDIA App 'optimize', antivirus) undid it." -ForegroundColor Red; $code = 3 }
             elseif ($null -eq $got -or $got -lt $value) { Write-Host ("NOT kept: profile '{0}' reads back {1}. Something (NVIDIA App 'optimize', antivirus) undid it." -f [Drs]::NameOf($o2), $(if ($null -eq $got) { 'nothing' } else { '0x{0:x8}' -f $got })) -ForegroundColor Red; $code = 3 }
             else { Write-Host ("saved and checked: 0x{0:x8} = 0x{1:x8} in '{2}'" -f $id, $got, [Drs]::NameOf($o2)) -ForegroundColor Green }
         }
@@ -164,7 +171,7 @@ try {
 }
 catch {
     if ($Status) { Write-Output "could not read the NVIDIA settings: $($_.Exception.Message)" }
-    else { Write-Host "NVIDIA profile FAILED: $($_.Exception.Message)" -ForegroundColor Red; Write-Host 'Send this line when asking for help. Manual fix: NVIDIA Profile Inspector, profile with larp.exe, setting 0x001ABC0F = 0x40000000.' }
+    else { Write-Host "NVIDIA profile FAILED: $($_.Exception.Message)" -ForegroundColor Red; Write-Host "Send this line when asking for help. Manual fix: NVIDIA Profile Inspector, profile with $exe, setting 0x001ABC0F = 0x40000000." }
     $code = 2
 }
 finally { [Drs]::Close() }

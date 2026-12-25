@@ -349,7 +349,7 @@ unsafe impl GlobalAlloc for Tracked {
     }
 }
 
-/// Module and offset of a return address ("larp.exe+0x1234").
+/// Module and offset of a return address ("lnx.exe+0x1234").
 fn place(at: usize) -> String {
     use windows_sys::Win32::System::LibraryLoader::{
         GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, GetModuleFileNameW,

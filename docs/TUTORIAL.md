@@ -37,7 +37,7 @@ See the [README](../README.md) for the available controls and for the fixes this
 
 ## Saves, settings, logs and cache
 
-Windows packages can choose their own folders. Use the paths printed by the launcher or listed in the package instructions. In a source build, `.\target\release\larp.exe config` shows the configured data and cache paths for the current environment. A launcher can set different paths when it starts the game.
+Windows packages can choose their own folders. Use the paths printed by the launcher or listed in the package instructions. In a source build, `.\target\release\lnx.exe config` shows the configured data and cache paths for the current environment. A launcher can set different paths when it starts the game.
 
 | What to find | Where to look |
 | --- | --- |
@@ -77,7 +77,7 @@ You need Windows 10 or 11 x64, Rust with the repository's pinned toolchain, the 
 
    The build looks for the compiler named by `DXC`, then in the Windows Kits, then on `PATH`. If it cannot find `dxc.exe`, install it through the Windows SDK or set `DXC` to its full path.
 
-3. Set up the Direct3D 12 runtime. Extract the [Microsoft.Direct3D.D3D12 1.621.0 NuGet package](https://www.nuget.org/packages/Microsoft.Direct3D.D3D12/1.621.0) and copy `D3D12Core.dll` and `d3d12SDKLayers.dll` from `build/native/bin/x64` into `target/release/D3D12`, so that the `D3D12` folder sits beside `larp.exe`.
+3. Set up the Direct3D 12 runtime. Extract the [Microsoft.Direct3D.D3D12 1.621.0 NuGet package](https://www.nuget.org/packages/Microsoft.Direct3D.D3D12/1.621.0) and copy `D3D12Core.dll` and `d3d12SDKLayers.dll` from `build/native/bin/x64` into `target/release/D3D12`, so that the `D3D12` folder sits beside `lnx.exe`.
 
 4. If you want keyboard and mouse gameplay, copy the default bindings outside the source checkout and set the binding path in the current PowerShell session. Skip these commands if you plan to use a controller.
 
@@ -94,12 +94,12 @@ You need Windows 10 or 11 x64, Rust with the repository's pinned toolchain, the 
 
    ```powershell
    $env:LARP_SHADER_REPLACE = (Resolve-Path .\target\shader-replace).Path
-   .\target\release\larp.exe run "D:\Games\YourGameFolder\<the exe named in MicrosoftGame.config>" --execute
+   .\target\release\lnx.exe run "D:\Games\YourGameFolder\<the exe named in MicrosoftGame.config>" --execute
    ```
 
-   Replace the example path with your own. The first run may compile shaders. Building from source does not bundle optional SDL3, DLSS or FSR runtime libraries. See [Third-party notices](THIRD-PARTY-NOTICES.txt) for the components used by packaged builds. Without SDL3, controller fallback uses XInput. For direct DualShock 4 or DualSense input, put `SDL3.dll` beside `larp.exe` or set `LARP_SDL_PATH` to its folder.
+   Replace the example path with your own. The first run may compile shaders. Building from source does not bundle optional SDL3, DLSS or FSR runtime libraries. See [Third-party notices](THIRD-PARTY-NOTICES.txt) for the components used by packaged builds. Without SDL3, controller fallback uses XInput. For direct DualShock 4 or DualSense input, put `SDL3.dll` beside `lnx.exe` or set `LARP_SDL_PATH` to its folder.
 
-   If the NVIDIA profile check reports that its shader-heap setting needs administrator rights, run `.\target\release\larp.exe nvprofile` once from an elevated PowerShell. Launch the game normally afterwards.
+   If the NVIDIA profile check reports that its shader-heap setting needs administrator rights, run `.\target\release\lnx.exe nvprofile` once from an elevated PowerShell. Launch the game normally afterwards.
 
 For pull requests, see the [contribution guide](../CONTRIBUTING.md) for branch, testing and changelog requirements.
 
@@ -114,7 +114,7 @@ powershell -ExecutionPolicy Bypass -File launcher\package.ps1 -Version <version>
 
 `-Runtime` is a folder with what is not ours, laid out as in `bin\`: `SDL3.dll`, `D3D12\D3D12Core.dll`, and the optional `dlss\` and `fsr\`. The script stops if a needed file is missing or a private one is in. The launcher uses the PC's own WebView2 Runtime, which is not in the package.
 
-To use the launcher with a source build and no package, build it (`cargo build --release` in `launcher/app`), copy it into a folder with `launcher/bin` and `launcher/options.ini`, and put your `larp.exe`, `D3D12` folder, `shader-replace` folder and any runtime DLLs in its `bin`.
+To use the launcher with a source build and no package, build it (`cargo build --release` in `launcher/app`), copy it into a folder with `launcher/bin` and `launcher/options.ini`, and put your `lnx.exe`, `D3D12` folder, `shader-replace` folder and any runtime DLLs in its `bin`.
 
 To take settings to another installation, use **Help & tools, Share settings**: it saves them as a file, and shows what a file would change before it is used. Resolution and the two MFG Unlocker switches are left out, and game saves are backed up separately.
 

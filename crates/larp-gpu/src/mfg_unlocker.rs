@@ -11,7 +11,7 @@
 //! does and more, so that one stands aside: two changes to the same branch
 //! of NVIDIA's model would not agree.
 //!
-//! It keeps its settings and logs beside `larp.exe` (`RTX40MFG-UI.ini`,
+//! It keeps its settings and logs beside `lnx.exe` (`RTX40MFG-UI.ini`,
 //! `RTXMFG-*.log`). Its menu key is Backspace, a key of the keyboard
 //! layout (`bindings.ini`), so where the player has not picked one it is
 //! set to F7 before the load.

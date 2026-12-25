@@ -179,8 +179,20 @@ pub fn minutes_left(tail: &str) -> Option<u32> {
     (more > left).then(|| ((left * (now - then)) as f64 / ((more - left) * 60) as f64).ceil() as u32)
 }
 
+/// The program's file name, and the one it had in older packages.
+pub const PROGRAMS: [&str; 2] = ["lnx.exe", "larp.exe"];
+
+/// The program that a start runs: the older name's only where the new one is
+/// not there (as in `bin\launch.ps1`).
 pub fn exe(install: &Install) -> PathBuf {
-    install.root.join("bin").join("larp.exe")
+    let bin = install.root.join("bin");
+    let there = PROGRAMS.iter().map(|n| bin.join(n)).find(|p| p.is_file());
+    there.unwrap_or_else(|| bin.join(PROGRAMS[0]))
+}
+
+/// Its file name.
+pub fn exe_name(install: &Install) -> String {
+    exe(install).file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
 
 #[cfg(test)]
@@ -219,9 +231,23 @@ mod tests {
     }
 
     #[test]
+    fn an_older_packages_program_is_found_and_the_new_one_goes_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("bin");
+        fs::create_dir(&bin).unwrap();
+        fs::write(bin.join("launch.ps1"), "").unwrap();
+        let i = Install::open(dir.path(), dir.path()).unwrap();
+        assert_eq!(exe_name(&i), "lnx.exe", "none there");
+        fs::write(bin.join("larp.exe"), "").unwrap();
+        assert_eq!(exe(&i), bin.join("larp.exe"));
+        fs::write(bin.join("lnx.exe"), "").unwrap();
+        assert_eq!(exe(&i), bin.join("lnx.exe"));
+    }
+
+    #[test]
     fn the_shader_note_follows_the_finished_compile() {
         let dir = tempfile::tempdir().unwrap();
-        let (exe, mark) = (dir.path().join("larp.exe"), dir.path().join("shaders-ready.txt"));
+        let (exe, mark) = (dir.path().join("lnx.exe"), dir.path().join("shaders-ready.txt"));
         fs::write(&exe, "").unwrap();
         assert_eq!(shaders(dir.path(), &exe), Shaders::Cold);
         fs::write(&mark, "").unwrap();
@@ -247,11 +273,11 @@ mod tests {
             let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000 + s);
             fs::File::options().write(true).open(p(f)).unwrap().set_modified(time).unwrap();
         };
-        for (f, text) in [("larp.exe", ""), ("env", "LARP_LEGACY_MUL=near\nLNX_VRAM=1\n#LARP_NO_X=1\n")] {
+        for (f, text) in [("lnx.exe", ""), ("env", "LARP_LEGACY_MUL=near\nLNX_VRAM=1\n#LARP_NO_X=1\n")] {
             fs::write(p(f), text).unwrap();
             at(f, 0);
         }
-        let look = || outlook(dir.path(), &p("larp.exe"), &p("env"), &p("kept"));
+        let look = || outlook(dir.path(), &p("lnx.exe"), &p("env"), &p("kept"));
         assert_eq!(look().shaders, Shaders::Cold);
         fs::write(p("shaders-ready.txt"), "").unwrap();
         at("shaders-ready.txt", 10);

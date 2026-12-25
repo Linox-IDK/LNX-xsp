@@ -118,10 +118,10 @@ fn system(i: &Install) -> String {
     }
     let exe = play::exe(i);
     if let (Ok(m), Some(sum)) = (fs::metadata(&exe), ultrawide::sha(&exe)) {
-        out += &format!("larp.exe: {} bytes, sha256 {}\n", m.len(), &sum[..16]);
+        out += &format!("{}: {} bytes, sha256 {}\n", play::exe_name(i), m.len(), &sum[..16]);
     }
     let theirs = events("Application", "Provider[@Name='Application Error' or @Name='Windows Error Reporting']");
-    for e in theirs.split("Event[").filter(|e| e.contains("larp") || e.contains("_master.exe")).take(5) {
+    for e in theirs.split("Event[").filter(|e| e.contains("larp") || e.contains("lnx.exe") || e.contains("_master.exe")).take(5) {
         out += &format!("\nCrash event:\n{}\n", e.lines().skip(1).take(24).collect::<Vec<_>>().join("\n"));
     }
     for e in events("System", "Provider[@Name='Microsoft-Windows-Kernel-Power'] and EventID=41").split("Event[").skip(1).take(3) {
@@ -166,7 +166,7 @@ pub fn make(i: &Install, work: &Path, stamp: &str, text: [String; 3], scrub: &Sc
     let [what, doing, often] = text.map(|t| clean(scrub, &t.split_whitespace().collect::<Vec<_>>().join(" ")));
     let mut text = vec![("What happened".to_owned(), what), ("Before it".into(), doing), ("How often".into(), often)];
     text.retain(|(_, t)| !t.is_empty());
-    text.extend([("Card".into(), line("GPU:")), ("Program".into(), line("larp.exe:"))]);
+    text.extend([("Card".into(), line("GPU:")), ("Program".into(), line(&format!("{}:", play::exe_name(i))))]);
     let mut report = Report { id, files: Vec::new(), bytes: 0, text, dir };
     for most in [3 << 20, 1 << 20] {
         let mut files = gather(i, &report.dir, most, scrub)?;

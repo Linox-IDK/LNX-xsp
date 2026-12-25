@@ -135,7 +135,7 @@ function ring(left) {
   svg.append(t)
   return el('div.ring', null, svg, el('p', null, `Building shaders: ${left.toLocaleString('en')} left.`))
 }
-const NVIDIA = 'The game needs one setting of the NVIDIA driver: the shader heap bit (0x001ABC0F = 0x40000000), for larp.exe only. Without it the graphics card can reset and the game closes.'
+const NVIDIA = 'The game needs one setting of the NVIDIA driver: the shader heap bit (0x001ABC0F = 0x40000000), for the game only. Without it the graphics card can reset and the game closes.'
 const ADMIN = 'Windows will ask for administrator rights, because driver settings need them. Nothing else is changed, the old value is kept, and it can be taken out again under Help & tools.'
 let starting = false
 async function start(how) {
@@ -560,7 +560,7 @@ function modsPage() {
   return el('section.sheet', null, el('div.pane', { 'data-of': 'Mods' }, el('h1', null, m.there ? 'Acheron' : 'Acheron Mod menu missing'),
     !m.there ? el('div.scroll.panel', null,
       p('The mod menu is not part of this package. The game runs the same without it.'),
-      p('If you have it, put Acheron.dll and Acheron.json into bin\\mods, a folder beside larp.exe.'),
+      p('If you have it, put Acheron.dll and Acheron.json into bin\\mods, a folder beside the game\'s program.'),
       el('div.tools', null, again, folder))
       : el('div.scroll', null,
         m.problem && el('p.say.bad', null, say(m.problem) + '.'),
@@ -577,7 +577,7 @@ async function look(name, what) { known[what] = undefined; if (at === 'help') dr
 
 const FIX = {
   unblock: ['Remove the marks', () => repair('unblock')], driver: ["Open NVIDIA's page", () => ask('open_page', { what: 'driver' })],
-  card: ['Use the strong card', async () => { if (await question('Use the strong graphics card?', ['Windows is told to start larp.exe and the game on the high-performance card.', 'This is the setting under Windows Settings, Display, Graphics. It is for your account only and needs no administrator.'], 'Set it')) await repair('card') }]
+  card: ['Use the strong card', async () => { if (await question('Use the strong graphics card?', ['Windows is told to start LNX-xsp\'s own program and the game on the high-performance card.', 'This is the setting under Windows Settings, Display, Graphics. It is for your account only and needs no administrator.'], 'Set it')) await repair('card') }]
 }
 async function repair(what) { const said = await ask('fix', { what }); if (said) { toast(said); await look('check_pc', 'pc') } }
 function checkTool() {
@@ -591,7 +591,7 @@ function nvidiaTool() {
   const s = known.nvidia
   const word = { none: 'No NVIDIA driver was found, so there is nothing to set.', set: 'It is set. Nothing to do.', missing: 'It is missing.', unknown: 'The driver could not be asked.' }
   const write = async remove => {
-    const body = remove ? ['The old value is put back for larp.exe. Without the setting the game may close with a graphics card error.', 'Windows will ask for administrator rights, because driver settings need them.'] : [NVIDIA, ADMIN]
+    const body = remove ? ['The old value is put back. Without the setting the game may close with a graphics card error.', 'Windows will ask for administrator rights, because driver settings need them.'] : [NVIDIA, ADMIN]
     if (!await question(remove ? 'Take the setting out?' : 'Set the NVIDIA setting?', body, remove ? 'Take it out' : 'Set it')) return
     const now = await ask('nvidia_write', { remove })
     if (now) toast(!remove ? 'The setting is in.' : now.state === 'set' ? 'There was nothing to put back: it was not set from here.' : 'The old value is back.')

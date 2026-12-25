@@ -155,7 +155,8 @@ pub fn run(i: &Install) -> Vec<Finding> {
     } else {
         finding(Mark::Bad, format!("Windows build {build} is too old. Update to Windows 10 22H2 or Windows 11."))
     });
-    let missing: Vec<&str> = ["larp.exe", "SDL3.dll", r"D3D12\D3D12Core.dll"].into_iter().filter(|f| !bin.join(f).is_file()).collect();
+    let program = play::exe_name(i);
+    let missing: Vec<&str> = [program.as_str(), "SDL3.dll", r"D3D12\D3D12Core.dll"].into_iter().filter(|f| !bin.join(f).is_file()).collect();
     all.push(if missing.is_empty() {
         finding(Mark::Good, "The program's files are all there.")
     } else {
@@ -259,9 +260,9 @@ mod tests {
         let mut root = HKEY::default();
         // SAFETY: the file is the test's, and the key is closed below.
         unsafe { RegLoadAppKeyW(&HSTRING::from(dir.path().join("hive").as_os_str()), &mut root, KEY_ALL_ACCESS.0, 0, None).ok().unwrap() };
-        let programs = [PathBuf::from(r"D:\a b\larp.exe"), PathBuf::from(r"D:\g\title.exe")];
+        let programs = [PathBuf::from(r"D:\a b\lnx.exe"), PathBuf::from(r"D:\g\title.exe")];
         assert_eq!(prefer(root, &programs), Ok(2));
-        assert_eq!(win::registry(root, PREFERENCES, r"D:\a b\larp.exe").as_deref(), Some("GpuPreference=2;"));
+        assert_eq!(win::registry(root, PREFERENCES, r"D:\a b\lnx.exe").as_deref(), Some("GpuPreference=2;"));
         assert_eq!(prefer(root, &programs), Ok(0));
         // SAFETY: opened above.
         unsafe { RegCloseKey(root).ok().unwrap() };

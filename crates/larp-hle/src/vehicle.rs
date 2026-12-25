@@ -62,7 +62,7 @@ impl AutoCenterMode {
 }
 
 /// `vehicle_auto_center` from `controls.ini` (`LARP_CONTROLS_INI`, else the
-/// folder above `larp.exe`'s, else `larp.exe`'s own), else
+/// folder above `lnx.exe`'s, else `lnx.exe`'s own), else
 /// `LARP_VEHICLE_AUTO_CENTER`; `auto` (GIMZZY) when neither is set; F10 changes it live.
 fn configured_mode() -> AutoCenterMode {
     let mut from_ini = None;

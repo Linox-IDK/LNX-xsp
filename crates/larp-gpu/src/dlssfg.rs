@@ -304,7 +304,7 @@ pub fn ask_generator(which: Option<u32>) {
 fn missing_files_hint() -> String {
     let mut hint = String::new();
     if !crate::streamline::active() {
-        hint.push_str(" Streamline is not set up: copy the bin\\streamline folder beside larp.exe.");
+        hint.push_str(" Streamline is not set up: copy the bin\\streamline folder beside lnx.exe.");
     }
     if !crate::mfg_unlocker::loaded() {
         hint.push_str(" On RTX 20 and 30 cards DLSS frame generation also needs bin\\mfg\\MFGUnlocker.dll (F10 > MFG Unlocker not off).");
