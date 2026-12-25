@@ -72,6 +72,7 @@ source; our working notes, written before that work, do.
 | Streaming in order (`LNX_STREAM_FIFO`) | VODKA `e06be485` | the fault and the fix |
 | Texture detail while driving fast (`LNX_SPEED_TEXTURES`) | DarlingLucia (GPL-3.0) | which function of the title lowers it, and that half size is enough at speed; our own code |
 | Texture repair (`LNX_MIP_REPAIR`) | larp-more-better, from VODKA #4020 by Htaie | the method |
+| Texture budgets that come back sooner (`LNX_STREAM_BACK`) | larp-more-better 0.8.1 | that a card of 12 GB or more should get its texture detail back while near its target; another mechanism here, our own code |
 | 16-bit depth bias (`LNX_D16_BIAS`) | larp-more-better, which credits "Beer" | the method |
 | Compacted ray tracing structures (`LNX_RT_COMPACT`) | larp-more-better | the method |
 | One-tap point samplers (`LNX_ONE_TAP_POINT`) | larp-more-better and VODKA | the idea |
