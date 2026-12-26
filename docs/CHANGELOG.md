@@ -1,5 +1,10 @@
 # Changelog
 
+## LNX-xsp 2.1.1 (26 Dec 2026)
+
+### Fixed
+- The game closed about a second after starting, with no Direct3D 12 device (error `0x887E0003`): the 2.1.0 package had version 620 of Microsoft's D3D12 files in `bin\D3D12`, and the program needs 621. The package now has 621. Nothing else changed, and no shader is built again.
+
 ## LNX-xsp 2.1.0 (26 Dec 2026)
 Every change of behaviour has its own switch. After 2.0.0 nothing here builds the shaders again, except two of the far trees' if "Sharper textures with upscaler" is on.
 

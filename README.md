@@ -28,7 +28,7 @@ The previous LNX-xsp code (the VIctory-based one) is kept on the [`deprecated`](
 
 ## What's new
 
-**LNX-xsp 2.1.0** (26 Dec 2026), with a ready-to-run Windows package on the [releases page](https://github.com/Linox-IDK/LNX-xsp/releases). It also has everything from 2.0.0, listed in the changelog. Coming from 1.2.0, the first start builds the shaders once.
+**LNX-xsp 2.1.1** (26 Dec 2026), 2.1.0 with its start-up crash fixed, with a ready-to-run Windows package on the [releases page](https://github.com/Linox-IDK/LNX-xsp/releases). It also has everything from 2.0.0, listed in the changelog. Coming from 1.2.0, the first start builds the shaders once.
 
 - **Smooth sun shadows with DLSS, FSR and XeSS:** the game's own anti-aliasing stays on while an upscaler runs. At 0 it made shadows grainy.
 - **Stutters while driving into new places:** the game no longer waits for the graphics card to read a small table back. Not confirmed in the game yet.
