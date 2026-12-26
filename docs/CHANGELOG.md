@@ -1,6 +1,6 @@
 # Changelog
 
-## LNX-xsp 2.1.0 (26 Dec 2026), pre-release
+## LNX-xsp 2.1.0 (26 Dec 2026)
 Every change of behaviour has its own switch. After 2.0.0 nothing here builds the shaders again, except two of the far trees' if "Sharper textures with upscaler" is on.
 
 Seen in the game: a plugin's station, picture and small panel, and smooth sun shadows with an upscaler once the game's anti-aliasing is on. Not confirmed in the game yet: the fix for stutters while driving (`LNX_ROWS_FIRST`). The others have run, or passed their tests, without a comparison in the game.
@@ -28,7 +28,7 @@ Seen in the game: a plugin's station, picture and small panel, and smooth sun sh
 ### Removed
 - The `.cmd` files, which the 2.0.0 package still has, and the scripts only they used (`menu`, `configure`, `fix-gpu`, `report-issue`, `send-logs`, `shaders`, `share`).
 
-Only in the 2.0.0 package's branch so far, not in this one: the `.cmd` files, the licence of every library put into the package, and the Low-end PC preset as the suggested one on a GeForce GTX.
+In the 2.0.0 package but not in 2.1.0: the licence of every library put into the package, and the Low-end PC preset as the suggested one on a GeForce GTX.
 
 ## LNX-xsp 2.0.0 (24 Dec 2026)
 Handed on privately. Every new fix has its own switch, named with it or under F10 and the launcher's Settings. The first start builds the shaders once.

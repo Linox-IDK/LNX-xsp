@@ -12,7 +12,7 @@
 
 ## Launcher preview
 
-The launcher of 2.1.0, a pre-release.
+The launcher in LNX-xsp 2.1.0.
 
 ![The LNX-XSP launcher](docs/launcher-preview.png)
 
@@ -28,7 +28,7 @@ The previous LNX-xsp code (the VIctory-based one) is kept on the [`deprecated`](
 
 ## What's new
 
-**LNX-xsp 2.1.0** (26 Dec 2026, pre-release on the [releases page](https://github.com/Linox-IDK/LNX-xsp/releases)). It also has everything from 2.0.0, listed in the changelog. Coming from 1.2.0, the first start builds the shaders once.
+**LNX-xsp 2.1.0** (26 Dec 2026), with a ready-to-run Windows package on the [releases page](https://github.com/Linox-IDK/LNX-xsp/releases). It also has everything from 2.0.0, listed in the changelog. Coming from 1.2.0, the first start builds the shaders once.
 
 - **Smooth sun shadows with DLSS, FSR and XeSS:** the game's own anti-aliasing stays on while an upscaler runs. At 0 it made shadows grainy.
 - **Stutters while driving into new places:** the game no longer waits for the graphics card to read a small table back. Not confirmed in the game yet.
@@ -125,7 +125,7 @@ Many of these can also be turned on or off in game: **F10 > Fixes** (it takes ef
 ## Before you start
 
 - **Windows 10 or 11, 64-bit.**
-- **An NVIDIA RTX card (20 series or newer).** That is the tested GPU; AMD and Intel are untested. **GTX cards (1050, 1060, 1660 and others) are not supported:** they have no hardware ray tracing or mesh shaders, so crashes, black screens or very low FPS are expected there.
+- **An NVIDIA RTX card (20 series or newer).** That is the tested GPU; AMD and Intel are untested. **GTX cards (1050, 1060, 1660 and others) are not supported:** none has ray tracing hardware, and the GTX 10 series also lacks mesh shaders. Expect crashes, black screens or very low FPS there.
 - **Microsoft Edge WebView2 Runtime**, for the launcher's window. Windows 11 has it, and so do most Windows 10 PCs. Without it the launcher says so and opens [Microsoft's download page](https://developer.microsoft.com/microsoft-edge/webview2/).
 - **Your own Xbox Series game files, build 1.0.2.1.** Keep them together in one folder, with its `MicrosoftGame.config`.
 - **A backup of your saves.** This is an experimental build.
@@ -177,7 +177,7 @@ The F10 settings are listed in [`crates/larp-game/src/settings.rs`](crates/larp-
 | Stutters | The log says at the end what caused most of them: [the stutter recorder](docs/stutters.md). |
 | Memory use rises in long sessions | Restart the game. |
 | F9 says OVER BUDGET, stutters, low 1% lows | Lower texture quality one step, then reflections (F10). |
-| GTX card: crash, black screen or very low FPS | GTX cards are not supported (no ray tracing or mesh shaders). An RTX 20 series or newer is needed. |
+| GTX card: crash, black screen or very low FPS | GTX cards are not supported (no ray tracing hardware). An RTX 20 series or newer is needed. |
 | Antivirus flags the zip (`Heur...Boxter`) | False positive. It is one BitDefender heuristic, and other AVs that use its engine (Arcabit, Emsisoft, GData, VIPRE) repeat it. The exe is unsigned and hooks into the game, which heuristics dislike. The source is public, so you can build it yourself if unsure. |
 
 ## Help

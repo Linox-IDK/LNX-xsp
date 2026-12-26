@@ -8,7 +8,7 @@
 
 Download the ready-to-run Windows package from the [GitHub releases](https://github.com/Linox-IDK/LNX-xsp/releases) and extract it into a folder of its own (not inside the game's folder, and not over an old Gimzzy or LNX-xsp folder). You can also [build it](#build-from-source) and make a launcher folder from [`launcher/`](../launcher/).
 
-You need an **NVIDIA RTX card (20 series or newer)**. GTX cards (1050, 1060, 1660 and others) are not supported: they have no hardware ray tracing or mesh shaders. Some antiviruses flag the zip (BitDefender "Boxter"): that is a false positive.
+You need an **NVIDIA RTX card (20 series or newer)**. GTX cards (1050, 1060, 1660 and others) are not supported: none has ray tracing hardware, and the GTX 10 series also lacks mesh shaders. Some antiviruses flag the zip (BitDefender "Boxter"): that is a false positive.
 
 ### 2. Point LNX-xsp to your game
 
@@ -112,7 +112,7 @@ cargo build --release -p larp
 powershell -ExecutionPolicy Bypass -File launcher\package.ps1 -Version <version> -Runtime <folder> -Out <folder>
 ```
 
-`-Runtime` is a folder with what is not ours, laid out as in `bin\`: `SDL3.dll`, `D3D12\D3D12Core.dll`, and the optional `dlss\` and `fsr\`. The script stops if a needed file is missing or a private one is in. The launcher uses the PC's own WebView2 Runtime, which is not in the package.
+`-Runtime` is a folder with what is not ours, laid out as in `bin\`: `SDL3.dll`, `D3D12\D3D12Core.dll`, the Visual C++ files (`vcruntime140.dll`, `vcruntime140_1.dll`, `msvcp140.dll`), and the optional `streamline\` (NVIDIA Streamline, for DLSS frame generation and Reflex), `dlss\` and `fsr\`. The script stops if a needed file is missing or a private one is in. The launcher uses the PC's own WebView2 Runtime, which is not in the package.
 
 To use the launcher with a source build and no package, build it (`cargo build --release` in `launcher/app`), copy it into a folder with `launcher/bin` and `launcher/options.ini`, and put your `larp.exe`, `D3D12` folder, `shader-replace` folder and any runtime DLLs in its `bin`.
 

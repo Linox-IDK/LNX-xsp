@@ -1,10 +1,10 @@
 # Puts a Windows package together: a folder that starts from LNX-xsp.exe (the launcher), and its zip.
 #
-#   powershell -ExecutionPolicy Bypass -File launcher\package.ps1 -Version 1.3.0 -Runtime D:\runtime -Out D:\release
+#   powershell -ExecutionPolicy Bypass -File launcher\package.ps1 -Version 2.1.0 -Runtime D:\runtime -Out D:\release
 #
 # Before it: build the program (cargo build --release -p larp).
 # -Runtime  a folder with what comes from others and is not in this repository, laid out as in bin\:
-#           SDL3.dll, D3D12\D3D12Core.dll, dlss\, fsr\, the Visual C++ files. It is copied as it is.
+#           SDL3.dll, D3D12\D3D12Core.dll, streamline\, dlss\, fsr\, the Visual C++ files. It is copied as it is.
 # -Target   where cargo put the program (target\ in the repository, or CARGO_TARGET_DIR).
 # -Exe      the program itself, if it is not in -Target.
 # It builds the launcher, checks that nothing needed is missing and nothing private is in, and writes only to -Out.
