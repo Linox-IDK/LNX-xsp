@@ -1077,6 +1077,7 @@ pub(crate) fn log_removal_context() {
     if SAID.swap(true, Ordering::Relaxed) {
         return;
     }
+    crate::pipeline::device_removed();
     tracing::error!("device removal: {}", removal_context());
     let line = match LINE.try_lock() {
         Ok(line) => line,
@@ -1540,6 +1541,8 @@ pub(crate) fn fail(what: std::fmt::Arguments) -> ! {
         // SAFETY: a plain query.
         if let Err(e) = unsafe { host.device.GetDeviceRemovedReason() } {
             removed = true;
+            // First: what follows may take long, or not come back.
+            crate::pipeline::device_removed();
             text.push_str(&format!("; device removed: {e}"));
             // A copy/upload/view thread can discover the removal before a
             // submitting thread does. Collect DRED here too, or that first
@@ -1631,6 +1634,11 @@ pub(crate) fn host() -> Option<&'static Host> {
         }
     })
     .as_ref()
+}
+
+/// The host GPU if it is there already: never makes it.
+pub(crate) fn made() -> Option<&'static Host> {
+    HOST.get().and_then(Option::as_ref)
 }
 
 fn create() -> windows::core::Result<Host> {
@@ -8540,6 +8548,7 @@ impl Host {
             if !flights.is_empty() {
                 // SAFETY: a plain query.
                 if unsafe { self.device.GetDeviceRemovedReason() }.is_err() {
+                    crate::pipeline::device_removed();
                     // A removed device's fences read as reached (vkd3d-proton
                     // with its fault report and breadcrumbs off), so these are
                     // every flight the line held, the ones the card finished
@@ -10162,6 +10171,7 @@ impl Host {
         }
         // SAFETY: a plain query.
         if unsafe { self.device.GetDeviceRemovedReason() }.is_err() {
+            crate::pipeline::device_removed();
             // Flights sent ahead were settled before this submission was
             // sent: the card stood in one of these lists.
             for (n, run) in runs.iter().enumerate() {

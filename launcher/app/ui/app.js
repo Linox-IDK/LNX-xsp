@@ -1,10 +1,10 @@
 'use strict'
 const { invoke } = window.__TAURI__.core
 const page = document.getElementById('page')
-const PLACES = [['play', '抜', 'Play'], ['settings', '刃', 'Settings'], ['help', '助', 'Help & tools']]
+const PLACES = [['play', '抜', 'Play'], ['settings', '刃', 'Settings'], ['mods', '改', 'Mods'], ['help', '助', 'Help & tools']]
 const MOST = 'Most used', PRESETS = 'Presets', KEYS = 'Keybinds', SWITCHES = 'Switches'
 /** What `--page` takes besides a page's own name. */
-const SHORT = { presets: PRESETS, keys: KEYS, tools: 'Check this PC', log: 'Last run', files: 'Files', shaders: 'Shaders', report: 'Report a problem' }
+const SHORT = { presets: PRESETS, keys: KEYS, tools: 'Check this PC', log: 'Last run', files: 'Files', shaders: 'Shaders', report: 'Report a problem', photos: 'Photos' }
 
 let S = null // the backend's state
 let at = 'play'
@@ -19,6 +19,7 @@ let most = 0 // the most shaders seen waiting in this run
 const pending = new Map() // option -> new value
 const flips = new Map() // switch -> new value, or null for off
 const bound = new Map() // key binding -> its keys, 'A, B'
+const modded = new Map() // preset of the mod menu -> new value, '' for none
 
 /** An element: el('p.note', {title: 'x'}, 'text', child). Text only ever goes in as text. */
 function el(what, props, ...kids) {
@@ -73,7 +74,7 @@ function set(row, value) {
   bar()
 }
 function bar() {
-  const n = pending.size + flips.size + bound.size
+  const n = pending.size + flips.size + bound.size + modded.size
   document.getElementById('bar').hidden = !n
   document.getElementById('pending').textContent = `${n} ${n === 1 ? 'change' : 'changes'} not saved`
 }
@@ -81,15 +82,16 @@ async function save() {
   const changes = [...pending].map(([key, value]) => ({ key, value }))
   const switches = [...flips].map(([name, value]) => ({ name, value }))
   const keys = [...bound].map(([key, value]) => ({ key, value }))
-  if (!changes.length && !switches.length && !keys.length) return true
-  const made = await ask('save', { changes, switches, bound: keys })
+  const mods = [...modded].map(([key, value]) => ({ key, value }))
+  if (!changes.length && !switches.length && !keys.length && !mods.length) return true
+  const made = await ask('save', { changes, switches, bound: keys, mods })
   if (made === undefined) return false
   drop()
   await load()
   toast(made ? 'Saved. The files as they were are kept: Help & tools, Files, Copies.' : 'Saved.')
   return true
 }
-function drop() { pending.clear(); flips.clear(); bound.clear(); bar() }
+function drop() { pending.clear(); flips.clear(); bound.clear(); modded.clear(); bar() }
 async function load() { S = await invoke('state'); draw() }
 
 // ---- Play ----
@@ -257,6 +259,7 @@ function control(row, off) {
 function mark(input, row) { input.closest('.row')?.classList.toggle('changed', pending.has(row.key)) }
 
 function settingRow(row, whose) {
+  if (row.key === 'ds_lightbar') return padRow()
   const c = whose && S.categories.find(c => c.rows.includes(row))
   return el('div.row' + (pending.has(row.key) ? '.changed' : ''), null,
     el('strong', null, row.label),
@@ -277,6 +280,100 @@ function switchRow(s) {
       el('button', { 'aria-pressed': String(now === null), onclick: () => { put(null); draw() } }, 'Off'),
       el('button', { 'aria-pressed': String(now !== null), onclick: () => { put(s.on ? s.value : text.value || '1'); draw() } }, 'On')), text))
 }
+/** The light bar of a DualShock 4 or DualSense: a colour wheel while one is connected. The colour is
+ * the LARP_DS_LIGHTBAR line of extra-env.txt; the game's own option goes back to default, or it would win. */
+const PAD_LINE = 'LARP_DS_LIGHTBAR', MAGENTA = 'ff0090'
+const hex = rgb => rgb.map(v => Math.round(v).toString(16).padStart(2, '0')).join('')
+/** Hue in turns, saturation and value 0 to 1. */
+const fromHsv = (h, s, v) => [5, 3, 1].map(n => { const k = (n + h * 6) % 6; return 255 * v * (1 - s * Math.max(0, Math.min(k, 4 - k, 1))) })
+function toHsv(c) {
+  const [r, g, b] = [0, 2, 4].map(i => parseInt(c.slice(i, i + 2), 16) / 255)
+  const v = Math.max(r, g, b), d = v - Math.min(r, g, b)
+  const h = !d ? 0 : v === r ? (g - b) / d : v === g ? 2 + (b - r) / d : 4 + (r - g) / d
+  return [((h / 6) + 1) % 1, v ? d / v : 0, v]
+}
+function padColour() {
+  if (flips.has(PAD_LINE)) return flips.get(PAD_LINE) ?? MAGENTA
+  const line = S.switches.find(s => s.name === PAD_LINE && s.on)
+  const named = { magenta: MAGENTA, blue: '0040ff', red: 'ff0000', green: '00ff40', white: 'ffffff', off: 'off' }
+  return named[rowOf('ds_lightbar')?.value] ?? line?.value ?? MAGENTA
+}
+function pickPadColour(value) {
+  const row = rowOf('ds_lightbar'), line = S.switches.find(s => s.name === PAD_LINE && s.on)
+  if (value === (line?.value ?? MAGENTA) && !(row && row.value !== 'default')) flips.delete(PAD_LINE)
+  else flips.set(PAD_LINE, value)
+  if (row) set(row, flips.has(PAD_LINE) ? 'default' : row.value)
+  invoke('pad_light', { colour: value }).catch(() => {})
+  bar()
+}
+function colourWheel(off) {
+  const size = 180, r = size / 2
+  const canvas = el('canvas.wheel', { width: size, height: size, tabindex: 0, 'aria-label': 'Colour wheel' })
+  const g = canvas.getContext('2d')
+  let [h, s, v] = toHsv(padColour() === 'off' ? MAGENTA : padColour())
+  if (v < .1) v = 1
+  const disc = g.createImageData(size, size)
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const dx = x + .5 - r, dy = y + .5 - r, far = Math.hypot(dx, dy) / r
+    if (far > 1) continue
+    disc.data.set([...fromHsv((Math.atan2(dy, dx) / (2 * Math.PI) + 1) % 1, far, 1), 255], (y * size + x) * 4)
+  }
+  const swatch = el('span.swatch'), name = el('small')
+  const show = () => {
+    const now = padColour()
+    g.putImageData(disc, 0, 0)
+    if (now !== 'off') {
+      const a = h * 2 * Math.PI
+      g.beginPath(); g.arc(r + Math.cos(a) * s * (r - 6), r + Math.sin(a) * s * (r - 6), 6, 0, 2 * Math.PI)
+      g.lineWidth = 3; g.strokeStyle = '#000'; g.stroke(); g.lineWidth = 1.5; g.strokeStyle = '#fff'; g.stroke()
+    }
+    swatch.style.background = now === 'off' ? 'transparent' : '#' + now
+    name.textContent = now === 'off' ? 'Left alone' : '#' + now.toUpperCase()
+  }
+  const take = () => { pickPadColour(hex(fromHsv(h, s, v))); show(); canvas.closest('.row')?.classList.toggle('changed', flips.has(PAD_LINE)) }
+  const at = e => {
+    const box = canvas.getBoundingClientRect(), dx = e.clientX - box.left - box.width / 2, dy = e.clientY - box.top - box.height / 2
+    h = (Math.atan2(dy, dx) / (2 * Math.PI) + 1) % 1
+    s = Math.min(1, Math.hypot(dx, dy) / (box.width / 2))
+    take()
+  }
+  if (!off) {
+    canvas.onpointerdown = e => { canvas.setPointerCapture(e.pointerId); at(e) }
+    canvas.onpointermove = e => { if (canvas.hasPointerCapture(e.pointerId)) at(e) }
+    canvas.onkeydown = e => {
+      const turn = { ArrowLeft: -.02, ArrowRight: .02 }[e.key], out = { ArrowUp: .05, ArrowDown: -.05 }[e.key]
+      if (!turn && !out) return
+      e.preventDefault(); e.stopPropagation()
+      h = (h + (turn || 0) + 1) % 1; s = Math.max(0, Math.min(1, s + (out || 0))); take()
+    }
+  }
+  const bright = el('input', { type: 'range', min: 10, max: 100, value: Math.round(v * 100), disabled: off, 'aria-label': 'Brightness',
+    oninput: e => { v = e.target.value / 100; take() } })
+  show()
+  return el('div.picker', null, canvas, el('label', null, 'Brightness', bright), el('div.chosen', null, swatch, name),
+    el('div.seg', null, el('button', { disabled: off, onclick: () => { pickPadColour(MAGENTA); draw() } }, 'Magenta'),
+      el('button', { disabled: off, onclick: () => { pickPadColour('off'); draw() } }, 'Off')))
+}
+function padRow() {
+  const box = el('div.ctl', null, el('small', null, 'Looking for a controller'))
+  let seen
+  const look = async () => {
+    const pad = await ask('playstation_pad')
+    if (!box.isConnected) return
+    if (pad !== seen) {
+      seen = pad
+      if (pad) invoke('pad_light', { colour: padColour() }).catch(() => {})
+      box.replaceChildren(pad ? colourWheel(false) : el('p.note', null, 'No PlayStation controller detected'), pad ? el('small', null, pad + ' connected') : el('small', null, 'Connect a DualShock 4 or DualSense to pick a colour.'))
+    }
+    setTimeout(look, 2000)
+  }
+  setTimeout(look)
+  return el('div.row' + (flips.has(PAD_LINE) ? '.changed' : ''), null,
+    el('strong', null, 'PlayStation light bar'),
+    el('p.about', null, 'The colour of a DualShock 4 or DualSense. The police lights take over during a chase, then your colour comes back.'),
+    box)
+}
+
 /** The pages of the settings, place by place, as in the menu over the game (F10); the presets and the switches are here alone. */
 function settingPages() {
   const all = []
@@ -322,14 +419,14 @@ function split(rail, ...body) {
 
 // ---- Search ----
 /** Words a page of Help & tools is looked for by, besides its name. */
-const WORDS = { Guide: 'help start first how', 'Check this PC': 'crash closes gpu card resizable bar fix', 'NVIDIA setting': 'driver profile heap crash reset', 'Last run': 'log errors fps', 'Report a problem': 'bug issue send logs', Shaders: 'cache move compile build folder', Files: 'folder saves game package backup copies dlss fsr', 'Share settings': 'export import friend', 'Ultrawide mod': '21:9 32:9 wide' }
+const WORDS = { Guide: 'help start first how', 'Check this PC': 'crash closes gpu card resizable bar fix', Mods: 'acheron menu god mode money weapons weather wanted cheat trainer', 'NVIDIA setting': 'driver profile heap crash reset', 'Last run': 'log errors fps', 'Report a problem': 'bug issue send logs', Shaders: 'cache move compile build folder', Files: 'folder saves game package backup copies dlss fsr', Photos: 'pictures camera phone snapshot selfie gallery export jpg', 'Share settings': 'export import friend', 'Ultrawide mod': '21:9 32:9 wide' }
 function resultsPage() {
   const words = find.toLowerCase().split(/\s+/).filter(Boolean)
   const hit = t => words.every(w => t.toLowerCase().includes(w))
   const list = el('div.scroll', null)
   const put = (name, rows, go) => { if (rows.length) list.append(el('h2', null, go ? el('button.link', { onclick: () => to(go) }, name) : name), ...rows) }
   const pages = settingPages()
-  const doors = [...pages.map(p => p.name), ...Object.keys(TOOLS)].filter(n => hit(`${n} ${WORDS[n] || ''}`))
+  const doors = [...pages.map(p => p.name), ...Object.keys(TOOLS), 'Mods'].filter(n => hit(`${n} ${WORDS[n] || ''}`))
   if (doors.length) list.append(el('div.tools', null, doors.map(n => el('button.plain', { onclick: () => to(n) }, n))))
   // Names first, then where only the explanation has the words.
   const told = []
@@ -340,6 +437,7 @@ function resultsPage() {
   }
   put('Controls › ' + KEYS, S.keys.filter(a => hit(a.label)).map(keyRow), KEYS)
   put('Fixes › ' + SWITCHES, S.switches.filter(s => hit(`${s.name} ${s.note}`)).map(switchRow), SWITCHES)
+  for (const g of S.mods.groups) put(`Mods › ${g.name}`, g.features.filter(f => hit(`${f.name} ${f.about} mod menu`)).map(modRow), 'Mods')
   put('Named in the explanation', told.map(r => settingRow(r, true)))
   if (!list.children.length) list.append(el('p.lead', null, 'Nothing matches. Try one word, such as shadow or DLSS.'))
   return el('section.sheet', null, el('div.pane', { 'data-of': 'find ' + find }, el('h1', null, 'Found'), list))
@@ -446,6 +544,31 @@ function firstKeys() {
   toast(bound.size ? 'The usual keys are filled in. Save to keep them.' : 'These are the usual keys already.')
 }
 
+// ---- Mods ----
+function modRow(f) {
+  const now = modded.has(f.preset) ? modded.get(f.preset) : f.value
+  const put = v => { if (v === f.value) modded.delete(f.preset); else modded.set(f.preset, v); bar(); draw() }
+  return el('div.row' + (modded.has(f.preset) ? '.changed' : ''), null, el('strong', null, f.name), el('p.about', null, f.about),
+    el('div.ctl', null, !f.preset ? el('small', null, 'In the menu')
+      : f.values.length ? el('select', { 'aria-label': f.name, onchange: e => put(e.target.value) }, f.values.map(([v, t]) => el('option', { value: v, selected: v === now }, t)))
+      : el('div.seg', { role: 'group', 'aria-label': f.name }, [['', 'Off'], ['on', 'On']].map(([v, t]) => el('button', { 'aria-pressed': String(v === now), onclick: () => put(v) }, t)))))
+}
+function modsPage() {
+  const m = S.mods
+  const again = button('Look again', load)
+  const folder = button('Open the folder', () => ask('open', { what: 'mods' }))
+  return el('section.sheet', null, el('div.pane', { 'data-of': 'Mods' }, el('h1', null, m.there ? 'Acheron' : 'Acheron Mod menu missing'),
+    !m.there ? el('div.scroll.panel', null,
+      p('The mod menu is not part of this package. The game runs the same without it.'),
+      p('If you have it, put Acheron.dll and Acheron.json into bin\\mods, a folder beside larp.exe.'),
+      el('div.tools', null, again, folder))
+      : el('div.scroll', null,
+        m.problem && el('p.say.bad', null, say(m.problem) + '.'),
+        el('p.lead.first', null, `For single player. ${m.key || 'F4'} opens it in the game. What you choose here is on from the start; everything can be changed in the menu.`),
+        m.groups.map(g => [el('h2', null, g.name), g.features.map(modRow)]),
+        el('div.tools', null, again, folder, m.version && el('small', null, 'Version ' + m.version)))))
+}
+
 // ---- Tools ----
 const known = {} // what the tools found: kept while the page is open
 const p = (...t) => el('p', null, ...t)
@@ -549,6 +672,113 @@ async function sendReport() {
   draw()
   await question('Sent', `Thank you. If you are asked for it, the report's number is ${r.id}.`, 'All right')
 }
+// ---- Photos ----
+const shots = new Map() // a photo's mark -> its picture, as a blob's address
+const picked = new Set() // the marks of those to export together
+const when = ph => new Date(ph.taken).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+const two = n => String(n).padStart(2, '0')
+const fileName = ph => { const d = new Date(ph.taken); return `Photo ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}.${two(d.getMinutes())}.${two(d.getSeconds())}` }
+/** Gives the picture its address, read from the game's file the first time. */
+async function develop(img, ph) {
+  if (!shots.has(ph.mark)) shots.set(ph.mark, invoke('photo', { id: ph.id }).then(b => URL.createObjectURL(new Blob([b], { type: 'image/jpeg' }))))
+  try { img.src = await shots.get(ph.mark) } catch { shots.delete(ph.mark); img.alt = 'This photo cannot be read' }
+}
+/** Only what is in sight is read. */
+const seen = new IntersectionObserver(all => { for (const e of all) if (e.isIntersecting) { seen.unobserve(e.target); develop(e.target, e.target.photo) } }, { rootMargin: '300px' })
+async function lookAtPhotos() {
+  await look('photo_list', 'photos')
+  const marks = new Set((known.photos?.photos || []).map(ph => ph.mark))
+  for (const [mark, url] of shots) if (!marks.has(mark)) { shots.delete(mark); url.then(URL.revokeObjectURL, () => {}) }
+  const n = picked.size
+  for (const mark of picked) if (!marks.has(mark)) picked.delete(mark)
+  if (n !== picked.size) countPicked()
+}
+/** The marks of what is picked and the buttons over them, without drawing the page again under the focus. */
+function countPicked() {
+  const all = known.photos?.photos || []
+  for (const e of page.querySelectorAll('.shot')) { const on = picked.has(e.dataset.mark); e.classList.toggle('on', on); e.querySelector('.pin').setAttribute('aria-checked', String(on)) }
+  const b = page.querySelector('#export')
+  if (!b) return
+  b.disabled = !picked.size
+  b.textContent = picked.size ? `Export ${many(picked.size, 'photo')}` : 'Export'
+  page.querySelector('#every').textContent = picked.size === all.length ? 'Pick none' : 'Pick all'
+}
+const pick = ph => { if (!picked.delete(ph.mark)) picked.add(ph.mark); countPicked() }
+/** Saves photos where the player says. Gives what to tell, or null if they changed their mind. */
+const exportPhotos = list => invoke('photo_export', { photos: list.map(ph => [ph.id, fileName(ph)]) })
+function photosTool() {
+  const all = known.photos?.photos
+  const again = button('Look again', lookAtPhotos)
+  if (!known.photos) return [p('Looking…')]
+  if (known.photos.error) return [p(known.photos.error), el('div.tools', null, again)]
+  const lost = known.photos.broken > 0 && p(`${many(known.photos.broken, 'photo')} of the game cannot be read: the file is damaged or not finished.`)
+  if (!all.length) {
+    return [el('div.none', null, el('b', { 'aria-hidden': 'true' }, '写'), el('strong', null, 'No photos yet'), p('Photos you take with the phone in the game are shown here, ready to export.')), lost, el('div.tools', null, again)]
+  }
+  const out = async e => {
+    const b = e.currentTarget
+    b.disabled = true
+    try { const said = await exportPhotos(all.filter(ph => picked.has(ph.mark))); if (said) { picked.clear(); toast(said) } } catch (e) { toast(say(e) + '.', true) } finally { countPicked() }
+  }
+  const grid = el('div.shots', { role: 'group', 'aria-label': 'Photos', onkeydown: walkPhotos }, all.map((ph, i) => {
+    const img = el('img', { alt: '', draggable: 'false' })
+    img.photo = ph
+    if (shots.has(ph.mark)) develop(img, ph); else seen.observe(img)
+    return el('div.shot' + (picked.has(ph.mark) ? '.on' : ''), { 'data-mark': ph.mark },
+      el('button.frame', { tabindex: i ? -1 : 0, 'aria-label': 'Photo of ' + when(ph), onclick: () => enlarge(all, all.indexOf(ph)), onfocus: e => { for (const b of grid.querySelectorAll('.frame')) b.tabIndex = b === e.target ? 0 : -1 } }, img, el('span', null, when(ph))),
+      el('button.pin', { role: 'checkbox', tabindex: -1, 'aria-checked': String(picked.has(ph.mark)), 'aria-label': 'Pick the photo of ' + when(ph), title: 'Pick (Space)', onclick: () => pick(ph) }))
+  }))
+  return [p('Taken with the phone in the game, newest first. Click one to see it large. To export several, pick them by their corner, or with Space.'),
+    el('div.tools', null, el('button.blade', { id: 'export', disabled: !picked.size, onclick: out }, picked.size ? `Export ${many(picked.size, 'photo')}` : 'Export'),
+      el('button.plain', { id: 'every', onclick: () => { if (picked.size === all.length) picked.clear(); else for (const ph of all) picked.add(ph.mark); countPicked() } }, picked.size === all.length ? 'Pick none' : 'Pick all'), again),
+    lost, grid]
+}
+/** The arrow keys go from photo to photo, and Space picks one. */
+function walkPhotos(e) {
+  const all = [...e.currentTarget.querySelectorAll('.frame')]
+  const i = all.indexOf(e.target)
+  if (i < 0 || e.altKey || e.ctrlKey) return
+  if (e.key === ' ') { e.preventDefault(); if (!e.repeat) e.target.nextSibling.click(); return }
+  const wide = all.filter(b => b.getBoundingClientRect().top === all[0].getBoundingClientRect().top).length
+  const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -wide, ArrowDown: wide, Home: -i, End: all.length - 1 - i }[e.key]
+  if (step === undefined) return
+  e.preventDefault()
+  all[i + step]?.focus()
+}
+/** One photo, large, with those before and after it. */
+function enlarge(all, i) {
+  const d = document.getElementById('ask')
+  const img = el('img')
+  const name = el('span'), said = el('p.said', { role: 'status' })
+  const step = by => el('button.plain', { 'aria-label': by < 0 ? 'Newer photo' : 'Older photo', onclick: () => show(i + by) }, by < 0 ? '‹' : '›')
+  const newer = step(-1), older = step(1)
+  const show = to => {
+    if (!all[to]) return
+    i = to
+    const ph = all[i]
+    // A picture of its own each time: a slow one before it cannot come in after it.
+    const next = el('img', { alt: 'Photo of ' + when(ph) })
+    d.querySelector('img').replaceWith(next)
+    develop(next, ph)
+    name.textContent = `${when(ph)}, ${ph.width} × ${ph.height}`
+    said.textContent = ''
+    newer.disabled = !i; older.disabled = i === all.length - 1
+    if (d.open && !d.contains(document.activeElement)) save.focus()
+  }
+  const save = button('Export', async () => {
+    said.textContent = ''
+    try { const text = await exportPhotos([all[i]]); if (text) said.textContent = text } catch (e) { said.textContent = say(e) + '.' }
+  }, true)
+  const end = () => { d.close(); d.classList.remove('photo'); d.onkeydown = d.oncancel = d.onclick = null; page.querySelectorAll('.frame')[i]?.focus() }
+  d.replaceChildren(img, el('div.foot', null, save, newer, older, name, el('button.link', { onclick: end }, 'Close')), said)
+  d.classList.add('photo')
+  d.oncancel = e => { e.preventDefault(); end() }
+  d.onclick = e => { if (e.target === d) end() }
+  d.onkeydown = e => { const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (by && !e.altKey) { e.preventDefault(); show(i + by) } }
+  show(i)
+  d.showModal()
+  save.focus()
+}
 /** The pages of Help & tools: what draws each, and what it looks up when it is opened. */
 const TOOLS = {
   Guide: [guidePage],
@@ -557,11 +787,12 @@ const TOOLS = {
   'Last run': [logPage, () => { logText = null; loadLog() }],
   'Report a problem': [reportTool],
   Files: [filesPage],
+  Photos: [photosTool, lookAtPhotos],
   Shaders: [shaderTool, () => look('shader_outlook', 'shaders')],
   'Share settings': [shareTool],
   'Ultrawide mod': [wideTool]
 }
-const HELP = [['Start here', ['Guide']], ['Something is wrong', ['Check this PC', 'NVIDIA setting', 'Last run', 'Report a problem']], ['This package', ['Files', 'Shaders', 'Share settings', 'Ultrawide mod']]]
+const HELP = [['Start here', ['Guide']], ['Something is wrong', ['Check this PC', 'NVIDIA setting', 'Last run', 'Report a problem']], ['This package', ['Files', 'Shaders', 'Share settings', 'Ultrawide mod']], ['From the game', ['Photos']]]
 function helpPage() {
   return el('section.sheet', null, split(
     el('nav.rail', { 'aria-label': 'Help & tools' }, HELP.map(([group, names]) => [el('h2', null, group),
@@ -683,7 +914,7 @@ function draw() {
   const tops = new Map([...page.querySelectorAll(scrollers)].map(e => [e.className, e.scrollTop]))
   const of = () => page.querySelector('.pane')?.dataset.of
   const was = of()
-  page.replaceChildren(!S.root ? welcome() : find ? resultsPage() : { play: playPage, settings: settingsPage, help: helpPage }[at]())
+  page.replaceChildren(!S.root ? welcome() : find ? resultsPage() : { play: playPage, settings: settingsPage, mods: modsPage, help: helpPage }[at]())
   if (was && was === of()) for (const e of page.querySelectorAll(scrollers)) if (tops.has(e.className)) e.scrollTop = tops.get(e.className)
   document.body.classList.toggle('wide', !!S.root && (at !== 'play' || !!find))
   document.getElementById('tabs').replaceChildren(...(S.root ? PLACES : []).map(([id, kanji, name]) =>
@@ -695,12 +926,12 @@ function draw() {
   slash?.follow()
 }
 const where = () => ({ at, cat, inTool })
-const pageName = w => w.at === 'play' ? 'Play' : w.at === 'settings' ? w.cat : w.inTool
+const pageName = w => w.at === 'play' ? 'Play' : w.at === 'mods' ? 'Mods' : w.at === 'settings' ? w.cat : w.inTool
 /** All pages in one row: what is further on comes in from the left edge, what was before from the right. */
 const place = w => PLACES.findIndex(([id]) => id === w.at) * 1000 + (w.at === 'settings' ? settingPages().findIndex(p => p.name === w.cat) : w.at === 'help' ? HELP.flatMap(g => g[1]).indexOf(w.inTool) : 0)
 
 /** Opens the page of that name, wherever it is. */
-function to(name) { go(name in TOOLS ? { at: 'help', inTool: name } : { at: 'settings', cat: name }) }
+function to(name) { go(name === 'Mods' ? { at: 'mods' } : name in TOOLS ? { at: 'help', inTool: name } : { at: 'settings', cat: name }) }
 function go(next, back) {
   const was = where()
   const now = { ...was, ...next }

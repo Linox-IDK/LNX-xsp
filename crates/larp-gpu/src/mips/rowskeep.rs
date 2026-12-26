@@ -16,8 +16,16 @@
 //!
 //! Port after the cnf-source-2026-12-06e drop (larp-dilih 1.1,
 //! GPL-3.0-or-later, its `row_prefix` / `placed_row_prefix`); our own code.
-//! Theirs serves the kept bytes FIRST; ours only where today's path stops
-//! the title, so nothing read today changes.
+//! Theirs serves the kept bytes FIRST; so does ours since `LNX_ROWS_FIRST`.
+//!
+//! `LNX_ROWS_FIRST` (on unless `0`; with `LARP_ROWS_KEEP=1`): the kept bytes
+//! are served at once, without the rebuild. The title reads an object's rows
+//! at its first use, on a job worker, under one lock for all such objects
+//! (title+0x582DD), and the rebuild waited for the card there, behind
+//! everything sent to it: 15 to 80 ms in which every other worker that came
+//! to that lock stood still, and the main thread with them. Of 1328 rebuilds
+//! in 47 runs none differed from the kept bytes. `0`: rebuilt, compared, and
+//! the kept bytes served only where the rebuild fails, as before.
 //!
 //! - `report`: kept and compared with every rebuild; served never (the stop
 //!   stays): counts the stops `1` would have prevented.
@@ -28,7 +36,7 @@
 //! length would be wrong; not served then). A `rows keep` line at exit and at
 //! every stop / serve.
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 pub const OFF: u8 = 0;
@@ -66,6 +74,32 @@ pub fn mode() -> u8 {
     })
 }
 
+/// `LNX_ROWS_FIRST`: the kept bytes instead of a rebuild.
+fn first_on() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = mode() == LIVE && crate::switch_on("LNX_ROWS_FIRST");
+        if mode() != OFF {
+            tracing::info!(on, "rows keep: the kept bytes are served first, with no wait for the card (LNX_ROWS_FIRST)");
+        }
+        on
+    })
+}
+
+/// The kept bytes (and their placement's size), if they answer a reader of
+/// `len` bytes without a rebuild (`LNX_ROWS_FIRST`).
+pub fn first(kept: Option<&(Arc<[u8]>, u64)>, len: usize) -> Option<Arc<[u8]>> {
+    let bytes = first_on().then(|| enough(kept, len)).flatten()?;
+    count(Ev::ServedFirst, 1);
+    Some(bytes)
+}
+
+/// All a reader of `len` bytes can get: that many, or the whole placement.
+fn enough(kept: Option<&(Arc<[u8]>, u64)>, len: usize) -> Option<Arc<[u8]>> {
+    let (bytes, size) = kept?;
+    (bytes.len() >= len || bytes.len() as u64 >= *size).then(|| bytes.clone())
+}
+
 fn name(mode: u8) -> &'static str {
     if mode == LIVE { "1" } else { "report" }
 }
@@ -78,7 +112,7 @@ pub enum Ev {
     KeptBytes,
     /// Kept bytes forgotten because a resource object was made at the handle.
     DroppedObject,
-    /// Rebuilds asked by the row reader (its cache missed).
+    /// The row reader's asks (its cache missed).
     Asked,
     /// Of them: nothing kept for the handle (an object made, or switch set
     /// after the place).
@@ -94,8 +128,10 @@ pub enum Ev {
     StopNothingKept,
     /// MUST BE ZERO: kept shorter than asked while the placement is longer.
     Short,
+    /// Served with no rebuild ([`first`]).
+    ServedFirst,
 }
-const N: usize = 11;
+const N: usize = 12;
 static C: [AtomicU64; N] = [const { AtomicU64::new(0) }; N];
 
 pub fn count(e: Ev, n: u64) {
@@ -110,7 +146,7 @@ pub fn line(when: &str) {
     }
     let g = |e: Ev| C[e as usize].load(Relaxed);
     tracing::info!(
-        "rows keep (LARP_ROWS_KEEP={}) {when}: kept {} ({} KB), forgotten at a resource object {}; rebuilds asked {}, \
+        "rows keep (LARP_ROWS_KEEP={}) {when}: kept {} ({} KB), forgotten at a resource object {}; rows asked {}, served at once {}, \
          of them nothing kept {}, rebuild = kept {}, differing {} (information); rebuild failed with bytes kept {} \
          ({}), served {}; failed with nothing kept {} (stopped in any mode); kept shorter than asked {} (must be zero)",
         name(m),
@@ -118,6 +154,7 @@ pub fn line(when: &str) {
         g(Ev::KeptBytes) / 1024,
         g(Ev::DroppedObject),
         g(Ev::Asked),
+        g(Ev::ServedFirst),
         g(Ev::NothingKept),
         g(Ev::Same),
         g(Ev::Different),
@@ -127,4 +164,20 @@ pub fn line(when: &str) {
         g(Ev::StopNothingKept),
         g(Ev::Short),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kept_bytes_answer_only_a_reader_they_are_enough_for() {
+        let kept = |n: usize, size: u64| (Arc::<[u8]>::from(vec![7u8; n]), size);
+        let answer = |k: &(Arc<[u8]>, u64), len| enough(Some(k), len).map(|b| b.len());
+        assert_eq!(answer(&kept(64, 4096), 64), Some(64));
+        assert_eq!(answer(&kept(128, 4096), 64), Some(128));
+        assert_eq!(answer(&kept(64, 64), 100), Some(64), "all the placement has");
+        assert_eq!(answer(&kept(64, 4096), 100), None, "the placement has more: rebuilt");
+        assert!(enough(None, 64).is_none(), "nothing kept, or forgotten at an object: rebuilt");
+    }
 }

@@ -84,8 +84,10 @@ pub(crate) fn prime(device: &ID3D12Device) {
     if crate::host::on_wine() || crate::vendor::vendor() != crate::vendor::NVIDIA {
         return;
     }
-    let mut roots = Vec::with_capacity(TITLE.len());
-    for w in &TITLE {
+    // Last, the far trees' own sampler with its bias (`crate::fartrees`), when it has one.
+    let far = far_trees();
+    let mut roots = Vec::with_capacity(TITLE.len() + 1);
+    for w in TITLE.iter().chain(&far) {
         match root_with(device, w) {
             Ok(root) => roots.push(root),
             Err(e) => {
@@ -106,14 +108,26 @@ pub(crate) fn places(samplers: &[StaticSampler]) -> Option<Vec<u8>> {
     let Some(primed) = PRIMED.get().filter(|_| !samplers.is_empty()) else {
         return Some(Vec::new());
     };
-    primed.complete.then(|| title_places(samplers)).flatten()
+    primed.complete.then(|| title_places(samplers, far_trees())).flatten()
 }
 
-fn title_places(samplers: &[StaticSampler]) -> Option<Vec<u8>> {
+/// The far trees' sampler ([`TITLE`]'s first) with this run's bias. Its place
+/// is the one after the list's in every run, whatever the bias; a blob's name
+/// has the bias itself.
+fn far_trees() -> Option<Words> {
+    let bias = crate::fartrees::bias();
+    (bias != 0.0).then(|| {
+        let mut w = TITLE[0];
+        w[4] = bias.to_bits();
+        w
+    })
+}
+
+fn title_places(samplers: &[StaticSampler], far: Option<Words>) -> Option<Vec<u8>> {
     let mut name = b"sampler places".to_vec();
     for s in samplers {
         let w = words(s);
-        let Some(place) = TITLE.iter().position(|known| *known == w) else {
+        let Some(place) = TITLE.iter().chain(&far).position(|known| *known == w) else {
             tracing::debug!(sampler = ?w, "static samplers: unknown order; skipping disk blob for its pipeline");
             return None;
         };
@@ -194,7 +208,10 @@ mod tests {
     fn unlisted_sampler_disables_the_pipeline_disk_key() {
         let mut other = TITLE[0];
         other[4] = 0.25f32.to_bits();
-        assert!(title_places(&[sampler(&TITLE[0]), sampler(&other)]).is_none());
+        let both = [sampler(&TITLE[0]), sampler(&other)];
+        assert!(title_places(&both, None).is_none());
+        let far = title_places(&both, Some(other)).expect("made last, in every run");
+        assert_eq!(far[far.len() - 4..], (TITLE.len() as u32).to_le_bytes());
     }
 
     /// Needs an NVIDIA card: every listed sampler is accepted and has its

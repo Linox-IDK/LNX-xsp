@@ -10,6 +10,8 @@ use lnx_launcher::install::Install;
 use lnx_launcher::keys::{self, Action, Tune};
 use lnx_launcher::log::{self, Fact, Scrubber};
 use lnx_launcher::model::{self, Category, Change, Files, SwitchChange};
+use lnx_launcher::mods::{self, Mods};
+use lnx_launcher::photos::{self, Photos};
 use lnx_launcher::play::{self, How, Launch, Outlook, SIZES, Shaders};
 use lnx_launcher::presets::{self, Preset};
 use lnx_launcher::report::{self, Report};
@@ -204,6 +206,7 @@ struct State {
     first_keys: (Vec<Action>, Vec<Tune>),
     key_names: &'static [(&'static str, u8)],
     wide: Wide,
+    mods: Mods,
     /// This package has an address for reports.
     can_send: bool,
     driver: Option<String>,
@@ -252,6 +255,7 @@ fn state() -> State {
         first_keys: (keys::actions(keys::SHIPPED), keys::tunes(keys::SHIPPED)),
         key_names: keys::NAMES,
         wide: Wide::default(),
+        mods: Mods::default(),
         can_send: false,
         driver: check::driver_advice(&check::drivers()),
         zipped: zipped(),
@@ -272,6 +276,7 @@ fn state() -> State {
     let bin = i.root.join("bin");
     s.wide = Wide { there: ultrawide::there(&bin), other: ultrawide::other(&bin) };
     s.can_send = report::address(&bin).is_some();
+    s.mods = mods::look(&bin, &read(&mods::settings(&bin)).unwrap_or_default().text);
     let file = |path: &Path, problem: &mut Option<String>| {
         read(path).map(|t| t.text).unwrap_or_else(|e| {
             *problem = Some(e);
@@ -306,12 +311,12 @@ fn art() -> tauri::ipc::Response {
 }
 
 #[tauri::command(async)]
-fn save(changes: Vec<Change>, switches: Vec<SwitchChange>, bound: Vec<Change>) -> Result<Option<String>, String> {
+fn save(changes: Vec<Change>, switches: Vec<SwitchChange>, bound: Vec<Change>, mods: Vec<Change>) -> Result<Option<String>, String> {
     let _one = APP.writing.lock().unwrap();
-    write(&install()?, &changes, &switches, &bound)
+    write(&install()?, &changes, &switches, &bound, &mods)
 }
 
-fn write(i: &Install, changes: &[Change], switches: &[SwitchChange], bound: &[Change]) -> Result<Option<String>, String> {
+fn write(i: &Install, changes: &[Change], switches: &[SwitchChange], bound: &[Change], mods: &[Change]) -> Result<Option<String>, String> {
     if busy(i) {
         return Err("the game is running and keeps its own copy of the settings: close it, then save".into());
     }
@@ -342,8 +347,30 @@ fn write(i: &Install, changes: &[Change], switches: &[SwitchChange], bound: &[Ch
         file.text = keys::set(&file.text, bound)?;
         write.push((p.keys, file.encode()));
     }
+    if !mods.is_empty() {
+        let bin = i.root.join("bin");
+        let path = mods::settings(&bin);
+        let file = read(&path)?;
+        let text = mods::set(&file.text, mods, &mods::look(&bin, &file.text))?;
+        write.push((path, Text { text, ..file }.encode()));
+    }
     let made = store::commit(&i.script.home.join("launcher-backups"), &stamp(), &write)?;
     Ok(made.map(|d| d.display().to_string()))
+}
+
+/// The PlayStation controller that is connected now, by name.
+#[tauri::command(async)]
+fn playstation_pad() -> Option<&'static str> {
+    lnx_launcher::pads::connected()
+}
+
+/// Shows a colour on the pad now (`RRGGBB`); anything else lets the pad go.
+#[tauri::command(async)]
+fn pad_light(colour: String) {
+    let Ok(i) = install() else { return };
+    let rgb = u32::from_str_radix(&colour, 16).ok().filter(|_| colour.len() == 6);
+    let rgb = rgb.map(|v| [(v >> 16) as u8, (v >> 8) as u8, v as u8]);
+    lnx_launcher::pads::light(i.root.join("bin").join("SDL3.dll"), rgb);
 }
 
 #[tauri::command(async)]
@@ -358,6 +385,8 @@ fn set_launch(launch: Launch) -> Result<(), String> {
 
 #[tauri::command(async)]
 fn play_game(launch: Launch, how: How) -> Result<(), String> {
+    // The game takes the pad from here.
+    pad_light(String::new());
     let i = install()?;
     i.game()?;
     if i.cache().is_none() {
@@ -531,6 +560,7 @@ fn open(what: String) -> Result<(), String> {
         "options" => Some(p.options),
         "keys" => Some(p.keys),
         "wide" => Some(i.root.join("bin").join("uw-options.ini")),
+        "mods" => Some(mods::folder(&i.root.join("bin"))).filter(|f| f.exists()).or(Some(i.root.join("bin"))),
         "report" => APP.report.lock().unwrap().as_ref().map(|r| r.dir.clone()),
         _ => None,
     };
@@ -717,7 +747,58 @@ fn import_pick() -> Result<Option<Import>, String> {
 fn import_go(file: PathBuf) -> Result<Option<String>, String> {
     let new = read_import(&file)?;
     let _one = APP.writing.lock().unwrap();
-    write(&install()?, &new.settings, &[], &new.keys)
+    write(&install()?, &new.settings, &[], &new.keys, &[])
+}
+
+// ---- Photos ----
+
+/// The game's folder of photos.
+fn photo_dir(i: &Install) -> Result<PathBuf, String> {
+    Ok(photos::folder(&i.settings_file().ok_or("choose the game's folder first: its photos are kept by the game's ID")?))
+}
+
+#[tauri::command(async)]
+fn photo_list() -> Result<Photos, String> {
+    photos::list(&photo_dir(&install()?)?)
+}
+
+#[tauri::command(async)]
+fn photo(id: String) -> Result<tauri::ipc::Response, String> {
+    photos::jpeg(&photo_dir(&install()?)?, &id).map(tauri::ipc::Response::new)
+}
+
+/// Saves photos, each given with a name for its file: one under the name the
+/// player picks, more of them to a folder. Gives what was made, or `None`.
+#[tauri::command(async)]
+fn photo_export(photos: Vec<(String, String)>) -> Result<Option<String>, String> {
+    let i = install()?;
+    let dir = photo_dir(&i)?;
+    let photos: Vec<_> = photos.into_iter().map(|(id, name)| (id, photos::plain_name(&name))).collect();
+    let mut ask = rfd::FileDialog::new();
+    if let Some(pictures) = std::env::var_os("USERPROFILE").map(|p| PathBuf::from(p).join("Pictures")).filter(|d| d.is_dir()) {
+        ask = ask.set_directory(pictures);
+    }
+    let made = match &photos[..] {
+        [] => return Ok(None),
+        [(id, name)] => {
+            // Read first: a photo that is gone says so before a name is asked for.
+            let bytes = photos::jpeg(&dir, id)?;
+            let Some(to) = ask.set_title("Save the photo").set_file_name(format!("{name}.jpg")).add_filter("JPEG picture", &["jpg"]).save_file() else { return Ok(None) };
+            photos::outside(&i.data(), to.parent().unwrap_or(&to))?;
+            fs::write(&to, bytes).map_err(|e| format!("could not write {}: {e}", to.display()))?;
+            vec![to]
+        }
+        _ => {
+            let Some(to) = ask.set_title(format!("Folder for {} photos", photos.len())).pick_folder() else { return Ok(None) };
+            photos::outside(&i.data(), &to)?;
+            photos::export(&dir, &photos, &to)?
+        }
+    };
+    show(&made[0]);
+    Ok(Some(match &made[..] {
+        [one] => format!("Saved as {}.", one.file_name().unwrap_or_default().to_string_lossy()),
+        _ => format!("{} photos saved.", made.len()),
+    }))
 }
 
 // ---- Checks and fixes ----
@@ -818,6 +899,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             state, art, save, set_launch, play_game, status, shader_outlook, logs, read_log, clean_log, last_run, open, open_page,
             choose_package, choose_game, cache_pick, cache_go, cache_stop, cache_seen, settings_export, import_pick, import_go,
+            photo_list, photo, photo_export, playstation_pad, pad_light,
             check_pc, fix, nvidia_status, nvidia_write, nvidia_refuse, wide_get, report_make, report_save, report_send
         ])
         .run(tauri::generate_context!())

@@ -164,6 +164,9 @@ pub fn run(
     crate::subrender::recording_threads(&hash, image.base());
     // SAFETY: the title's image, mapped; no title code runs yet.
     unsafe { crate::subrender_order::install(image.base()) };
+    // A full recording queue waits for room (`LNX_RECORD_QUEUE=0`: loses the task).
+    // SAFETY: as above.
+    unsafe { crate::record_queue::install(image.base(), image.info().size_of_image as usize) };
     bvh_builder(&image, &hash)?;
     crate::hooks::constant_uploads(&hash, image.base());
     crate::hooks::capacities(&hash, image.base());
@@ -223,6 +226,11 @@ pub fn run(
     crate::effects::install(image.base(), image.info().size_of_image as usize);
     // Hair shadowed by its own programs in the sun (`LNX_HAIR_SHADOWS=0`: not).
     crate::hair::install(image.base(), image.info().size_of_image as usize);
+    // Far trees' pictures loaded at the detail they are read at (`LNX_FAR_TREES=0`: not).
+    crate::fartrees::install(image.base(), image.info().size_of_image as usize);
+    // The user's own plugin, `mods\Acheron.dll` (none there, or `LNX_MOD_MENU=0`: nothing done). See docs/plugins.md.
+    // SAFETY: the image is mapped at its base and no title code runs yet.
+    unsafe { larp_hle::plugin::install(&hash, image.base(), image.info().size_of_image as usize) };
     larp_hle::modules::gameinput::install_dualsense();
     // The moving benchmark (`LARP_DRIVE_BENCH=1`; unset: nothing installed or started).
     // SAFETY: the image is mapped at its base and no title code runs yet.

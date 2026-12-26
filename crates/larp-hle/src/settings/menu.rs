@@ -550,6 +550,11 @@ pub fn input(held: u32, anything: bool) -> bool {
     true
 }
 
+/// Whether the menu shows.
+pub fn is_open() -> bool {
+    state().as_ref().is_some_and(|s| s.menu.open)
+}
+
 fn close(s: &mut State) {
     s.menu.open = false;
     s.menu.edit = None;
@@ -774,6 +779,9 @@ fn change(s: &mut State, o: usize, to: Pick) {
         was,
         opt.text(to)
     );
+    if s.live && def.key == "upscaler" && s.opts[o].running == to {
+        super::taa_again(&mut s.opts);
+    }
 }
 
 /// What the menu says of when a change takes effect, in its language.

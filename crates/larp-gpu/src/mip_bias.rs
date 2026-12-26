@@ -16,8 +16,8 @@
 //!
 //! The offset is added to the title's incoming `desc.MipLODBias` and the sum
 //! is clamped to the D3D12 range. The title may have written an upscaler bias
-//! of its own there; with `LNX_MIP_BIAS_EARLY=1` the automatic offsets only
-//! top that up.
+//! of its own there; the automatic offsets only top that up (unless
+//! `LNX_MIP_BIAS_EARLY=0`).
 //! Kept as the title made them: comparison samplers, minimum and maximum
 //! reduction samplers, samplers whose LOD range is flat (no mip filter, or
 //! `min_lod >= max_lod`), and point samplers (point minification and
@@ -25,8 +25,9 @@
 //!
 //! Timing: `auto` and `auto-soft` read the active render/display ratio at the
 //! moment `host::make` builds the sampler (`dlss::resetting` / `dlss::dispatch`
-//! populate the ratio). Samplers created before the first upscaler reset or
-//! dispatch receive offset `0.0` until recreated; static samplers in root
+//! populate the ratio). Samplers created before that, nearly all of them, go
+//! by the settings' render scale (with `LNX_MIP_BIAS_EARLY=0` they receive
+//! offset `0.0` until recreated, as it was); static samplers in root
 //! signatures are not touched. One INFO line logs the mode; once, after 30 s
 //! or 256 samplers, a second logs the histogram of incoming title biases and
 //! changed/kept counts, after which the enabled path is lock-free.
@@ -170,18 +171,31 @@ fn sum(own: f32, offset: f32, top_up: bool) -> f32 {
     if top_up && offset < 0.0 { added.max(own.min(offset)) } else { added }
 }
 
-/// `LNX_MIP_BIAS_EARLY=1`: makes the automatic modes work. The title makes
-/// 86 of its 87 samplers about two seconds before its upscaler, when no scale
-/// is known, so their offset was 0. With it the scale is the settings' until
-/// the upscaler has told its own ([`scale`]), and a sampler the title gave a
-/// bias to is only topped up ([`sum`]). Off by default: it changes the picture.
+/// Unless `LNX_MIP_BIAS_EARLY=0`: what makes the automatic modes work. The
+/// title makes 86 of its 87 samplers about two seconds before its upscaler,
+/// when no scale is known, so their offset was 0. With this the scale is the
+/// settings' until the upscaler has told its own ([`scale`]), and a sampler the
+/// title gave a bias to is only topped up ([`sum`]). Nothing without
+/// `LARP_MIP_BIAS=auto` or `auto-soft`.
 fn early() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = std::env::var("LNX_MIP_BIAS_EARLY").is_ok_and(|v| v.trim() == "1");
-        tracing::info!(on, "mip bias: the settings' render scale until the upscaler tells its own (LNX_MIP_BIAS_EARLY)");
+        let on = early_of(std::env::var("LNX_MIP_BIAS_EARLY").ok().as_deref());
+        tracing::info!(on, "mip bias: the settings' render scale until the upscaler tells its own (LNX_MIP_BIAS_EARLY=0 turns it off)");
         on
     })
+}
+
+fn early_of(value: Option<&str>) -> bool {
+    value.is_none_or(|v| v.trim() != "0")
+}
+
+/// The offset for what is made before the upscaler tells its scale and must
+/// not change in a run (`crate::fartrees`): by the settings' scale alone.
+pub(crate) fn settled() -> f32 {
+    let mode = mode();
+    let automatic = matches!(mode, Mode::Auto | Mode::AutoSoft) && early();
+    offset(mode, scale(None, crate::dlss::asked_scale, automatic))
 }
 
 /// The scale to go by: the upscaler's (`told`), else, `early`, the settings'.
@@ -191,7 +205,17 @@ fn scale(told: Option<f32>, asked: impl FnOnce() -> Option<f32>, early: bool) ->
 
 #[cfg(test)]
 mod sum_tests {
-    use super::{scale, sum};
+    use super::{Mode, early_of, offset, scale, sum};
+
+    #[test]
+    fn the_settings_scale_counts_unless_switched_off() {
+        assert!(early_of(None) && early_of(Some("1")) && early_of(Some("")));
+        assert!(!early_of(Some("0")) && !early_of(Some(" 0 ")));
+        let performance = scale(None, || Some(0.5), early_of(None));
+        assert_eq!(offset(Mode::AutoSoft, performance), -1.0);
+        assert_eq!(offset(Mode::Auto, performance), -2.0);
+        assert_eq!(offset(Mode::Off, performance), 0.0);
+    }
 
     #[test]
     fn a_sampler_made_before_the_upscaler_takes_the_settings_scale() {

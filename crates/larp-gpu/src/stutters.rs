@@ -14,10 +14,12 @@
 //! frame. A stutter is a copy into a list; a thread of ours writes the file
 //! every [`EVERY`], so it is there after a crash too.
 //!
-//! Not seen: the title's waits for its own threads, and its streaming when
-//! no thread that makes a frame reads the file itself.
+//! Not seen: the title's waits for its own threads but its main thread's for
+//! its job graphs ([`title_join`]), and its streaming when no thread that
+//! makes a frame reads the file itself. [`who`] looks at the threads then.
 
 mod judge;
+mod who;
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -140,6 +142,37 @@ pub fn title_sleep(ms: u32) -> Waiting {
     wait(Wait::Poll)
 }
 
+/// The title's main thread begins (`graph`) or ends (`None`) a wait for one
+/// of its job graphs (`larp-hle` `joinwake`, so with `LARP_JOIN_WAKE`).
+#[inline]
+pub fn title_join(graph: Option<u64>) {
+    if !on() {
+        return;
+    }
+    let now = now_us();
+    let joined = &WAITED[Wait::Join as usize];
+    match graph {
+        Some(graph) => {
+            joined.begin(now);
+            who::join(now, graph);
+        }
+        None => {
+            joined.end(now);
+            who::join(0, 0);
+        }
+    }
+}
+
+/// Reflex holds the title's main thread before a tick until this is dropped.
+#[inline]
+pub(crate) fn reflex_sleep() -> Waiting {
+    if !on() {
+        return Waiting(None);
+    }
+    WAITED[Wait::Reflex as usize].begin(now_us());
+    Waiting(Some(Wait::Reflex))
+}
+
 /// The card had nothing of ours queued for `us` microseconds, until now.
 #[inline]
 pub(crate) fn card_idle(us: u64) {
@@ -171,6 +204,8 @@ struct State {
     last_us: u64,
     first_us: u64,
     memory: [u64; 3],
+    /// [`Wait::Join`] of the last frame.
+    joined: f64,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
@@ -181,6 +216,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     last_us: 0,
     first_us: 0,
     memory: [0; 3],
+    joined: 0.0,
 });
 
 fn state() -> MutexGuard<'static, State> {
@@ -207,7 +243,8 @@ pub(crate) fn frame(number: u64) {
     let first = std::mem::replace(&mut s.last_us, now) == 0;
     let memory = [0, 1, 2].map(|i| MEMORY[i].load(Relaxed));
     let before = std::mem::replace(&mut s.memory, memory);
-    let waits = std::array::from_fn(|i| WAITED[i].take(now));
+    let waits: [f64; WAITS] = std::array::from_fn(|i| WAITED[i].take(now));
+    let joined_before = std::mem::replace(&mut s.joined, waits[Wait::Join as usize]);
     let idle = IDLE_US.swap(0, Relaxed) as f64 / 1e3;
     if first {
         return;
@@ -217,6 +254,7 @@ pub(crate) fn frame(number: u64) {
         number,
         ms,
         waits,
+        joined_before,
         idle,
         moved_mb: if before[0] == 0 { 0.0 } else { moved(before, memory) as f64 / MB },
         over_mb: memory[1].saturating_sub(memory[0]) as f64 / MB,
@@ -226,6 +264,9 @@ pub(crate) fn frame(number: u64) {
     }
     if let Some(e) = s.judge.feed(&f) {
         note(&mut s, now, e);
+    }
+    if who::on() {
+        who::frame(now, number, s.judge.typical());
     }
 }
 
@@ -312,6 +353,7 @@ fn open() {
         return;
     };
     open_at(&path);
+    who::start(&path);
 }
 
 fn open_at(path: &std::path::Path) {

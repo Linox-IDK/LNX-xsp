@@ -876,11 +876,14 @@ impl HostPipeline {
                     });
                 }
             }
-            match super::samplers::places(&t.static_samplers) {
+            // The far trees' sampler is the program's own: its bias is given here, and is part
+            // of the blob's name with the rest of the root signature.
+            let static_samplers = crate::fartrees::samplers(shader.far_trees, &t.static_samplers);
+            match super::samplers::places(&static_samplers) {
                 Some(places) => sampler_places.extend(places),
                 None => cache_blob = false,
             }
-            for (n, s) in t.static_samplers.iter().enumerate() {
+            for (n, s) in static_samplers.iter().enumerate() {
                 samplers.push(D3D12_STATIC_SAMPLER_DESC {
                     Filter: D3D12_FILTER(s.filter as i32),
                     AddressU: D3D12_TEXTURE_ADDRESS_MODE(s.address[0] as i32),

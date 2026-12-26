@@ -28,8 +28,12 @@ Pick the console and resolution on the **Play** page (they are kept) and press *
 - **F9** cycles the performance display. **FPS** counts rendered frames. **FG FPS** includes generated frames. The full view also shows 1% lows, **CPU (game)**, **limited by** (GPU or CPU / sync), **hitches /min**, RAM and VRAM; VRAM turns red when over budget (lower textures one step, then reflections). While DLSS frame generation is waiting to start, it says why.
 - **Frame generation:** DLSS FG on RTX 40/50, or **MVFG** on any card (F10 > Frame generator: mvfg, up to 4x).
 - **F2** frees the mouse pointer. **F6** toggles first-person view.
+- **Upscaler and anti-aliasing:** while DLSS, FSR or XeSS runs, the game's own anti-aliasing stays on, whatever **Temporal anti-aliasing** and **Skip the game's TAA** say. Without it sun shadows turn grainy (`LNX_TAA_GUARD=0` obeys them).
+- **PlayStation light bar:** with a DualShock 4 or DualSense connected, the launcher (Settings, Controls) has a colour wheel for it. The controller shows the colour while you pick. In the game the police lights take over during a chase, then your colour comes back.
+- **Photos:** what you took with the phone in the game is under **Help & tools, Photos** in the launcher, to look at and to export as `.jpg`. The game's own files are only read.
+- **Mods:** this page is for one plugin of your own in `bin\mods`. None comes with LNX-xsp. See [plugins](plugins.md).
 
-See the [README](../README.md) for the available controls and for the fixes this fork adds. The fixes are switched in `bin\extra-env.txt`, one `LARP_NAME=value` per line: delete a line to turn that fix off, or use **Safe start** in the launcher to try without any of them. Back up your saves before changing versions or trying the weather fix.
+See the [README](../README.md) for the available controls and for the fixes this fork adds. The fixes are switched in `bin\extra-env.txt`, one `NAME=value` per line (the names begin with `LARP_` or `LNX_`): delete a line to turn that fix off, or use **Safe start** in the launcher to try without any of them. Back up your saves before changing versions or trying the weather fix.
 
 ## Saves, settings, logs and cache
 
@@ -115,6 +119,8 @@ To use the launcher with a source build and no package, build it (`cargo build -
 To take settings to another installation, use **Help & tools, Share settings**: it saves them as a file, and shows what a file would change before it is used. Resolution and the two MFG Unlocker switches are left out, and game saves are backed up separately.
 
 ## Get help
+
+If the game stutters, the end of the log says what caused most of it: see [the stutter recorder](stutters.md).
 
 If the game closes at once, open **Help & tools, Check this PC** in the launcher. It looks at Windows, the package's files, the graphics cards and their settings, and offers a button for what it can fix. **Help & tools, NVIDIA setting** sets the driver setting the game needs; it says what it changes and Windows asks for administrator rights.
 

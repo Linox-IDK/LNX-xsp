@@ -64,6 +64,8 @@ pub(crate) struct Shader {
     pub(crate) cull: bool,
     /// One of the title's final composite programs (`crate::postfx`).
     pub(crate) composite: bool,
+    /// Draws the pictures that stand for far trees (`crate::fartrees`).
+    pub(crate) far_trees: bool,
     /// Its bytes; `LARP_MEM` may let them go and read them back
     /// (`crate::memman`): read through [`Spillable::get`].
     container: crate::memman::Spillable,
@@ -84,6 +86,11 @@ static SHADERS: Mutex<Option<HashMap<[u8; 32], Arc<Shader>>>> = Mutex::new(None)
 /// For the memory lines: containers kept and their bytes, translations
 /// kept and the bytes of their host code. None of them is ever let go.
 static KEPT: [std::sync::atomic::AtomicU64; 4] = [const { std::sync::atomic::AtomicU64::new(0) }; 4];
+
+/// Host pipelines kept, for `crate::ramreport` ([`make::kept_pipelines`]).
+pub(crate) fn kept_pipelines() -> [u64; 4] {
+    make::kept_pipelines()
+}
 
 /// What the shader table keeps in memory: containers and their bytes,
 /// translations and their bytes.
@@ -108,12 +115,14 @@ fn shader(stage: &'static str, bytes: &[u8]) -> Arc<Shader> {
         .or_insert_with(|| {
             KEPT[0].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             KEPT[1].fetch_add(bytes.len() as u64, std::sync::atomic::Ordering::Relaxed);
+            let name = matches!(stage, "compute" | "pixel").then(|| crate::cullfirst::program_name(bytes)).flatten();
             Arc::new(Shader {
                 stage,
                 hash: full.to_hex()[..16].to_owned(),
-                cull: crate::cullfirst::of_container(stage, bytes),
+                cull: crate::cullfirst::of_name(stage, name),
+                far_trees: crate::fartrees::of_name(stage, name),
                 composite: crate::postfx::is_composite(stage, &full.to_hex()[..16]),
-                container: crate::memman::Spillable::keyed(bytes.to_vec(), *full.as_bytes()),
+                container: crate::memman::Spillable::keyed(crate::memman::Kind::Container, bytes.to_vec(), *full.as_bytes()),
                 translated: OnceLock::new(),
                 quad: OnceLock::new(),
             })
@@ -168,7 +177,7 @@ pub(crate) struct Translated {
     pub(crate) threads: Option<[u32; 3]>,
     /// Its code is a replacement's (`crate::shader_replace`), not the translation's.
     pub(crate) replaced: bool,
-    /// With `LARP_MEM` on, `host.dxil` moved here once the translation is
+    /// With `LARP_MEM` or `LNX_SHADER_PACK` on, `host.dxil` moved here once the translation is
     /// final ([`Translated::seal`]), so the manager may let it go; read
     /// through [`Translated::dxil`].
     pub(crate) code: crate::memman::Spillable,
@@ -188,8 +197,8 @@ impl Translated {
     /// The translation is final (replacement applied, saved, counted): with
     /// `LARP_MEM` on, its host code moved where the manager may let it go.
     fn seal(&mut self) {
-        if crate::memman::tracks() && !self.host.dxil.is_empty() {
-            self.code = crate::memman::Spillable::new(std::mem::take(&mut self.host.dxil));
+        if crate::memman::slots() && !self.host.dxil.is_empty() {
+            self.code = crate::memman::Spillable::new(crate::memman::Kind::Dxil, std::mem::take(&mut self.host.dxil));
         }
     }
 }
@@ -467,6 +476,7 @@ pub(crate) fn quad_mask_stage(first: &Shader) -> Option<Arc<Shader>> {
         hash: format!("{}-quad-mask", first.hash),
         cull: first.cull,
         composite: false,
+        far_trees: false,
         container: crate::memman::Spillable::empty(),
         translated,
         quad: OnceLock::new(),
@@ -1082,6 +1092,8 @@ pub(crate) fn driver_version(umd: u64) {
 }
 /// DelusionFix: the title's static samplers made first, in one order (NVIDIA).
 pub(crate) mod samplers;
+mod suspects;
+pub(crate) use suspects::device_removed;
 
 /// Has the blobs' writer append to the lists of the title's creations
 /// (`blobs::save_soon`); called by the host's sweep.

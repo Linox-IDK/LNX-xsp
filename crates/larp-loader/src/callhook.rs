@@ -11,7 +11,8 @@
 //! ([`Regs`]), restores everything, runs the bytes it replaced (an entry
 //! hook's prologue; nothing for a call site) and jumps on to the original
 //! code: the title sees the same registers, flags and stack as without it.
-//! The routine runs on a 16-byte aligned stack with its shadow space.
+//! The routine runs on a 16-byte aligned stack with its shadow space, also
+//! where the place is not a function's entry.
 //!
 //! A routine may replace [`Regs::ret`] (the return address of the call
 //! being made) with an [`after_stub`]: the function then returns there,
@@ -59,18 +60,21 @@ pub fn is_call_to(code: &[u8], site: usize, target: usize) -> bool {
 /// `resume`. Position independent.
 fn before_thunk(before: usize, replaced: &[u8], resume: usize) -> Vec<u8> {
     let mut c = vec![0x9C, 0x50, 0x51, 0x52, 0x41, 0x50, 0x41, 0x51, 0x41, 0x52, 0x41, 0x53];
-    c.extend([0x48, 0x81, 0xEC, 0x88, 0, 0, 0]); // sub rsp, 0x88
+    c.extend([0x48, 0x89, 0xE1]); // mov rcx, rsp: the saved registers
+    c.extend([0x48, 0x81, 0xEC, 0x90, 0, 0, 0]); // sub rsp, 0x90
+    // A hook in a function's middle finds the stack 8 off from one at an entry.
+    c.extend([0x48, 0x83, 0xE4, 0xF0]); // and rsp, -16
+    c.extend([0x48, 0x89, 0x8C, 0x24, 0x80, 0, 0, 0]); // mov [rsp+0x80], rcx
     for x in 0..6u8 {
         c.extend([0xF3, 0x0F, 0x7F, 0x44 | x << 3, 0x24, 0x20 + 0x10 * x]); // movdqu [rsp+..], xmmN
     }
-    c.extend([0x48, 0x8D, 0x8C, 0x24, 0x88, 0, 0, 0]); // lea rcx, [rsp+0x88]: the saved registers
     c.extend([0x48, 0xB8]);
     c.extend((before as u64).to_le_bytes()); // mov rax, before
     c.extend([0xFF, 0xD0]); // call rax
     for x in 0..6u8 {
         c.extend([0xF3, 0x0F, 0x6F, 0x44 | x << 3, 0x24, 0x20 + 0x10 * x]); // movdqu xmmN, [rsp+..]
     }
-    c.extend([0x48, 0x81, 0xC4, 0x88, 0, 0, 0]); // add rsp, 0x88
+    c.extend([0x48, 0x8B, 0xA4, 0x24, 0x80, 0, 0, 0]); // mov rsp, [rsp+0x80]
     c.extend([0x41, 0x5B, 0x41, 0x5A, 0x41, 0x59, 0x41, 0x58, 0x5A, 0x59, 0x58, 0x9D]);
     c.extend(replaced);
     c.extend([0xFF, 0x25, 0, 0, 0, 0]); // jmp [rip]
@@ -217,4 +221,85 @@ pub fn after_stub(after: After) -> Result<usize> {
     NEAR.store(stub, Ordering::Relaxed);
     made.push((after as usize, stub));
     Ok(stub)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    static SEEN: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
+
+    /// Keeps the stack it is called with and the saved registers' address,
+    /// then spoils every register a routine of ours may.
+    #[unsafe(naked)]
+    unsafe extern "C" fn spoils(_regs: *mut Regs) {
+        core::arch::naked_asm!(
+            "lea rax, [rip + {seen}]",
+            "mov [rax], rsp",
+            "mov [rax + 8], rcx",
+            "xor edx, edx",
+            "xor r8d, r8d",
+            "xor r9d, r9d",
+            "xor r10d, r10d",
+            "xor r11d, r11d",
+            "xorps xmm0, xmm0",
+            "xorps xmm5, xmm5",
+            "xor ecx, ecx",
+            "ret",
+            seen = sym SEEN,
+        )
+    }
+
+    /// Calls `code(at)` with xmm5 and r11 set and the carry up; whether all
+    /// three came through.
+    #[unsafe(naked)]
+    unsafe extern "C" fn calls(_code: usize, _at: *mut u32) -> u32 {
+        core::arch::naked_asm!(
+            "sub rsp, 0x28",
+            "mov rax, rcx",
+            "mov rcx, rdx",
+            "mov r11d, 0x1234",
+            "movd xmm5, r11d",
+            "stc",
+            "call rax",
+            "setc al",
+            "movzx eax, al",
+            "movd edx, xmm5",
+            "cmp edx, 0x1234",
+            "jne 2f",
+            "cmp r11d, 0x1234",
+            "jne 2f",
+            "add rsp, 0x28",
+            "ret",
+            "2:",
+            "xor eax, eax",
+            "add rsp, 0x28",
+            "ret",
+        )
+    }
+
+    /// At a function's entry the stack is 8 off, in its middle it is not
+    /// (the end of the title's wait for a job graph): the routine has it
+    /// aligned at both, or its first aligned store of an SSE register faults.
+    #[test]
+    fn the_routine_has_an_aligned_stack_wherever_the_hook_is() {
+        // `mov dword [rcx+0x48], 0`, as the hooked place in the title.
+        const HOOKED: [u8; 7] = [0xC7, 0x41, 0x48, 0, 0, 0, 0];
+        // `lea rsp, [rsp-0x28]` and back: the flags stay.
+        let entry = [&HOOKED[..], &[0xC3]].concat();
+        let middle = [&[0x48, 0x8D, 0x64, 0x24, 0xD8], &HOOKED[..], &[0x48, 0x8D, 0x64, 0x24, 0x28, 0xC3]].concat();
+        for (code, at) in [(entry, 0), (middle, 5)] {
+            let function = place(spoils as *const () as usize, &code).unwrap();
+            // SAFETY: our own code, run by this thread alone.
+            unsafe { hook_entry(function + at, &HOOKED, spoils) }.unwrap();
+            let mut object = [7u32; 0x20];
+            // SAFETY: the function above, given an object of 0x80 bytes.
+            let kept = unsafe { calls(function, object.as_mut_ptr()) };
+            assert_eq!(kept, 1, "the flags, r11 and xmm5 are as before");
+            assert_eq!(object[0x48 / 4], 0, "the replaced instruction ran, on its rcx");
+            let (stack, regs) = (SEEN[0].load(Ordering::Relaxed), SEEN[1].load(Ordering::Relaxed));
+            assert_eq!(stack % 16, 8, "hooked at +{at}: aligned before the call");
+            assert!(regs >= stack + 8 + 0x20, "the shadow space is not the saved registers");
+        }
+    }
 }

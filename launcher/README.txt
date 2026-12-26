@@ -11,6 +11,9 @@ Start LNX-xsp.exe. It does everything: the game's folder, the shader cache, sett
 
 In the game: F10 settings and keys, F9 performance, F2 frees the mouse, F6 first person.
 
+Photos you take with the phone in the game: Help & tools, Photos. The light bar of a DualShock 4 or DualSense:
+Settings, Controls, while it is connected.
+
 Needs
 -----
 - Windows 10 22H2 or Windows 11, 64-bit.

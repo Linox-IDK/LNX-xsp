@@ -4,15 +4,15 @@
 
 **An improved fork of Gimzzy Larp: an Xbox Series compatibility layer for Windows, written in Rust.**
 
-[Player and developer guide](docs/TUTORIAL.md) &nbsp; | &nbsp; [What's new](docs/CHANGELOG.md) &nbsp; | &nbsp; [Report a bug](https://github.com/Linox-IDK/LNX-xsp/issues) &nbsp; | &nbsp; [Discord for help](https://discord.gg/sogatech) &nbsp; | &nbsp; [Support me on Ko-fi](https://ko-fi.com/lnxidk) &nbsp; | &nbsp; [Credits](#credits)
+[Player and developer guide](docs/TUTORIAL.md) &nbsp; | &nbsp; [What's new](docs/CHANGELOG.md) &nbsp; | &nbsp; [Report a bug](https://github.com/Linox-IDK/LNX-xsp/issues) &nbsp; | &nbsp; [Discord for help](https://discord.gg/sogatech) &nbsp; | &nbsp; [Credits](#credits)
 
-[![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4)](docs/TUTORIAL.md) [![Rust 1.98.1](https://img.shields.io/badge/Rust-1.98.1-ce422b)](rust-toolchain.toml) [![License GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-6c47b3)](LICENSE) [![Discord](https://img.shields.io/badge/Discord-help-5865F2?logo=discord&logoColor=white)](https://discord.gg/sogatech) [![Old Discord](https://img.shields.io/badge/Discord-old%20server-5865F2?logo=discord&logoColor=white)](https://discord.gg/aq5DzdxgRJ)
+[![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4)](docs/TUTORIAL.md) [![Rust 1.98.1](https://img.shields.io/badge/Rust-1.98.1-ce422b)](rust-toolchain.toml) [![License GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-6c47b3)](LICENSE) [![Discord](https://img.shields.io/badge/Discord-help-5865F2?logo=discord&logoColor=white)](https://discord.gg/sogatech) [![Old Discord](https://img.shields.io/badge/Discord-old%20server-5865F2?logo=discord&logoColor=white)](https://discord.gg/aq5DzdxgRJ) [![Support me on Ko-fi](https://img.shields.io/badge/Ko--fi-support%20me-FF5E5B?logo=kofi&logoColor=white)](https://ko-fi.com/lnxidk)
 
 </div>
 
 ## Launcher preview
 
-In the works, on the `lnx/test-build` branch; it is not part of a release yet.
+In the source on `main`; it is not in a release on the releases page yet.
 
 ![The LNX-XSP launcher](docs/launcher-preview.png)
 
@@ -28,21 +28,13 @@ The previous LNX-xsp code (the VIctory-based one) is kept on the [`deprecated`](
 
 ## What's new
 
-**In development (not released yet):**
+**Test build** (25 Dec 2026, not released). Coming from 1.2.0, the first start builds the shaders once.
 
-- **Launcher (new):** replaces every `.cmd` file, with presets from Low-end PC to PS5 Pro.
-- **Simpler F10** menu, with search.
-- **Fixes:** glass and water reflections; better use of video memory with ray tracing.
-- **DualShock 4:** the light bar follows the game, with smooth fades.
-- **Stutter recorder:** notes each stutter with its likely cause (`LNX_STUTTERS=0` turns it off).
-- **Experimental, off by default:** Reflex 2, raw reflections, XeSS (needs Intel's library) and a gentle texture memory cleanup.
-
-**LNX-xsp 1.2.0** (16 Dec 2026): DLSS 5 and a cleaner F10, with a ready-to-run Windows package on the [releases page](https://github.com/Linox-IDK/LNX-xsp/releases). The first start compiles shaders once (the launcher says if it will).
-
-- **DLSS 5 Neural Rendering (experimental, RTX 50):** NVIDIA's AI lighting and skin/material detail over the picture. F10 > Upscaling: turn it on, pick a **strength** (low to full) and a **quality** (full, balanced, fast: fast runs the AI on a smaller picture and keeps your full-size detail). Needs the upscaler on DLSS, frame generation off, and NVIDIA's `nvngx_dlssnr.dll` in `bin\dlss` (not shipped). Costs FPS.
-- **New F10 "Upscaling" tab:** upscaler, mode, sharpening, DLSS model, TAA, frame generation and DLSS 5 in one place. The ray tracing tab is now "RT".
-- **F10 says what is really on:** settings left at default show `default (on)` / `default (off)` instead of where the value came from, and switches read at startup say "next start".
-- **Less wasted video memory (8 GB cards):** `LNX_TEX_BLOCK_MB=32` keeps texture memory blocks small together with tight packing, so half-empty blocks waste less (on in the shipped `extra-env.txt`).
+- **Smooth sun shadows with DLSS, FSR and XeSS:** the game's own anti-aliasing stays on while an upscaler runs. At 0 it made shadows grainy.
+- **Stutters while driving into new places:** the game no longer waits for the graphics card to read a small table back. Not confirmed in the game yet.
+- **Steadier:** a full recording queue no longer freezes the game, and pipelines written around a driver crash are built again.
+- **Launcher:** pages for a mod menu of your own (**Mods**) and for the photos you took in the game (**Photos**), and a colour wheel for the light bar of a PlayStation controller, which lights up while you pick.
+- **"Sharper textures with upscaler" works now**, on far trees too. Still off unless you choose it.
 
 Older updates and every detail: **[full changelog](docs/CHANGELOG.md)**.
 
@@ -96,8 +88,16 @@ No crash happened in any of these sessions.
 | Tiled shadows as lane pairs: no square or 16x16 stair-step shadows on hair and objects (NVIDIA) | LarpCity | `LARP_TILED_SHADOWS=pairs` | on |
 | Tiered video-memory residency: Windows evicts cold memory first, not frame targets | LarpCity | `LARP_RESIDENCY_TIERS=1` | on |
 | Frame generation: one graphics-queue submit or present at a time (avoids a driver crash) | LarpCity | `LARP_GRAPHICS_QUEUE_LOCK=1` | on |
-| Streamed texture detail steps down while VRAM stays full and back up when there is room (8 GB cards) | MiniXS | `LARP_DYNAMIC_VRAM=1` | on |
-| Sharper textures under DLSS/FSR (texture LOD bias from the render scale) | Vodka | `LARP_MIP_BIAS=auto-soft` (or `auto`, or a number) | off, not tested in game yet |
+| Streamed texture detail steps down while VRAM stays full and back up when there is room (8 GB cards) | MiniXS | `LARP_DYNAMIC_VRAM=1` | off (it blurred cars and nearby textures) |
+| "Fit video memory": less empty space held on the card, then distant textures one level lower, never the nearest | this fork | `LNX_VRAM_FIT=0` turns it off, `1` on for any card | on for cards under 10 GB |
+| Less RAM: free memory goes back to Windows after a load, shaders are kept compressed, and only the pipeline variants really drawn are made at the start | this fork | `LNX_HEAP_TIDY=0`, `LNX_SHADER_PACK=0`, `LNX_DRAWN_VARIANTS=0` | on |
+| Sharper textures under DLSS/FSR (texture LOD bias from the render scale) | Vodka | `LARP_MIP_BIAS=auto-soft` (or `auto`, or a number) | off |
+| Far trees sharpened with it | this fork | `LNX_FAR_TREES=0` turns it off | on with the line above |
+| No grainy sun shadows: the game's anti-aliasing stays on while DLSS, FSR or XeSS runs | this fork | `LNX_TAA_GUARD=0` turns it off | on |
+| No wait for the card when the game reads a small table from a texture: fewer stutters while driving (not confirmed in the game yet) | this fork, order from larp-dilih | `LNX_ROWS_FIRST=0` turns it off | on |
+| A full recording queue waits for room instead of freezing the game | this fork | `LNX_RECORD_QUEUE=0` turns it off | on |
+| After a driver crash, the pipelines written around it are built again at the next start | this fork | `LNX_CRASH_CLEAN=0` turns it off | on |
+| Stutter recorder: the most likely cause of each stutter ([how to read it](docs/stutters.md)); who holds the RAM, once a minute in the log | this fork | `LNX_STUTTERS=0`, `LNX_RAM_REPORT=0` turn them off | on |
 | NaN guards in three replacement shaders: no purple dots or outlines | Vodka, upstream larp | always on | on |
 | Frame generation: the reason it is off is logged and shown in F9; it resumes after menus and maps; Streamline's out-of-VRAM warning no longer counts as a failure | this fork | `LARP_FG_WHY=0`, `LARP_FG_RESUME=0` turn it off | on |
 | Ten crash and race fixes (descriptor, shadow, streaming, texture bounds, locks, copies) | LarpCity | always on | on |
@@ -120,7 +120,7 @@ No crash happened in any of these sessions.
 | Shoreline fringe fix, decoded zlib cache for zoom, empty heaps released on a worker | Vodka | `LARP_SHORELINE_FIX`, `LARP_INFLATE_CACHE_MB`, `LARP_HEAP_RELEASE_THREAD` | on |
 | Halo and outline fix for water (costs 0.5-0.9 GB of VRAM) | this fork | `LARP_ALIAS_OVERLAP_LIMIT=1`, F10 > Fixes | off |
 
-Every fix can also be turned on or off in game: **F10 > Fixes** (it takes effect at the next start). A fix marked "on" is on because a line in the shipped `bin\extra-env.txt` or a default turns it on. Delete the line, or set the switch shown, to go back to Gimzzy's behaviour. **Safe start** in the launcher starts with every default switch off and ignores `extra-env.txt`.
+Many of these can also be turned on or off in game: **F10 > Fixes** (it takes effect at the next start). A fix marked "on" is on because a line in the shipped `bin\extra-env.txt` or a default turns it on. Delete the line, or set the switch shown, to go back to Gimzzy's behaviour. **Safe start** in the launcher starts with every default switch off and ignores `extra-env.txt`.
 
 ## Before you start
 
@@ -146,8 +146,9 @@ Everything is in `LNX-xsp.exe`. There are no `.cmd` files any more.
 | Place | What is there |
 | --- | --- |
 | **Play** | Starts the game: console, resolution, frame cap, intro video, preset. Safe start (every default switch off, no `extra-env.txt`) and a start with a detailed log. |
-| **Settings** | Six sections, the same as in the F10 menu: Basics (most used settings, presets), Picture, World & light, Speed & memory, Controls (with the key bindings) and Fixes (with the switches of `bin\extra-env.txt`). |
-| **Help & tools** | A guide; checks for this PC, the NVIDIA driver setting, how the last run went, problem reports; folders and versions, shaders and moving their cache, settings as a file to share, the ultrawide mod. |
+| **Settings** | Six sections, the same as in the F10 menu: Basics (most used settings, presets), Picture, World & light, Speed & memory, Controls (with the key bindings, and the light bar's colour while a DualShock 4 or DualSense is connected) and Fixes (with the switches of `bin\extra-env.txt`). |
+| **Mods** | What a plugin of your own in `bin\mods` can do, and what of it is on from the start. No plugin comes with LNX-xsp, and the game runs the same without one. See [plugins](docs/plugins.md). |
+| **Help & tools** | A guide; checks for this PC, the NVIDIA driver setting, how the last run went, problem reports; folders and versions, shaders and moving their cache, settings as a file to share, the ultrawide mod; and the photos you took with the phone in the game, to look at and export. |
 
 The search box (Ctrl+F) finds any setting, key or tool. Back (Alt+Left) goes to where you were.
 
@@ -172,6 +173,8 @@ The F10 settings are listed in [`crates/larp-game/src/settings.rs`](crates/larp-
 | First start stays at the menu | Pipelines are compiling. Leave it running. |
 | Dark blocks in shadows on foliage or clothes | Delete `LARP_TILED_SHADOWS=pairs` from `bin\extra-env.txt`. |
 | Anything new after updating | Try a safe start (launcher, Play). If that fixes it, turn the switches back on one at a time. |
+| Grainy or speckled sun shadows with DLSS or FSR | In 1.2.0 and 2.0.0, set F10 > Temporal anti-aliasing above 0 and "Skip the game's TAA" off. Newer builds do it by themselves. |
+| Stutters | The log says at the end what caused most of them: [the stutter recorder](docs/stutters.md). |
 | Memory use rises in long sessions | Restart the game. |
 | F9 says OVER BUDGET, stutters, low 1% lows | Lower texture quality one step, then reflections (F10). |
 | GTX card: crash, black screen or very low FPS | GTX cards are not supported (no ray tracing or mesh shaders). An RTX 20 series or newer is needed. |

@@ -2423,7 +2423,7 @@ fn rows_memory(handle: u64, len: usize) -> std::sync::Arc<[u8]> {
         return bytes.clone();
     }
     // `LARP_ROWS_KEEP` (unset: nothing): the placement's first bytes kept at
-    // the hand-out, served only where the rebuild fails (today a stop).
+    // the hand-out, served first, or only where the rebuild fails (a stop).
     // After the cnf-source-2026-12-06e drop (larp-dilih, GPL-3.0-or-later;
     // theirs serves them first); our own code.
     use layer::rowskeep::{self as rk, Ev};
@@ -2441,6 +2441,11 @@ fn rows_memory(handle: u64, len: usize) -> std::sync::Arc<[u8]> {
                 }
             }
         }
+    }
+    // `LNX_ROWS_FIRST`: no wait for the card under the title's lock.
+    if let Some(bytes) = rk::first(kept.as_ref(), len) {
+        ROWS_MEMORY.write().unwrap_or_else(|e| e.into_inner()).insert(handle, bytes.clone());
+        return bytes;
     }
     let Some(bytes) = layer::memory_start(handle, len) else {
         match &kept {

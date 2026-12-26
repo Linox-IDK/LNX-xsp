@@ -1,23 +1,75 @@
 # Changelog
 
-## Unreleased (24 Dec 2026)
-Not released; parts are untested in game.
+## Test build (25 Dec 2026), not released
+Every change of behaviour has its own switch. After 2.0.0 nothing here builds the shaders again, except two of the far trees' if "Sharper textures with upscaler" is on.
 
-- **Launcher (new):** replaces every `.cmd` file, with presets from Low-end PC to PS5 Pro.
-- **Simpler F10** menu, with search.
-- **Fixes:** glass and water reflections; better use of video memory with ray tracing.
-- **DualShock 4:** the light bar follows the game, with smooth fades.
-- **Stutter recorder:** notes each stutter with its likely cause (`LNX_STUTTERS=0` turns it off).
-- **Experimental, off by default:** Reflex 2, raw reflections, XeSS (needs Intel's library) and a gentle texture memory cleanup.
+Seen in the game: a plugin's station, picture and small panel, and smooth sun shadows with an upscaler once the game's anti-aliasing is on. Not confirmed in the game yet: the fix for stutters while driving (`LNX_ROWS_FIRST`). The others have run, or passed their tests, without a comparison in the game.
 
-## Unreleased
 ### Added
+- Launcher: a Mods page (2.0.0 has it too, without saying so). LNX-xsp can load one plugin of the user's own, `bin\mods\Acheron.dll`; the page lists what it can do and sets what is on from the start. No plugin is in this repository or in a package, and without the file nothing is loaded or changed (`LNX_MOD_MENU=0` keeps it from being loaded). See [plugins.md](plugins.md).
+- Plugins can show pictures from the user's own copy of the game or from a file, a second panel beside their menu and a small one low on the left, and put a picture of the user's in place of one of the game's textures. No file of the game is changed.
+- Launcher: a Photos page (Help & tools) with the photos taken with the phone in the game, each shown once, to look at and to export as `.jpg`. The game's files are only read.
+- Launcher: a colour wheel for the light bar of a DualShock 4 or DualSense (Settings, Controls), shown while one is connected. The controller lights up in the colour while you pick it. The choice is the `LARP_DS_LIGHTBAR=RRGGBB` line of `bin\extra-env.txt` (`off` leaves the bar alone).
+- The stutter recorder names the game's own background work (`game_jobs`) and says how long Reflex held each long frame. `LNX_STUTTERS_WHO=1` (off by default) also writes what every thread did in the middle of a stutter to `stutters.stacks.txt`. `LNX_JOB_TIME=1` (off by default) says in the log which of the game's jobs its main thread was waiting for.
+
+### Fixed
+- Stutters of 15 to 80 ms while driving into new places: a small table the game reads from a texture was fetched back from the graphics card, and the game's other background work stood waiting for it. The layer already had the same bytes in memory and now uses them (`LNX_ROWS_FIRST=0` for the old way). Not confirmed in the game yet.
+- A crash as the first frames were drawn: a routine of ours placed in the middle of one of the game's functions was called with an uneven stack. Every such routine now gets an even one.
+- Sun shadows are no longer ragged and grainy with DLSS, FSR or XeSS when "Temporal anti-aliasing" is 0 or "Skip the game's TAA" is on: both are ignored while an upscaler runs, because they stopped the camera jitter and the moving shadow noise it needs. Without an upscaler, 0 still turns it off (`LNX_TAA_GUARD=0` for the old way).
+- A full queue of recording work waits for room instead of losing an entry, which froze the game until its watchdog closed it about 30 s later (`LNX_RECORD_QUEUE=0` for the old way). The log says how full the queue gets.
+- After a graphics driver crash (lost device), the next start deletes the compiled pipelines written in the 3 minutes before it and builds them again, so that a bad one cannot crash every start (`LNX_CRASH_CLEAN=0` keeps them). Nothing else in the cache is touched, and never the saves.
+- The light bar goes back to the colour you chose when the police lights are over, not to a dark blue (`LNX_PAD_COLOUR_KEEP=0` for the old way).
+
+### Changed
+- Far trees get the same sharpness as the rest with "Sharper textures with upscaler": their shaders carry a texture filter of their own that the setting did not reach, and one finer level of their pictures is loaded (`LNX_FAR_TREES=0` turns it off). Only the far trees' two shaders are built again.
+- "Sharper textures with upscaler" (`LARP_MIP_BIAS=auto-soft` or `auto`) now does something: the game makes nearly all its samplers before the upscaler starts, so the bias was 0. It goes by the settings' render scale until then (`LNX_MIP_BIAS_EARLY=0` for the old way). Still off unless chosen; no shader is built again.
+- Launcher: four places now (Play, Settings, Mods, Help & tools).
+
+### Removed
+- The `.cmd` files, which the 2.0.0 package still has, and the scripts only they used (`menu`, `configure`, `fix-gpu`, `report-issue`, `send-logs`, `shaders`, `share`).
+
+Only in the 2.0.0 package's branch so far, not in this one: the `.cmd` files, the licence of every library put into the package, and the Low-end PC preset as the suggested one on a GeForce GTX.
+
+## LNX-xsp 2.0.0 (24 Dec 2026)
+Handed on privately. Every new fix has its own switch, named with it or under F10 and the launcher's Settings. The first start builds the shaders once.
+
+### Added
+Picture:
+- Water, glass and reflections: textures the game discarded read as zero, as on the console, so no more white patches (`LNX_ALIAS_ZERO=0` off); water and reflection programs keep the console's exact multiply (`LNX_WATER_EXACT=0`, `LNX_REFLECT_EXACT=0` off); the faster multiply no longer loses values that are not finite (`LNX_NEAR_FOLLOWS=0` off).
+- Shadows on 16-bit depth are scaled as they should be: no speckles or black lines (`LNX_D16_BIAS=0` off). Hair has its own shadow in the sun (`LNX_HAIR_SHADOWS=0` off).
+- Sharper surfaces seen at an angle: anisotropic filtering, 8x or 16x (`LNX_ANISO`, off by default), and an automatic texture detail bias that works.
+- Textures that lost their finest level are repaired and kept whole (`LNX_MIP_REPAIR=0` off).
+- No rings on the road under headlights. Six replacement shaders their authors withdrew are no longer used.
+- Raw reflections (`LNX_RAW_REFLECTIONS`, off by default): ray-traced reflections at full size, cleaned by DLSS Ray Reconstruction.
+
+Smoothness and input:
+- Frame warp (`LNX_FRAME_WARP`, off by default): the picture is turned to the newest camera position right before it is shown. Needs an RTX card and NVIDIA's `nvngx_latewarp.dll` in `bin\dlss` (not shipped). Not together with frame generation.
+- FPS mode (`LNX_FPS_MODE`, off by default): fewer people and cars, cheaper reflections and local shadows.
+- Frame pacing (`LNX_FRAME_PACING`, off by default): even frames where the cap is not reached.
+- Intel XeSS as an upscaler (untested; needs Intel's `libxess.dll`, not shipped).
+- The first use of a pipeline is taken one at a time, around an NVIDIA driver fault (`LNX_FIRST_BIND_LOCK=0` off), and streaming reads in the order the game asked (`LNX_STREAM_FIFO=0` off).
+- Shaders are built on all processor threads (`compile_threads` sets fewer).
+- The light bar of a DualShock 4 works like the DualSense's, and colours fade.
+- A stutter recorder names the most likely cause of each stutter in the log (`LNX_STUTTERS=0` off).
+
+Memory:
+- "Fit video memory" (F10, on by itself for cards under 10 GB): less empty space held on the card, and only while the game stays over its video memory, distant textures drop one level a little nearer than usual; the nearest keep full detail (`LNX_VRAM_FIT=0` turns it off).
+- The log says once a minute, and at exit, who holds the RAM: the title, the layer, the graphics driver, D3D12, and what nobody names (`LNX_RAM_REPORT=0` turns it off). Report only.
+- Save video memory (`save_vram`, off by default): small buffers and geometry are packed tighter. Loading is slower for it.
+- A target for the card's memory: `LNX_CARD_TARGET_PCT` (percent of the budget) or `LNX_CARD_CAP_MB`.
+
+The launcher and the menus:
+- F10, F9 and the shader progress are drawn anew.
 - The launcher does what the `.cmd` files did, and is what a package starts from (`LNX-xsp.exe`): folders, a safe start, a start with a detailed log, the intro video, the ultrawide mod, checks and fixes for this PC, the NVIDIA driver setting, when shaders are built and how long is left, settings as a file, a summary of each run, and problem reports.
 - Launcher: a key bindings page, and help.
 - Launcher: moving the shader cache copies every file and compares it with the original before the old one is removed. A stop or a fault leaves the old cache in use. A folder that already holds a cache can be used as it is.
-- `launcher/package.ps1` puts a Windows package together.
+- `launcher/package.ps1` puts a Windows package together, with the licence of every library in it, and checks that nothing private is in.
+- Launcher: on a GeForce GTX the Low-end PC preset is the suggested one (FSR, no ray tracing).
 
 ### Changed
+- Less RAM: memory the program freed after a load, and upload heaps that stand empty, go back to Windows instead of being held (`LNX_HEAP_TIDY=0` for the old way).
+- Less RAM: shaders are kept compressed in memory once the start has made its pipelines, and unpacked when one is needed again (`LNX_SHADER_PACK=0` keeps them plain). Nothing goes to disk.
+- Less RAM: the start makes only the fade variants of pipelines that were really drawn in earlier runs, not one for every pipeline that could need it. A new one is made when it is first drawn, then kept and remembered (`LNX_DRAWN_VARIANTS=0` for the old way).
 - F10 and the launcher have the same six sections: Basics, Picture, World & light, Speed & memory, Controls, Fixes. Basics opens with the most used settings, each category says what is in it, and the settings most people change come first. Every setting is still there.
 - F10: F finds a setting by typing. Left/Right goes to the next category, Tab, Page Up/Down or LB/RB to the next section.
 - Launcher: three places (Play, Settings, Help & tools), a Back button, and a search over settings, keys and tools.
@@ -25,9 +77,8 @@ Not released; parts are untested in game.
 - The launcher needs the Microsoft Edge WebView2 Runtime (part of Windows 11), and says so if it is missing.
 - `launch.ps1` asks nothing any more, and reads the game's program and title ID from its `MicrosoftGame.config`. The NVIDIA driver setting is looked at by the launcher, which says what it changes before Windows asks for administrator rights.
 - A safe start renames another mod's `bin\dxgi.dll` to `dxgi.dll.off` instead of deleting it.
-
-### Removed
-- Every `.cmd` file, and the scripts only they used (`menu`, `configure`, `fix-gpu`, `report-issue`, `send-logs`, `shaders`, `share`).
+- The `.cmd` files are still there for a PC where the launcher does not start. `play-safe.cmd` starts as a Series S, and `play.cmd` asks for the folders if they were not chosen yet.
+- The log names the release (2.0.0), not the inner version.
 
 ## LNX-xsp 1.2.0 (16 Dec 2026)
 Every change has its own switch.

@@ -68,6 +68,7 @@ source; our working notes, written before that work, do.
 | Exact multiply for reflection filters (`LNX_REFLECT_EXACT`) | larp-more-better | which 57 programs these are |
 | Values taken out of a loop (`LNX_UNIFORM_LOOPS`) | VODKA and larp-more-better | comparing with their analysis showed the fault |
 | First bind of a pipeline (`LNX_FIRST_BIND_LOCK`) | VODKA `42d8d128` | the driver fault and the way around it |
+| Kept table rows served first (`LNX_ROWS_FIRST`) | larp-dilih 1.1 (GPL-3.0-or-later) | that the kept bytes can be served before asking the card; our own code |
 | Streaming in order (`LNX_STREAM_FIFO`) | VODKA `e06be485` | the fault and the fix |
 | Texture repair (`LNX_MIP_REPAIR`) | larp-more-better, from VODKA #4020 by Htaie | the method |
 | 16-bit depth bias (`LNX_D16_BIAS`) | larp-more-better, which credits "Beer" | the method |
@@ -117,7 +118,8 @@ Raw reflections (`LNX_RAW_REFLECTIONS`) are cleaned by NVIDIA's Ray Reconstructi
 | Tauri (`tauri`, `tauri-build`, `wry`) | Apache-2.0 or MIT |
 | `tao` | Apache-2.0 |
 | `rfd`, `webview2-com` | MIT |
-| `serde`, `serde_json`, `regex`, `windows`, `tempfile` (tests) | MIT or Apache-2.0 |
+| `serde`, `serde_json`, `regex`, `windows`, `sha2`, `tempfile` (tests) | MIT or Apache-2.0 |
+| `zune-jpeg` (the Photos page) | MIT, Apache-2.0 or Zlib |
 | Microsoft Edge WebView2, part of Windows | Microsoft's terms |
 
 The other crates are in `launcher/app/Cargo.lock`, each under its own licence. The page uses no web framework. The
@@ -134,7 +136,9 @@ one is missing (`overlay/font.rs`) is drawn by hand in the source.
 ### Already in the source
 
 D3D12 Memory Allocator (AMD, MIT), libdeflate 1.27 (MIT), the opcode names from Mesa (Valve Corporation, MIT) and the
-texture layout after AMD's addrlib as shipped in Mesa (MIT). Each keeps its notice beside the code.
+texture layout after AMD's addrlib as shipped in Mesa (MIT). Each keeps its notice beside the code. The BC7 block tables
+(`bcn.rs`) are from bcpack-rs (Ahmet Dedeler, MIT or Apache-2.0); the format of the texture stores a plugin's pictures
+come from (`overlay/store.rs`) is known from it and from ttpf-viewer (paryzius).
 
 ## Not established
 

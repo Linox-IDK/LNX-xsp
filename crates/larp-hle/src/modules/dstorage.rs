@@ -38,6 +38,7 @@ mod destinations;
 mod inflate_cache;
 pub(crate) mod patch;
 mod prefetch;
+pub(crate) mod stand_in;
 pub(crate) mod stats;
 mod store;
 
@@ -1142,6 +1143,13 @@ fn execute(request: &Request, into: Option<&Destination>) -> Result<Served, HRES
     // `LARP_FILE_PATCH_LOG` / `LARP_FILE_PATCH_DIR` ([`patch`]): a zlib piece
     // of an archive served modded after it is inflated.
     let name = file_name(request);
+    if let Some(picture) = stand_in::find(name, request) {
+        into_destination(request, into, size, |out| {
+            out.copy_from_slice(&picture);
+            Ok(size)
+        })?;
+        return Ok(Served::Decoded);
+    }
     if let Some(name) = name {
         patch::log_request(name, request.offset, request.source_size, request.destination_size, options);
     }
