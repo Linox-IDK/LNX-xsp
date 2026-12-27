@@ -40,6 +40,21 @@
       <a class="quiet" href="#run">Check your PC first</a>
     </div>
     <p class="note" id="version">Free and open source. The download is on GitHub.</p>
+    <div class="extra">
+      <a href="#downloads" id="hero-count">1,123 downloads so far</a>
+      <details class="share">
+        <summary>Share</summary>
+        <div class="share-list">
+          <button type="button" id="share-app" hidden>Share with an app</button>
+          <button type="button" id="share-copy" hidden>Copy link</button>
+          <a href="mailto:?subject=LNX-xsp&amp;body=https%3A%2F%2Flinox-idk.github.io%2FLNX-xsp%2F">Email it to my PC</a>
+          <a href="https://wa.me/?text=https%3A%2F%2Flinox-idk.github.io%2FLNX-xsp%2F">WhatsApp</a>
+          <a href="https://t.me/share/url?url=https%3A%2F%2Flinox-idk.github.io%2FLNX-xsp%2F&amp;text=LNX-xsp">Telegram</a>
+          <a href="https://twitter.com/intent/tweet?url=https%3A%2F%2Flinox-idk.github.io%2FLNX-xsp%2F&amp;text=LNX-xsp">X</a>
+          <a href="https://www.reddit.com/submit?url=https%3A%2F%2Flinox-idk.github.io%2FLNX-xsp%2F&amp;title=LNX-xsp">Reddit</a>
+        </div>
+      </details>
+    </div>
   </div>
 </section>
 
@@ -55,7 +70,7 @@
     <p data-for="none">The answer shows here.</p>
     <div data-for="rtx" hidden>
       <p class="yes">Yes, with an RTX 20 series card or newer.</p>
-      <p>Measured with an earlier test build on an RTX 5060 Ti 8 GB and a Ryzen 5 9600X (Series S, 1080p, DLSS Quality): about 31 FPS, or 63 with frame generation.</p>
+      <p>See <a href="#performance">Performance</a> for the numbers from the test PC.</p>
     </div>
     <div data-for="gtx" hidden>
       <p class="no">No. GTX cards are not supported.</p>
@@ -74,6 +89,31 @@
     <li><b>Microsoft Edge WebView2</b> for the launcher's window. Windows 11 has it, and so do most Windows 10 PCs.</li>
     <li><b>A backup of your saves.</b> This is an experimental build.</li>
   </ul>
+</section>
+
+<section class="wrap" id="performance">
+  <h2>Performance</h2>
+  <p>Tested on an <b>NVIDIA RTX 5060 Ti 8 GB</b> with a <b>Ryzen 5 9600X</b> (6 cores).</p>
+  <p class="dim">These numbers come from older versions. 2.1.1 has not been measured yet.</p>
+  <table>
+    <caption>Series S profile</caption>
+    <thead><tr><th scope="col">Where</th><th scope="col">FPS</th><th scope="col">Frame gen</th><th scope="col">1% low</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Parking garage, 1080p, DLSS Quality</th><td>30–32</td><td>60–64</td><td>13</td></tr>
+      <tr><th scope="row">1440p, DLSS Performance (version 1.0.4)</th><td>~20</td><td>57–61</td><td>–</td></tr>
+    </tbody>
+  </table>
+  <table>
+    <caption>Series X profile, 1440p</caption>
+    <thead><tr><th scope="col">Where</th><th scope="col">FPS</th><th scope="col">Frame gen</th><th scope="col">1% low</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">On the boat</th><td>20</td><td>off</td><td>6</td></tr>
+      <tr><th scope="row">Prison corridor</th><td>25</td><td>50</td><td>7</td></tr>
+      <tr><th scope="row">Prison cell</th><td>24</td><td>off</td><td>4</td></tr>
+      <tr><th scope="row">City at night</th><td>~7</td><td>–</td><td>–</td></tr>
+    </tbody>
+  </table>
+  <p class="after">Video memory was 6.7 GB in the Series S test and 7.9 to 9.7 GB with Series X. That is at times more than the card has, which is where the very low 1% lows come from. No crash happened in any of these sessions.</p>
 </section>
 
 <section class="wrap" id="start">
@@ -104,6 +144,19 @@
   </figure>
 </section>
 
+<section class="wrap" id="new">
+  <h2 id="new-title">What's new in 2.1.1</h2>
+  <p class="dim" id="new-date">Released 26 Dec 2026.</p>
+  <ul class="needs" id="new-list">
+    <li><b>Smooth sun shadows with DLSS, FSR and XeSS:</b> the game's own anti-aliasing stays on while an upscaler runs. At 0 it made shadows grainy.</li>
+    <li><b>Stutters while driving into new places:</b> the game no longer waits for the graphics card to read a small table back. Not confirmed in the game yet.</li>
+    <li><b>Steadier:</b> a full recording queue no longer freezes the game, and pipelines written around a driver crash are built again.</li>
+    <li><b>Launcher:</b> pages for a mod menu of your own (Mods) and for the photos you took in the game (Photos), and a colour wheel for the light bar of a PlayStation controller, which lights up while you pick.</li>
+    <li><b>"Sharper textures with upscaler" works now</b>, on far trees too. Still off unless you choose it.</li>
+  </ul>
+  <p class="after"><a href="https://github.com/Linox-IDK/LNX-xsp/blob/main/docs/CHANGELOG.md">Every change in every version</a></p>
+</section>
+
 <section class="wrap" id="trouble">
   <h2>Something wrong?</h2>
   <details><summary>It stays at the menu on the first start</summary><p>The shaders are being built. Leave it running.</p></details>
@@ -113,6 +166,26 @@
   <details><summary>Your antivirus flags the zip</summary><p>A <code>Heur...Boxter</code> warning is a false positive of one BitDefender heuristic, which other antivirus programs repeat. The program is unsigned and hooks into the game. The source is public if you would rather build it yourself.</p></details>
   <h3>Still stuck? Bring your log</h3>
   <p>In the launcher, open Help &amp; tools, then Report a problem, and save the zip. Look through it for anything private, then share it on <a href="https://discord.gg/sogatech">Discord</a> or in a <a href="https://github.com/Linox-IDK/LNX-xsp/issues">GitHub issue</a>. Without a log nobody can tell what went wrong.</p>
+</section>
+
+<section class="wrap" id="downloads">
+  <h2>Downloads</h2>
+  <p class="total"><b id="total">1,123</b> downloads since the first release.</p>
+  <table>
+    <thead><tr><th scope="col">Version</th><th scope="col">Released</th><th scope="col">Downloads</th></tr></thead>
+    <tbody id="rows">
+      <tr><th scope="row">2.1.1</th><td>26 Dec 2026</td><td>26</td></tr>
+      <tr><th scope="row">2.1.0 <small>removed, it did not start</small></th><td>26 Dec 2026</td><td>17</td></tr>
+      <tr><th scope="row">1.2.0</th><td>15 Dec 2026</td><td>180</td></tr>
+      <tr><th scope="row">1.1.0 <small>pre-release</small></th><td>15 Dec 2026</td><td>85</td></tr>
+      <tr><th scope="row">1.0.5</th><td>14 Dec 2026</td><td>192</td></tr>
+      <tr><th scope="row">1.0.41</th><td>13 Dec 2026</td><td>149</td></tr>
+      <tr><th scope="row">1.0.4</th><td>13 Dec 2026</td><td>142</td></tr>
+      <tr><th scope="row">1.0.3</th><td>11 Dec 2026</td><td>202</td></tr>
+      <tr><th scope="row">1.0.2</th><td>11 Dec 2026</td><td>130</td></tr>
+    </tbody>
+  </table>
+  <p class="dim after" id="count-note">Counted on 27 Dec 2026. These are downloads of each version's zip, not people.</p>
 </section>
 </main>
 
