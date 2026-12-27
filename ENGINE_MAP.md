@@ -112,7 +112,7 @@ In a Linux cloud session: `cargo xwin test --target x86_64-pc-windows-msvc -p <c
 | `larp-gpu` | 399 | 9 | 15 |
 | `larp-hle` | 157 | 2 | 3 |
 | `larp-shader` | 131 | 0 | 4 |
-| `larp-game` | 69 | 1 | 0 |
+| `larp-game` | 70 | 1 | 0 |
 | `larp-formats` | 34 | 0 | 3 |
 | `larp (app)` | 26 | 0 | 0 |
 | `larp-loader` | 19 | 0 | 0 |
@@ -128,7 +128,6 @@ The failures, to check again on real Windows (Wine may be the cause; not establi
 - `larp-gpu`: five shader compile tests (`framewarp` two, `postfx`, `rt` two), `memwatch::the_system_answers`, `ramreport::a_pass_tells_the_heaps_apart`, `stallstacks::sample::a_look_finds`, `texheap::a_texture_that_must_fit`.
 - `larp-hle`: `jobtime::work_inside_work_counts_once`, `files::unbuffered_opens_for_reading_are_buffered_with_the_switch_only`.
 - `larp-game`: `prompts::font::the_host_font_outlines_every_label_character_within_its_advance`.
-- Building with `--features diagnostics` fails: `crates/larp-gpu/src/dlss.rs` defines `asked` twice.
 
 ## Order to rewrite
 

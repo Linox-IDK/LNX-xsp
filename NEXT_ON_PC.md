@@ -14,6 +14,8 @@ For the Claude session on the main PC. Written 27 Dec 2026 from a cloud session,
 
 - Crashes and annoyances: particle sprites at explosions, a missing part of a thing in the world, a playback device that cannot be set up, a save while another program holds the folder, the Sticky Keys question, the input method box, a shader failing over its cache file.
 - DLSS model chosen by the card (new).
+- FPS mode on by default, at max in the Low-end PC and Performance presets (new).
+- Launcher warnings before a start (new).
 - Less RAM: driver shader cache trimmed, console memory charged on first use.
 - Launcher: updates the package, says why the game crashed, restores a save, copies PC info, Website and Ko-fi buttons.
 
@@ -24,6 +26,8 @@ For the Claude session on the main PC. Written 27 Dec 2026 from a cloud session,
 - Log has `child guard:` and `audio: without a usable playback device`, neither says `not put in`.
 - Log line starting `NGX core` ends its preset part with `K (Quality) and K (Performance)` on RTX 20/30, `K (Quality) and M (Performance)` on RTX 40/50.
 - F10 > Upscaling > DLSS model shows `default (auto)`. Compare FPS and picture between auto and `M` on the same route.
+- FPS mode: F10 > Extras shows `default (on)`, the streets have fewer people and cars, `off` brings them back after a restart. Check that reflections and mirrors at their lowest are acceptable.
+- Launcher warnings: on your PC, Play should go straight in unless ReBAR is off or the driver is over 6 months old. Thresholds are in `launcher/app/src/warn.rs`.
 - Press Shift five times: no Sticky Keys question.
 - Load a save, save, restart, load.
 - Big explosions, a long drive.
@@ -51,7 +55,7 @@ After step 1. Raise `LNX_VERSION` in `crates/larp-gpu/src/overlay.rs`, move "Not
 ## Later, bigger
 
 - **Tuning from recorded play (PGO).** Build with `-Cprofile-generate`, play several places, merge with `llvm-profdata`, build with `-Cprofile-use`. Vodka's `scripts/build-release.ps1` warns that rustc 1.98 (LLVM 22) can stall on Fat LTO with PGO, which is our toolchain.
-- **Draw distance setting.** We have `LNX_FPS_MODE` (F10 > Extras: fewer people and cars, cheaper shadows and reflections) but no draw distance control, and no preset turns FPS mode on. Vodka's presets lower draw distance, crowds and traffic; their own test on 6 cores: 74 FPS in place of about 60.
+- **Draw distance setting.** We have FPS mode (fewer people and cars, cheaper shadows and reflections) but no draw distance control. Vodka's presets lower draw distance, crowds and traffic; their own test on 6 cores: 74 FPS in place of about 60.
 - **Crash reports players agree to send.** Vodka collects them through a small relay, so they see crashes from many PCs. Ask first, show what is sent, send nothing without a yes.
 
 ## Else worth a look
@@ -62,11 +66,10 @@ From Vodka Continued 1.1.2. Seen in their notes; none of these was checked again
 - Freezes and loading: one second of shader waiting shared by a whole frame; a finished shader shown before it is written to disk; a waiter for upload memory woken at once.
 - A title screen exit over one missing check (their pull 206).
 - Switches on by default there, whose names our code does not have (some may be done otherwise here): `LARP_ALIAS_LET_GO`, `LARP_COALESCE_LIST_BARRIERS`, `LARP_COALESCE_MIXED_BARRIERS`, `LARP_TRANSITION_RUNS`, `LARP_DLSS_MASK_COMBINE`, `LARP_GPU_DETILE`, `LARP_RESET_TARGET_VIEWS`, `LARP_RESIDENCY_ALIAS_POOL`, `LARP_RR_IN_ORDER`, `LARP_RR_PREWARM_SR`, `LARP_RR_SPECULAR_MOTION`, `LARP_UHD_PACK`.
-- Features: deeper raw reflections, full-detail reflections, XeSS frame generation, AMD Anti-Lag 2, the FSR frame generation car smear fix, launcher warnings for risky drivers and low RAM.
+- Features: deeper raw reflections, full-detail reflections, XeSS frame generation, AMD Anti-Lag 2, the FSR frame generation car smear fix.
 
 ## Small things
 
-- `--features diagnostics` does not build: `dlss.rs` defines `asked` twice.
 - 12 tests fail under Wine (list in `ENGINE_MAP.md`); run them on Windows.
 - `CONTRIBUTING.md` still says `LARP_` for new switches.
 - Comments in the code that say "off unless set" are often wrong: `apps/larp/src/defaults.rs` turns many of them on. Look there for what is really on.
