@@ -15,7 +15,9 @@ For the Claude session on the main PC. Written 27 Dec 2026 from a cloud session,
 - Crashes and annoyances: particle sprites at explosions, a missing part of a thing in the world, a playback device that cannot be set up, a save while another program holds the folder, the Sticky Keys question, the input method box, a shader failing over its cache file.
 - DLSS model chosen by the card (new).
 - FPS mode on by default, at max in the Low-end PC and Performance presets (new).
-- Launcher warnings before a start (new).
+- Launcher warnings before a start, with one stick of RAM as Extreme; the same list in Check this PC (new).
+- `play.log` rewritten to be read: a header about the PC and build, every line timed, how the run ended (new).
+- Documentation for all of this is on `claude/docs-4fik2d`: merge it into this branch when you are happy. The website is unchanged.
 - Built for newer processors, and the title's graphics heap kept in video memory (new).
 - Less RAM: driver shader cache trimmed, console memory charged on first use.
 - Launcher: updates the package, says why the game crashed, restores a save, copies PC info, Website and Ko-fi buttons.
@@ -29,6 +31,9 @@ For the Claude session on the main PC. Written 27 Dec 2026 from a cloud session,
 - F10 > Upscaling > DLSS model shows `default (auto)`. Compare FPS and picture between auto and `M` on the same route.
 - FPS mode: F10 > Extras shows `default (on)`, the streets have fewer people and cars, `off` brings them back after a restart. Check that reflections and mirrors at their lowest are acceptable.
 - Launcher warnings: on your PC, Play should go straight in unless ReBAR is off or the driver is over 6 months old. Thresholds are in `launcher/app/src/warn.rs`.
+- The log: it opens with `this run:`, has your processor and RAM right, and ends with `how it ended:`. Close the game once normally and once from Task Manager.
+- While shaders build at the start, the launcher shows how many are left (it could not before).
+- Check this PC lists the warnings. If you can, start once with one stick of RAM, or ask someone who has one.
 - Press Shift five times: no Sticky Keys question.
 - Load a save, save, restart, load.
 - Big explosions, a long drive.
@@ -68,7 +73,6 @@ From Vodka Continued 1.1.2. Seen in their notes; none of these was checked again
 ## Small things
 
 - 12 tests fail under Wine (list in `ENGINE_MAP.md`); run them on Windows.
-- `CONTRIBUTING.md` still says `LARP_` for new switches.
 - Comments in the code that say "off unless set" are often wrong: `apps/larp/src/defaults.rs` turns many of them on. Look there for what is really on.
 
 ## Waiting on you
