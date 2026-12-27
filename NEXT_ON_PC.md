@@ -16,6 +16,7 @@ For the Claude session on the main PC. Written 27 Dec 2026 from a cloud session,
 - DLSS model chosen by the card (new).
 - FPS mode on by default, at max in the Low-end PC and Performance presets (new).
 - Launcher warnings before a start (new).
+- Built for newer processors, and the title's graphics heap kept in video memory (new).
 - Less RAM: driver shader cache trimmed, console memory charged on first use.
 - Launcher: updates the package, says why the game crashed, restores a save, copies PC info, Website and Ko-fi buttons.
 
@@ -33,24 +34,20 @@ For the Claude session on the main PC. Written 27 Dec 2026 from a cloud session,
 - Big explosions, a long drive.
 - Launcher: restore a save on a copy of your saves first.
 
-## Step 2: build with the newer processor instructions
+## Step 2: the two new speed changes
 
-The published 2.1.1 was built without them: its `larp.exe` has 82 BMI2 shifts, a cloud build with `-C target-cpu=x86-64-v3` has 2035. Vodka Continued builds with it.
+Both are on now. Neither has been measured.
 
-- Set it for the program's release build only, in `.cargo/config.toml` under `[target.x86_64-pc-windows-msvc]` as `rustflags`, or in the build step before `launcher/package.ps1`. A `RUSTFLAGS` variable overrides the file.
-- Such a program does not start on a processor without AVX2. Say so in the README's requirements.
-- It compiled in the cloud. Measure FPS before and after; the gain is not known.
+- **Newer processor instructions** (`.cargo/config.toml`, x86-64-v3). A `RUSTFLAGS` variable on your PC replaces the file, so clear it before a release build. Check FPS against 2.1.1 on the same route. A processor without AVX2 cannot run the program.
+- **The 174 MB kept in video memory** (`LNX_TITLE_HEAP_HIGH`). The log says `the title's graphics heap is kept at HIGH`. It only matters with the card nearly full: compare there, with `LNX_TITLE_HEAP_HIGH=0` and without. Vodka saw 47 FPS become 61 in their run.
 
-## Step 3: keep the game's per-frame data on a full card
+## Step 3: a tester
 
-`Host::uav_buffer_in_heap` (`crates/larp-gpu/src/host.rs`) gives the fed copy of the title's graphics heap (about 174 MB, `shadow.rs` `fed_copy`) `Priority::Elevated`, below render targets and card heaps. Vodka Continued raises this one heap to `D3D12_RESIDENCY_PRIORITY_HIGH`, after Darner pull request 1180 by Baphomet: on a nearly full card Windows had moved it to system memory, 47 FPS in place of 61 in their run.
-
-- Rewrite it our way, with an `LNX_` switch and a test, and credit them in `docs/CREDITS.md`.
-- Measure with the card nearly full.
+Ask for the FPS in the same place before and after, the processor, the card, and `play.log`.
 
 ## Step 4: release
 
-After step 1. Raise `LNX_VERSION` in `crates/larp-gpu/src/overlay.rs`, move "Not released yet" in the changelog under the number, build, package, publish.
+After the tests. Add AVX2 to the website's requirements (`docs/tutorial.html`; it is live and still describes 2.1.1). Raise `LNX_VERSION` in `crates/larp-gpu/src/overlay.rs`, move "Not released yet" in the changelog under the number, build, package, publish.
 
 ## Later, bigger
 

@@ -15,6 +15,8 @@ Not tried on Windows or in the game: built and tested in the cloud.
 - Launcher on Linux: it starts, with settings, presets, keys, logs and reports. The game itself starts on Windows only.
 
 ### Changed
+- The program is built for processors with AVX2, BMI2 and FMA (x86-64-v3). It does not start on older ones; the launcher says so before a start, and itself still runs on them.
+- The card's copy of the title's graphics heap (about 174 MB, read by every frame) is kept in video memory as firmly as the render targets, so a nearly full card does not move it to the PC's memory. `LNX_TITLE_HEAP_HIGH=0` turns it off.
 - FPS mode is on by default (`LNX_FPS_MODE=1`): about 60 % of the people and cars, local shadows, reflections and mirrors at their lowest, small objects not drawn. F10 > Extras > FPS mode > off brings all of it back. The Low-end PC and Performance presets set it to max (about a third), Quality and PS5 Pro set it off.
 - DLSS picks its model by your card (new default, `Auto` in F10 > Upscaling > DLSS model): K on RTX 20 and 30, which pay more for M and L than they give back; on RTX 40 and newer K up to Balanced, M for Performance, L for Ultra Performance. Before, every card got M in every mode. A model you pick is still used as picked. `LNX_DLSS_AUTO=0` gives M again where nothing is picked.
 

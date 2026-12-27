@@ -109,7 +109,7 @@ In a Linux cloud session: `cargo xwin test --target x86_64-pc-windows-msvc -p <c
 
 | Part | Pass | Fail | Skipped |
 |---|---:|---:|---:|
-| `larp-gpu` | 399 | 9 | 15 |
+| `larp-gpu` | 403 | 9 | 15 |
 | `larp-hle` | 157 | 2 | 3 |
 | `larp-shader` | 131 | 0 | 4 |
 | `larp-game` | 70 | 1 | 0 |
