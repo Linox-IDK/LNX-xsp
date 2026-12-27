@@ -727,8 +727,8 @@ pub const SETTINGS: &[Setting] = &[
         key: "fps_mode",
         page: Page::Extras,
         label: "FPS mode",
-        about: "For more frames a second (LNX_FPS_MODE): fewer people and cars, local shadows, reflections and mirrors at their lowest, small objects not drawn. On: 60 % of people and cars. Max: 35 % of people, 40 % of cars. An option you set yourself stays. Takes effect at the next start.",
-        target: Target::Switch("LNX_FPS_MODE", &["0", "1", "2"], "off"),
+        about: "For more frames a second (LNX_FPS_MODE), on unless you turn it off: fewer people and cars, local shadows, reflections and mirrors at their lowest, small objects not drawn. On: 60 % of people and cars. Max: 35 % of people, 40 % of cars. An option you set yourself stays. Takes effect at the next start.",
+        target: Target::Switch("LNX_FPS_MODE", &["0", "1", "2"], "on"),
         choices: &[c("off", 0.0), c("on", 1.0), c("max", 2.0)],
         when: When::Now,
         env: None,
@@ -1543,6 +1543,13 @@ mod fps_tests {
         assert_eq!(fps_factors(Some(" 2 ")), Some((0.35, 0.4)));
         assert_eq!(fps_option("mirror_quality"), Some(0.0));
         assert_eq!(fps_option("tree_quality"), None);
+    }
+
+    #[test]
+    fn fps_mode_is_on_unless_turned_off() {
+        let s = super::SETTINGS.iter().find(|s| s.key == "fps_mode").unwrap();
+        let super::Target::Switch(_, _, from) = s.target else { panic!("not a switch") };
+        assert_eq!(from, "on");
     }
 }
 

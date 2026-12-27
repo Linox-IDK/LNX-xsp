@@ -90,6 +90,7 @@ No crash happened in any of these sessions.
 | Frame generation: one graphics-queue submit or present at a time (avoids a driver crash) | LarpCity | `LARP_GRAPHICS_QUEUE_LOCK=1` | on |
 | Streamed texture detail steps down while VRAM stays full and back up when there is room (8 GB cards) | MiniXS | `LARP_DYNAMIC_VRAM=1` | off (it blurred cars and nearby textures) |
 | "Fit video memory": less empty space held on the card, then distant textures one level lower, never the nearest | this fork | `LNX_VRAM_FIT=0` turns it off, `1` on for any card | on for cards under 10 GB |
+| FPS mode: fewer people and cars, local shadows, reflections and mirrors at their lowest | VIctory Bogdy's idea, this fork | `LNX_FPS_MODE=0` off, `2` max (F10 > Extras) | on |
 | Less RAM: the driver's shader cache out of the working set, the console's memory charged as it is used | larp-more-better, this fork | `LARP_DRIVER_CACHE_TRIM=0`, `LARP_XMEM_LAZY_COMMIT=0` | on |
 | Less RAM: free memory goes back to Windows after a load, shaders are kept compressed, and only the pipeline variants really drawn are made at the start | this fork | `LNX_HEAP_TIDY=0`, `LNX_SHADER_PACK=0`, `LNX_DRAWN_VARIANTS=0` | on |
 | Sharper textures under DLSS/FSR (texture LOD bias from the render scale) | Vodka | `LARP_MIP_BIAS=auto-soft` (or `auto`, or a number) | off |

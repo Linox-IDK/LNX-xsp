@@ -26,7 +26,7 @@
 
 /// The switch set of the best four-lap flight (F17), less its preference
 /// (`BORDERLESS`, `NO_VIGNETTE`), tooling (`DRIVE_*`, `MOUSE_CAPTURE`) and
-/// report-only switches. Names without the `LARP_` prefix.
+/// report-only switches. Names without the `LARP_` prefix, ours whole (`LNX_`).
 // GIMZZY: BULK_CORES and the record side's core reserve are opt-in (on a 13900KF they
 // bound the render thread to cores 6-15 and the job pools to 0-5). HEAP_AHEAD is on as in 3.0.0 (fewer stutters; DILIH
 // measured memory growing 100-120 MB a minute with it).
@@ -99,7 +99,14 @@ const DEFAULTS: &[(&str, &str)] = &[
     ("DRIVER_CACHE_TRIM", "1"),
     // The console's physical memory charged as it is first mapped, not at allocation.
     ("XMEM_LAZY_COMMIT", "1"),
+    // FPS mode: fewer people and cars, cheaper shadows and reflections. F10 > Extras turns it off.
+    ("LNX_FPS_MODE", "1"),
 ];
+
+/// The variable a name of [`DEFAULTS`] stands for: one of ours is written whole.
+fn variable(name: &str) -> String {
+    if name.starts_with("LNX_") { name.to_owned() } else { format!("LARP_{name}") }
+}
 
 /// Names whose parser takes `0` or `off` as off with a warning ("none of
 /// report and 1; off"): a user's `0`/`off` is removed so the switch is
@@ -144,7 +151,7 @@ pub fn apply() -> Applied {
         .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "off" | "0"));
     let (mut defaulted, mut kept, mut cleared) = (Vec::new(), Vec::new(), Vec::new());
     for &(name, value) in DEFAULTS {
-        let var = format!("LARP_{name}");
+        let var = variable(name);
         match std::env::var_os(&var) {
             None if off => {}
             None => {
@@ -197,5 +204,17 @@ fn list(names: &[String]) -> String {
 pub fn say(applied: &Applied) {
     if let Some(line) = &applied.line {
         tracing::info!("{line}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fps_mode_is_a_default_under_its_own_name() {
+        assert!(DEFAULTS.contains(&("LNX_FPS_MODE", "1")));
+        assert_eq!(variable("LNX_FPS_MODE"), "LNX_FPS_MODE");
+        assert_eq!(variable("HEAP_AHEAD"), "LARP_HEAP_AHEAD");
     }
 }
