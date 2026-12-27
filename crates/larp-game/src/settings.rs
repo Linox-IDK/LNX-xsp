@@ -1106,9 +1106,9 @@ pub const SETTINGS: &[Setting] = &[
         key: "dlss_model",
         page: Page::Upscaling,
         label: "DLSS model",
-        about: "Which DLSS model upscales. Try another if thin wires glow or smear. Takes effect at the next start.",
-        target: Target::Switch("LARP_DLSS_PRESET", &["M", "K", "J", "L"], "M"),
-        choices: &[c("M", 0.0), c("K", 1.0), c("J", 2.0), c("L", 3.0)],
+        about: "Which DLSS model upscales. Auto picks by your card and mode: K on RTX 20 and 30; on newer cards K, M for Performance, L for Ultra Performance. Try another if thin wires glow or smear. Takes effect at the next start.",
+        target: Target::Switch("LARP_DLSS_PRESET", &["M", "K", "J", "L", "auto"], "auto"),
+        choices: &[c("auto", 4.0), c("M", 0.0), c("K", 1.0), c("J", 2.0), c("L", 3.0)],
         when: When::Now,
         env: None,
     },
@@ -1543,5 +1543,24 @@ mod fps_tests {
         assert_eq!(fps_factors(Some(" 2 ")), Some((0.35, 0.4)));
         assert_eq!(fps_option("mirror_quality"), Some(0.0));
         assert_eq!(fps_option("tree_quality"), None);
+    }
+}
+
+#[cfg(test)]
+mod dlss_model_tests {
+    use super::{SETTINGS, Target};
+
+    #[test]
+    fn the_dlss_model_is_auto_unless_picked_and_old_picks_keep_their_meaning() {
+        let s = SETTINGS.iter().find(|s| s.key == "dlss_model").unwrap();
+        let Target::Switch(var, values, from) = s.target else { panic!("not a switch") };
+        assert_eq!((var, from), ("LARP_DLSS_PRESET", "auto"));
+        // A pick is saved as its number: these four must stay what they were.
+        for (text, number) in [("M", 0), ("K", 1), ("J", 2), ("L", 3), ("auto", 4)] {
+            let choice = s.choices.iter().find(|c| c.text == text).unwrap();
+            assert_eq!(choice.value as usize, number, "{text}");
+            assert_eq!(values[number], text);
+        }
+        assert_eq!(s.choices[0].text, "auto", "offered first");
     }
 }

@@ -13,6 +13,9 @@ Not tried on Windows or in the game: built and tested in the cloud.
 - Less RAM, after larp-more-better (off with `=0`; not measured here): the graphics driver's shader cache is taken out of the game's working set, pausing while pipelines are made (`LARP_DRIVER_CACHE_TRIM`), and the console's physical memory is charged as the game first maps it, not all at once (`LARP_XMEM_LAZY_COMMIT`).
 - Launcher on Linux: it starts, with settings, presets, keys, logs and reports. The game itself starts on Windows only.
 
+### Changed
+- DLSS picks its model by your card (new default, `Auto` in F10 > Upscaling > DLSS model): K on RTX 20 and 30, which pay more for M and L than they give back; on RTX 40 and newer K up to Balanced, M for Performance, L for Ultra Performance. Before, every card got M in every mode. A model you pick is still used as picked. `LNX_DLSS_AUTO=0` gives M again where nothing is picked.
+
 ### Fixed
 - A shader no longer fails over its cache: a half-written file left by closing the game during a build, or an antivirus program holding an entry that was just written, is passed over. Where the cache cannot be written at all, the error now says where and why. Nothing is built again.
 - With "Dynamic texture budget" on (or the 8 GB memory preset, which turns it on), a full texture pool while the game loads an area is now lent room, as with a budget lowered by hand, not refused. A refused hand-out could end the game with `0x80000003`.

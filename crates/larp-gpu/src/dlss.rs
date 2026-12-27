@@ -364,10 +364,6 @@ const DLSS_MV_LOW_RES: i32 = 1 << 1;
 const DLSS_MV_JITTERED: i32 = 1 << 2;
 const DLSS_DEPTH_INVERTED: i32 = 1 << 3;
 const DLSS_AUTO_EXPOSURE: i32 = 1 << 6;
-/// `NVSDK_NGX_DLSS_Hint_Render_Preset_K`: the transformer model's default
-/// for DLAA, Quality and Balanced.
-const PRESET_M: u32 = 13;
-
 /// `NVSDK_NGX_SUCCEED`.
 pub(crate) fn succeeded(result: u32) -> bool {
     result & 0xFFF0_0000 != 0xBAD0_0000
@@ -536,7 +532,7 @@ pub(crate) struct Ngx {
     pub(crate) evaluate: EvaluateFeature,
     pub(crate) release: ReleaseFeature,
     pub(crate) layout: Layout,
-    preset: u32,
+    presets: crate::dlssmodel::Hints,
     negate_jitter: bool,
     /// Ray reconstruction is there (the capability parameters say so), and
     /// its preset (`LARP_DLSS_RR_PRESET`).
@@ -675,21 +671,11 @@ fn probe(allocate: GetParams, destroy: DestroyParams) -> Option<Layout> {
     None
 }
 
-/// The preset asked (`LARP_DLSS_PRESET`: a letter or the number), else M.
-fn preset() -> u32 {
-    match std::env::var("LARP_DLSS_PRESET") {
-        Ok(v) => {
-            let v = v.trim();
-            match v.parse::<u32>() {
-                Ok(n) => n,
-                Err(_) => match v.to_ascii_uppercase().as_bytes() {
-                    [c @ b'A'..=b'O'] => u32::from(c - b'A') + 1,
-                    _ => PRESET_M,
-                },
-            }
-        }
-        Err(_) => PRESET_M,
-    }
+/// The models asked for (`crate::dlssmodel`).
+fn presets() -> crate::dlssmodel::Hints {
+    let asked = std::env::var("LARP_DLSS_PRESET").ok();
+    let by_card = !std::env::var("LNX_DLSS_AUTO").is_ok_and(|v| v.trim() == "0");
+    crate::dlssmodel::hints(asked.as_deref(), by_card, crate::vendor::device_id())
 }
 
 /// `LARP_DLSS_RR_PRESET`: ray reconstruction's model (`default`, `d`, `e`,
@@ -817,7 +803,7 @@ pub(crate) fn prepare_on(device: &windows::Win32::Graphics::Direct3D12::ID3D12De
             model.as_deref().unwrap_or("none: LARP_DLSS_PATH unset")
         ));
     }
-    let preset = preset();
+    let presets = presets();
     let negate_jitter = std::env::var("LARP_DLSS_JITTER").as_deref() == Ok("negate");
     let rr_why = if rr_old_driver.is_some_and(|v| v != 0) {
         Some("DLSS Ray Reconstruction needs a newer driver".to_owned())
@@ -846,15 +832,16 @@ pub(crate) fn prepare_on(device: &windows::Win32::Graphics::Direct3D12::ID3D12De
         evaluate,
         release,
         layout,
-        preset,
+        presets,
         negate_jitter,
         rr: rr_why.is_none(),
         rr_preset,
     });
     Ok(format!(
-        "NGX core {core}, model folder {}, preset {}, parameter maps with {}{}; {}",
+        "NGX core {core}, model folder {}, preset {} (Quality) and {} (Performance), parameter maps with {}{}; {}",
         model.as_deref().unwrap_or("none (the program's own)"),
-        preset_name(preset),
+        preset_name(presets[1]),
+        preset_name(presets[3]),
         layout.name,
         if negate_jitter { ", jitter negated (LARP_DLSS_JITTER=negate)" } else { "" },
         match &rr_why {
@@ -1319,9 +1306,9 @@ fn make_feature(
             c"DLSS.Hint.Render.Preset.UltraQuality",
         ]
     };
-    let preset = if rr { ngx.rr_preset } else { ngx.preset };
-    for hint in hints {
-        map.set_u32(hint, preset);
+    let models = if rr { [ngx.rr_preset; 6] } else { ngx.presets };
+    for (hint, model) in hints.into_iter().zip(models) {
+        map.set_u32(hint, model);
     }
     let mut handle = std::ptr::null_mut();
     // (What the feature takes of the card is in no pool of the account:
@@ -1347,7 +1334,7 @@ fn make_feature(
         render = format_args!("{}x{}", render[0], render[1]),
         output = format_args!("{}x{}", output[0], output[1]),
         perf_quality = quality,
-        preset = preset_name(preset),
+        preset = preset_name(models[crate::dlssmodel::slot(quality)]),
         flags = format_args!("{flags:#x}"),
         ray_reconstruction = rr,
         "DLSS: feature made"
