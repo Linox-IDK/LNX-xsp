@@ -1,0 +1,77 @@
+# What to do next, on the PC
+
+For the Claude session on the main PC. Written 27 Dec 2026 from a cloud session, which could build and test under Wine but never ran the game. Read `ENGINE_MAP.md` too.
+
+## Before anything
+
+1. Unpushed work on the PC goes to its own branch first.
+2. Then `git fetch origin claude/zen-dirac-4fik2d`. That branch holds the work below; `main` is release 2.1.1.
+3. Do not push to `main`, open a pull request or release unless asked. `docs/` on the branch is the live website.
+
+## Waiting on the branch, not in any release
+
+`git log origin/main..HEAD` has each one.
+
+- Crashes and annoyances: particle sprites at explosions, a missing part of a thing in the world, a playback device that cannot be set up, a save while another program holds the folder, the Sticky Keys question, the input method box, a shader failing over its cache file.
+- DLSS model chosen by the card (new).
+- Less RAM: driver shader cache trimmed, console memory charged on first use.
+- Launcher: updates the package, says why the game crashed, restores a save, copies PC info, Website and Ko-fi buttons.
+
+**Players on 2.1.1 have none of this.**
+
+## Step 1: try it in the game
+
+- Log has `child guard:` and `audio: without a usable playback device`, neither says `not put in`.
+- Log line starting `NGX core` ends its preset part with `K (Quality) and K (Performance)` on RTX 20/30, `K (Quality) and M (Performance)` on RTX 40/50.
+- F10 > Upscaling > DLSS model shows `default (auto)`. Compare FPS and picture between auto and `M` on the same route.
+- Press Shift five times: no Sticky Keys question.
+- Load a save, save, restart, load.
+- Big explosions, a long drive.
+- Launcher: restore a save on a copy of your saves first.
+
+## Step 2: build with the newer processor instructions
+
+The published 2.1.1 was built without them: its `larp.exe` has 82 BMI2 shifts, a cloud build with `-C target-cpu=x86-64-v3` has 2035. Vodka Continued builds with it.
+
+- Set it for the program's release build only, in `.cargo/config.toml` under `[target.x86_64-pc-windows-msvc]` as `rustflags`, or in the build step before `launcher/package.ps1`. A `RUSTFLAGS` variable overrides the file.
+- Such a program does not start on a processor without AVX2. Say so in the README's requirements.
+- It compiled in the cloud. Measure FPS before and after; the gain is not known.
+
+## Step 3: keep the game's per-frame data on a full card
+
+`Host::uav_buffer_in_heap` (`crates/larp-gpu/src/host.rs`) gives the fed copy of the title's graphics heap (about 174 MB, `shadow.rs` `fed_copy`) `Priority::Elevated`, below render targets and card heaps. Vodka Continued raises this one heap to `D3D12_RESIDENCY_PRIORITY_HIGH`, after Darner pull request 1180 by Baphomet: on a nearly full card Windows had moved it to system memory, 47 FPS in place of 61 in their run.
+
+- Rewrite it our way, with an `LNX_` switch and a test, and credit them in `docs/CREDITS.md`.
+- Measure with the card nearly full.
+
+## Step 4: release
+
+After step 1. Raise `LNX_VERSION` in `crates/larp-gpu/src/overlay.rs`, move "Not released yet" in the changelog under the number, build, package, publish.
+
+## Later, bigger
+
+- **Tuning from recorded play (PGO).** Build with `-Cprofile-generate`, play several places, merge with `llvm-profdata`, build with `-Cprofile-use`. Vodka's `scripts/build-release.ps1` warns that rustc 1.98 (LLVM 22) can stall on Fat LTO with PGO, which is our toolchain.
+- **Draw distance setting.** We have `LNX_FPS_MODE` (F10 > Extras: fewer people and cars, cheaper shadows and reflections) but no draw distance control, and no preset turns FPS mode on. Vodka's presets lower draw distance, crowds and traffic; their own test on 6 cores: 74 FPS in place of about 60.
+- **Crash reports players agree to send.** Vodka collects them through a small relay, so they see crashes from many PCs. Ask first, show what is sent, send nothing without a yes.
+
+## Else worth a look
+
+From Vodka Continued 1.1.2. Seen in their notes; none of these was checked against our code.
+
+- Picture: shader data read from the frame's own copy (their pull 262), geometry read as zeros (259), more room for views in busy scenes.
+- Freezes and loading: one second of shader waiting shared by a whole frame; a finished shader shown before it is written to disk; a waiter for upload memory woken at once.
+- A title screen exit over one missing check (their pull 206).
+- Switches on by default there, whose names our code does not have (some may be done otherwise here): `LARP_ALIAS_LET_GO`, `LARP_COALESCE_LIST_BARRIERS`, `LARP_COALESCE_MIXED_BARRIERS`, `LARP_TRANSITION_RUNS`, `LARP_DLSS_MASK_COMBINE`, `LARP_GPU_DETILE`, `LARP_RESET_TARGET_VIEWS`, `LARP_RESIDENCY_ALIAS_POOL`, `LARP_RR_IN_ORDER`, `LARP_RR_PREWARM_SR`, `LARP_RR_SPECULAR_MOTION`, `LARP_UHD_PACK`.
+- Features: deeper raw reflections, full-detail reflections, XeSS frame generation, AMD Anti-Lag 2, the FSR frame generation car smear fix, launcher warnings for risky drivers and low RAM.
+
+## Small things
+
+- `--features diagnostics` does not build: `dlss.rs` defines `asked` twice.
+- 12 tests fail under Wine (list in `ENGINE_MAP.md`); run them on Windows.
+- `CONTRIBUTING.md` still says `LARP_` for new switches.
+- Comments in the code that say "off unless set" are often wrong: `apps/larp/src/defaults.rs` turns many of them on. Look there for what is really on.
+
+## Waiting on you
+
+- The wallpaper picture for the website's tutorial page.
+- Your own work on larp-more-better's two other features, and the GitHub mirror talk.

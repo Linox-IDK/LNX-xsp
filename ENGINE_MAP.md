@@ -4,6 +4,8 @@ For whoever works on this next, a Claude on the main PC included: what each part
 
 ## Read this first
 
+- **What to do next** is in `NEXT_ON_PC.md`, beside this file.
+
 - **Branches.** Work is on `claude/zen-dirac-4fik2d`. `main` is release 2.1.1. Do not push to `main`, open a pull request or make a release unless asked.
 - **Not in any release, not run in the game yet:** the branch's six engine fixes (particle sprite limits, Sticky Keys, save retry, no input method box, missing-part crash, audio device stall) and its RAM changes and launcher features. `git log origin/main..HEAD` lists them.
 - **Unpushed work on the main PC:** commit it to its own branch before pulling this one.
@@ -107,10 +109,10 @@ In a Linux cloud session: `cargo xwin test --target x86_64-pc-windows-msvc -p <c
 
 | Part | Pass | Fail | Skipped |
 |---|---:|---:|---:|
-| `larp-gpu` | 392 | 9 | 15 |
+| `larp-gpu` | 399 | 9 | 15 |
 | `larp-hle` | 157 | 2 | 3 |
 | `larp-shader` | 131 | 0 | 4 |
-| `larp-game` | 68 | 1 | 0 |
+| `larp-game` | 69 | 1 | 0 |
 | `larp-formats` | 34 | 0 | 3 |
 | `larp (app)` | 26 | 0 | 0 |
 | `larp-loader` | 19 | 0 | 0 |
