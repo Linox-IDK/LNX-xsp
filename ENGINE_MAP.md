@@ -9,6 +9,7 @@ For whoever works on this next, a Claude on the main PC included: what each part
 - **Unpushed work on the main PC:** commit it to its own branch before pulling this one.
 - **`docs/` on this branch is the live website.** Anything pushed there is published.
 - **Game build supported:** 1.0.2.1 (BLAKE3 starts `b99f876b74d4a77f`). Patches of the game's code check the hash and the bytes first. Keep it that way.
+- **Shader rebuilds:** the translator's sources and `crates/larp-gpu/src/shader_cache.rs` are part of the shader cache's key. Any edit there, a comment included, makes every player build shaders again (about half an hour). Gather such changes and ship them together.
 - **No game files, keys or private paths in the repository.**
 - Many files use CRLF line endings. Keep what a file has.
 
@@ -116,8 +117,8 @@ In a Linux cloud session: `cargo xwin test --target x86_64-pc-windows-msvc -p <c
 | `larp-core` | 12 | 0 | 0 |
 | `larp-simd` | 9 | 0 | 0 |
 | `larp-deflate` | 1 | 0 | 0 |
-| `larp-pipeline` | 0 | 0 | 0 |
-| `larp-pe` | 0 | 0 | 0 |
+| `larp-pipeline` | 7 | 0 | 0 |
+| `larp-pe` | 3 | 0 | 0 |
 | `larp-tracy` | 0 | 0 | 0 |
 
 The failures, to check again on real Windows (Wine may be the cause; not established):
@@ -133,7 +134,7 @@ One part at a time, the game still running after each. Small parts that tests ca
 
 | Step | Parts | Can be judged by | Why here |
 |---|---|---|---|
-| 1 | `larp-pipeline`, `larp-pe`, `larp-deflate` | tests (to be written for the first two) | tiny, few callers |
+| 1 (done) | `larp-pipeline` rewritten; `larp-pe` given tests and left as it was; `larp-deflate` is a thin wrapper, nothing to do | tests | tiny, few callers |
 | 2 | `larp-core`, `larp-simd`, `larp-tracy` | tests | small, self-contained |
 | 3 | `larp-formats`, one codec or layout at a time | tests against the old code's output | pure data in, data out |
 | 4 | `larp-hle` modules, one at a time: saves, files, input, audio | tests, then the game | clear edges |
@@ -141,6 +142,8 @@ One part at a time, the game still running after each. Small parts that tests ca
 | 6 | `larp-shader`, then `larp-gpu` area by area | the game, side by side with the old picture | largest; players rebuild shaders |
 
 For each part: write tests against the old code until they pass, rewrite, run the same tests, then play.
+
+Waiting for the next change that rebuilds shaders anyway: in `shader_cache.rs`, use the translated bytes directly, so a cache that cannot be written (disk full) no longer fails the shader.
 
 ## To check in the game
 
