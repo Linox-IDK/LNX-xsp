@@ -187,6 +187,20 @@ if ($env:LARP_NO_REBAR_CHECK -ne '1') {
     catch { }
 }
 
+# The log's last lines say how the run ended, in words: the exit number alone tells a reader little.
+function Add-Ending([int]$code, [TimeSpan]$ran, [string]$meaning) {
+    $how = if ($code -eq 0) { 'the game closed normally' } elseif ($code -eq -1073741510) { 'the game''s window was closed' }
+        elseif ($code -eq 199) { 'the game closed to start again (asked in the F10 menu)' } else { 'THE GAME CRASHED or stopped with an error' }
+    $lines = @(
+        ''
+        "how it ended: $how"
+        "  ended    : $((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm:ss')) UTC, after $([int][Math]::Floor($ran.TotalMinutes)) min $($ran.Seconds) s"
+        "  exit code: $code (0x$('{0:X8}' -f $code))"
+    )
+    if ($meaning) { $lines += "  meaning  : $($meaning -replace "`n", "`n             ")" }
+    Add-Content -LiteralPath $log -Value $lines
+}
+
 # Exit code 199 is F10 > Misc > Restart now: start the game again.
 do {
     # The saves and settings, copied before each start; the last 5 copies are kept.
@@ -220,6 +234,7 @@ do {
             Select-Object -Skip 10 | Remove-Item -Force
     }
     catch { Write-Host "keeping the last log failed: $($_.Exception.Message)" -ForegroundColor Yellow }
+$since = Get-Date
 $p = Start-Process -FilePath (Join-Path $bin 'larp.exe') -ArgumentList $args_ -NoNewWindow -PassThru `
     -RedirectStandardOutput $log -RedirectStandardError "$log.err"
 $null = $p.Handle
@@ -228,6 +243,9 @@ Get-Content "$log.err" | Add-Content $log
 Remove-Item -LiteralPath "$log.err"
 Write-Host "exit $($p.ExitCode)"
     $again = $p.ExitCode -eq 199
+    $ran = (Get-Date) - $since
+    # A run that ended badly gets its last lines below, once the reason is worked out.
+    if ($p.ExitCode -in 0, 199, -1073741510) { Add-Ending $p.ExitCode $ran '' }
     if ($again) { Copy-Item -LiteralPath $log -Destination (Join-Path $logs 'play-before-restart.log') -Force; Write-Host 'restarting the game'; Start-Sleep -Seconds 2 }
 } while ($again)
 # The game died: say what the number means. (-1073741510: the window was closed.)
@@ -264,6 +282,7 @@ if ($p.ExitCode -ne 0 -and $p.ExitCode -ne -1073741510) {
     $oom = Get-Content -LiteralPath $log -Tail 400 -ErrorAction SilentlyContinue |
         Select-String -Quiet -Pattern 'paging file is too small|LLVM ERROR: out of memory|memory allocation of \d+ bytes failed|refused to commit pages'
     if ($oom) { $why = 'Your PC ran out of memory (not the graphics driver). Close browsers and other big programs, and make the Windows page file bigger (32768 MB), then restart the PC.' }
+    Add-Ending $p.ExitCode $ran $why
     # LNX-xsp: crash logs are kept apart (the last 5), so later good runs do not rotate them away.
     try {
         $crashes = Join-Path $logs 'crashes'

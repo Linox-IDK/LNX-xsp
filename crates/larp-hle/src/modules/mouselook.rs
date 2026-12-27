@@ -190,7 +190,7 @@ pub unsafe fn install(base: usize) {
         tracing::warn!(%error, "mouse look not installed: the title's code differs");
         return;
     }
-    println!("mouse          look hook placed (F6 releases the pointer)");
+    tracing::info!("mouse: look hook placed (F6 releases the pointer)");
     std::thread::spawn(mouse_thread);
 }
 

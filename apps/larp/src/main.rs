@@ -173,25 +173,41 @@ fn lnx_names() {
     }
 }
 
-fn main() -> Result<()> {
+/// The log's header: the build, the PC, the command and the switches.
+fn say_start(defaulted: &[String]) {
+    let kind = if cfg!(feature = "diagnostics") { ", diagnostics build" } else { "" };
+    let build = format!("LNX-xsp {}, source {}{kind}", larp_hle::LNX_VERSION, env!("LNX_SOURCE"));
+    let command: Vec<String> = std::env::args().skip(1).collect();
+    let env: Vec<(String, String)> = std::env::vars_os().map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned())).collect();
+    let set = larp_core::runlog::switches(&env, defaulted);
+    tracing::info!("{}", larp_core::runlog::header(&build, &larp_core::runlog::pc(), &command, &set));
+}
+
+fn main() -> std::process::ExitCode {
+    match start() {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        // A line of the log like any other, with its time and level.
+        Err(e) => {
+            tracing::error!("stopped: {e:#}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+fn start() -> Result<()> {
     // First, while no thread of ours exists and before anything reads a
     // `LARP_` switch: the proven set's defaults for `run` (`defaults.rs`).
     lnx_names();
     let defaulted = defaults::apply();
     larp_core::logging::init();
-    defaults::say(&defaulted);
     // Every panic goes into the log with where it happened and the calls that led there.
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |panic| {
         tracing::error!("panic: {panic}\n{}", std::backtrace::Backtrace::force_capture());
         default_hook(panic);
     }));
-    tracing::info!(
-        version = env!("CARGO_PKG_VERSION"),
-        args = ?std::env::args().skip(1).collect::<Vec<_>>(),
-        switches = ?std::env::vars().filter(|(k, _)| k.starts_with("LARP_")).collect::<Vec<_>>(),
-        "start: GIMZZY build"
-    );
+    say_start(&defaulted.set);
+    defaults::say(&defaulted);
     larp_tracy::thread_name("larp-main");
     larp_tracy::wait_for_profiler();
     let cli = Cli::parse();

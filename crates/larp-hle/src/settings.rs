@@ -351,8 +351,8 @@ pub fn load(path: PathBuf) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             let text = file::default_text();
             match save(&path, &text) {
-                Ok(()) => println!(
-                    "settings       {} written with its defaults",
+                Ok(()) => tracing::info!(
+                    "settings: {} written with its defaults",
                     path.display()
                 ),
                 Err(e) => tracing::warn!(
@@ -450,31 +450,25 @@ pub fn load(path: PathBuf) {
                 .map(|(t, _)| format!("{}={t} ({})", o.def.key, o.def.env.unwrap_or_default()))
         })
         .collect();
-    println!(
-        "settings       {}: {}{}",
-        path.display(),
-        if set.is_empty() {
-            "every option at default (the title's own values)".to_owned()
-        } else {
-            format!(
-                "{} of {} options set: {}",
-                set.len(),
-                opts.iter().filter(|o| !o.def.at_launch()).count(),
-                set.join(", ")
-            )
-        },
-        if fixed.is_empty() {
-            String::new()
-        } else {
-            format!("; fixed by the environment: {}", fixed.join(", "))
-        }
-    );
+    let mut said = if set.is_empty() {
+        format!("settings: {}: every option at default (the title's own values)", path.display())
+    } else {
+        larp_core::logging::listed(
+            &format!("settings: {}: {} of {} options set:", path.display(), set.len(), opts.iter().filter(|o| !o.def.at_launch()).count()),
+            &set,
+        )
+    };
+    if !fixed.is_empty() {
+        said.push('\n');
+        said.push_str(&larp_core::logging::listed("  fixed by the environment:", &fixed));
+    }
+    tracing::info!("{said}");
     for o in opts.iter().filter(|o| matches!(o.def.target, Target::OutputSize { .. })) {
         let given = match &o.env {
             Some((_, v)) => format!("{} from {}", o.number(*v), o.def.env.unwrap_or_default()),
             None => "the title's own, its saved setting".to_owned(),
         };
-        println!("resolution     the title's output size this run: {given}");
+        tracing::info!("resolution: the title's output size this run: {given}");
     }
     *state() = Some(State {
         path,
@@ -788,8 +782,8 @@ pub unsafe fn applying(block: *mut u8) {
                     ));
                 }
                 if o.def.env == Some("LARP_FRAME_RATE") && o.env.is_some() && was != v {
-                    println!(
-                        "frame rate     the title's settings held a cap of {was} frames a second: made {v} (LARP_FRAME_RATE)"
+                    tracing::info!(
+                        "frame rate: the title's settings held a cap of {was} frames a second: made {v} (LARP_FRAME_RATE)"
                     );
                 }
             }
@@ -806,15 +800,9 @@ pub unsafe fn applying(block: *mut u8) {
     }
     unsafe { ui_layout(block, first) };
     if first {
-        println!("settings       the title's own values: {}", own.join(" "));
-        println!(
-            "settings       the title's first settings apply: {}",
-            if ours.is_empty() {
-                "nothing of ours in it".to_owned()
-            } else {
-                format!("ours put in: {}", ours.join(", "))
-            }
-        );
+        tracing::info!("{}", larp_core::logging::listed("settings: the title's own values:", &own));
+        let head = if ours.is_empty() { "nothing of ours in it" } else { "ours put in:" };
+        tracing::info!("{}", larp_core::logging::listed(&format!("settings: the title's first settings apply: {head}"), &ours));
     }
 }
 
@@ -859,8 +847,8 @@ unsafe fn ui_layout(block: *mut u8, first: bool) {
     unsafe {
         if first {
             *run = (read(block, width_at, Kind::U32) as u32, read(block, height_at, Kind::U32) as u32);
-            println!(
-                "ui layout      output {}x{}; the title's UI plane as it came: on {}, {}x{}",
+            tracing::info!(
+                "ui layout: output {}x{}; the title's UI plane as it came: on {}, {}x{}",
                 run.0,
                 run.1,
                 read(block, 0x638, Kind::Bool),
@@ -868,7 +856,7 @@ unsafe fn ui_layout(block: *mut u8, first: bool) {
                 read(block, 0x640, Kind::U32)
             );
             if ui_plane_at_4k() && *run == (3840, 2160) {
-                println!("ui layout      the UI plane kept on at a 4K output (LARP_UI_PLANE): the HUD stays out of generated frames");
+                tracing::info!("ui layout: the UI plane kept on at a 4K output (LARP_UI_PLANE): the HUD stays out of generated frames");
             }
             if let Some(f) = ON_OUTPUT.get() {
                 f(run.0, run.1);
@@ -976,8 +964,8 @@ pub unsafe fn asking(manager: usize) {
     };
     #[cfg(feature = "diagnostics")]
     count::given(changed & 1 != 0);
-    println!(
-        "settings       given at once to the title's settings manager ({}): {}{}",
+    tracing::info!(
+        "settings: given at once to the title's settings manager ({}): {}{}",
         thread(),
         given.join(", "),
         if changed & 1 != 0 {
@@ -1029,8 +1017,8 @@ fn taa(written: Option<f64>, title: f64) -> Option<f64> {
     if guard && upscaling && (bypass || written == Some(0.0)) {
         static SAID: std::sync::Once = std::sync::Once::new();
         SAID.call_once(|| {
-            println!(
-                "settings       taa = 0 and \"Skip the game's TAA\" are ignored while an upscaler runs: it needs the title's camera jitter (LNX_TAA_GUARD=0 obeys them)"
+            tracing::info!(
+                "settings: taa = 0 and \"Skip the game's TAA\" are ignored while an upscaler runs: it needs the title's camera jitter (LNX_TAA_GUARD=0 obeys them)"
             );
         });
     }

@@ -89,7 +89,13 @@ fn gather(i: &Install, to: &Path, most: u64, scrub: &Scrubber) -> Result<Vec<Str
         if !fs::metadata(&file).is_ok_and(|m| m.len() > 0) {
             continue;
         }
-        let text = log::tail(&file, usize::MAX, most).map_err(|e| format!("could not read {name}: {e}"))?;
+        let failed = |e| format!("could not read {name}: {e}");
+        let mut text = log::tail(&file, usize::MAX, most).map_err(failed)?;
+        // A log cut to its end would lose its top, which says what the PC and
+        // the build are.
+        if fs::metadata(&file).is_ok_and(|m| m.len() > most) {
+            text = format!("{}\n[...]\n{text}", log::head(&file, 120).map_err(failed)?);
+        }
         fs::write(to.join(&name), clean(scrub, &text)).map_err(|e| format!("could not write {name}: {e}"))?;
         names.push(name);
     }
@@ -291,6 +297,21 @@ mod tests {
         fs::write(i.root.join("options.ini"), "frame_rate = 60\n").unwrap();
         let scrub = Scrubber::new("marie", "BOX-77", r"C:\Users\marie");
         make(i, &dir.join("work"), "20260101-000000", ["marie saw it".into(), String::new(), "often".into()], &scrub).unwrap()
+    }
+
+    #[test]
+    fn a_log_too_big_to_send_whole_keeps_its_top() {
+        let (dir, i) = package();
+        let logs = i.script.home.join("logs");
+        fs::create_dir_all(&logs).unwrap();
+        let filler = "a line in the middle of a long run\n".repeat(20_000);
+        fs::write(logs.join("play.log"), format!("this run: LNX-xsp\n{filler}the last line\n")).unwrap();
+        let to = dir.path().join("to");
+        fs::create_dir_all(&to).unwrap();
+        gather(&i, &to, 64 << 10, &Scrubber::new("", "", "")).unwrap();
+        let kept = fs::read_to_string(to.join("play.log")).unwrap();
+        assert!(kept.starts_with("this run: LNX-xsp\n") && kept.trim_end().ends_with("the last line"), "{}", &kept[..200]);
+        assert!(kept.contains("\n[...]\n") && kept.len() < 80 << 10, "{}", kept.len());
     }
 
     #[test]

@@ -39,12 +39,43 @@
 //!   code is as it is. That is for comments.
 //! - A count that shows a wrong premise when it is not 0 says `expected 0`.
 //! - A long report continues on lines indented two spaces; no line much
-//!   past 200 characters.
+//!   past 200 characters. [`listed`] does it for a list.
+//! - Every line goes through here (no `println!` while the title runs), so
+//!   that it has its time, level and place in the order of events.
 
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::filter::LevelFilter;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
+
+/// The widest a wrapped line is, in bytes.
+const WIDTH: usize = 120;
+
+/// `head`, then the items on lines of their own, indented, as many to a line
+/// as fit. An item is never cut, however long. Items that have spaces in them
+/// get commas between, so that two on a line do not read as one.
+pub fn listed(head: &str, items: &[String]) -> String {
+    let mut out = head.to_owned();
+    // The length of the line being filled; none yet.
+    let mut line = None;
+    let commas = items.iter().any(|i| i.contains(' '));
+    for (at, item) in items.iter().enumerate() {
+        let comma = if commas && at + 1 < items.len() { "," } else { "" };
+        let item = format!("{item}{comma}");
+        match line {
+            Some(n) if n + 1 + item.len() <= WIDTH => {
+                out.push(' ');
+                line = Some(n + 1 + item.len());
+            }
+            _ => {
+                out.push_str("\n  ");
+                line = Some(2 + item.len());
+            }
+        }
+        out.push_str(&item);
+    }
+    out
+}
 
 /// The most verbose level this build can log.
 const CAP: LevelFilter = LevelFilter::TRACE;
@@ -70,4 +101,35 @@ pub fn init() {
                 .with_writer(std::io::stderr),
         )
         .try_init();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_list_is_wrapped_and_no_item_is_cut() {
+        let items: Vec<String> = (0..40).map(|n| format!("SWITCH_NUMBER_{n}=value")).collect();
+        let text = listed("defaults: 40 set", &items);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines[0], "defaults: 40 set");
+        assert!(lines.len() > 5, "{text}");
+        assert!(lines[1..].iter().all(|l| l.starts_with("  ") && l.len() <= WIDTH), "{text}");
+        let words: Vec<&str> = lines[1..].iter().flat_map(|l| l.split_whitespace()).collect();
+        assert_eq!(words, items.iter().map(String::as_str).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn items_that_have_spaces_are_told_apart_by_commas() {
+        let items = ["resolution 1920x1080 (the title's 3840x2160)".into(), "motion_blur off".into()];
+        assert_eq!(listed("ours:", &items), "ours:\n  resolution 1920x1080 (the title's 3840x2160), motion_blur off");
+    }
+
+    #[test]
+    fn an_item_wider_than_a_line_has_a_line_to_itself() {
+        let long = "x".repeat(WIDTH * 2);
+        let text = listed("h:", &["a".into(), long.clone(), "b".into()]);
+        assert_eq!(text, format!("h:\n  a\n  {long}\n  b"));
+        assert_eq!(listed("h: none", &[]), "h: none");
+    }
 }

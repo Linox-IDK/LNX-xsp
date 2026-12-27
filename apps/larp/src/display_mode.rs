@@ -45,7 +45,7 @@ pub fn install(blake3_hex: &str, base: usize, output: Option<(u32, u32)>) {
         return;
     };
     if blake3_hex != RETAIL_BUILD {
-        println!("display        {width}x{height} left out: its display mode is known for the 1.0.2.1 retail build only");
+        tracing::warn!("display: {width}x{height} left out: its display mode is known for the 1.0.2.1 retail build only");
         return;
     }
     let at = base + SDR_MODE;
@@ -53,7 +53,7 @@ pub fn install(blake3_hex: &str, base: usize, output: Option<(u32, u32)>) {
     // bytes at `SDR_MODE` lie in it; no title code runs yet.
     let old: [u8; 16] = unsafe { std::ptr::read_unaligned(at as *const [u8; 16]) };
     if blake3::hash(&old).to_hex().as_str() != STOCK_SDR_MODE {
-        println!("display        {width}x{height} left out: the title's SDR mode is not the stock one");
+        tracing::warn!("display: {width}x{height} left out: the title's SDR mode is not the stock one");
         return;
     }
     // `LARP_DISPLAY_REPORT=0` (a test): the mode listed, but the console's
@@ -64,8 +64,8 @@ pub fn install(blake3_hex: &str, base: usize, output: Option<(u32, u32)>) {
         new[4..8].copy_from_slice(&height.to_le_bytes());
         // SAFETY: as below.
         match unsafe { larp_loader::patch(at, &old, &new) } {
-            Ok(()) => println!("display        {width}x{height} listed in place of the title's 3840x2160 mode; the display reported as 3840x2160 (LARP_DISPLAY_REPORT=0)"),
-            Err(e) => println!("display        {width}x{height} left out: the SDR mode not written: {e}"),
+            Ok(()) => tracing::info!("display: {width}x{height} listed in place of the title's 3840x2160 mode; the display reported as 3840x2160 (LARP_DISPLAY_REPORT=0)"),
+            Err(e) => tracing::warn!("display: {width}x{height} left out: the SDR mode not written: {e}"),
         }
         return;
     }
@@ -77,10 +77,10 @@ pub fn install(blake3_hex: &str, base: usize, output: Option<(u32, u32)>) {
         Ok(()) => {
             // SAFETY: no other thread runs yet.
             unsafe { std::env::set_var("LARP_DISPLAY_MODE", format!("{width}x{height}")) };
-            println!("display        {width}x{height} listed in place of the title's 3840x2160 mode, reported as the display's (its back buffers' budget: `hooks` `backbuffer_budget`)");
+            tracing::info!("display: {width}x{height} listed in place of the title's 3840x2160 mode, reported as the display's (its back buffers' budget: `hooks` `backbuffer_budget`)");
         }
         Err(e) => {
-            println!("display        {width}x{height} left out: the SDR mode not written: {e}");
+            tracing::warn!("display: {width}x{height} left out: the SDR mode not written: {e}");
         }
     }
 }

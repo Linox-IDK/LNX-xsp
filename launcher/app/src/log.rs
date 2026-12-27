@@ -90,7 +90,10 @@ pub fn head(path: &Path, lines: usize) -> std::io::Result<String> {
 /// first lines.
 pub fn runtime_lines(head: &str) -> Vec<String> {
     let card = head.lines().find_map(|l| l.split_once("host GPU: ")).map(|(_, l)| l.split(';').next().unwrap_or(l).to_owned());
-    let ours = head.lines().filter_map(|l| l.strip_prefix("dlss ")).map(|l| l.trim().to_owned());
+    // The program's own lines: `... larp::run: dlss: ...`, and up to 2.1.1 a
+    // bare `dlss           ...`. The layer's reports (larp_gpu) are not these.
+    let timed = |l| str::split_once(l, ": dlss: ").filter(|(at, _)| at.contains(" larp::")).map(|(_, said)| said);
+    let ours = head.lines().filter_map(|l| l.strip_prefix("dlss ").or_else(|| timed(l))).map(|l| l.trim().to_owned());
     card.into_iter().chain(ours).collect()
 }
 
@@ -229,6 +232,15 @@ mod tests {
     fn the_upscalers_lines_are_picked_out() {
         let text = "build  x\ndlss           frame generation by FSR available: 2x\nsettings  y\n2026Z  INFO main larp_gpu::vendor: host GPU: ACME One (vendor 0x10de), driver 6; SM 6.8, waves\n";
         assert_eq!(runtime_lines(text), ["ACME One (vendor 0x10de), driver 6", "frame generation by FSR available: 2x"]);
+    }
+
+    #[test]
+    fn the_upscalers_lines_are_picked_out_of_timed_lines_too() {
+        let text = "2026-12-27T20:00:00.1Z  INFO main larp::run: dlss: frame generation by FSR available: 2x\n\
+                    2026-12-27T20:00:00.2Z  INFO main larp_gpu::dlss: dlss: a report of every frame\n\
+                    2026-12-27T20:00:00.3Z  WARN main larp::hooks: dlss: not used: no hook\n\
+                    2026-12-27T20:00:00.4Z  INFO main larp_gpu::vendor: host GPU: ACME One (vendor 0x10de), driver 6; x";
+        assert_eq!(runtime_lines(text), ["ACME One (vendor 0x10de), driver 6", "frame generation by FSR available: 2x", "not used: no hook"]);
     }
 
     #[test]

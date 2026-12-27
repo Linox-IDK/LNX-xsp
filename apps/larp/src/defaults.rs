@@ -24,6 +24,8 @@
 //! commands (`translate` among them, whose output `LARP_INTERP_HIGH_HALF`
 //! and `LARP_MESH_EXACT` change) see the environment as given.
 
+use larp_core::logging;
+
 /// The switch set of the best four-lap flight (F17), less its preference
 /// (`BORDERLESS`, `NO_VIGNETTE`), tooling (`DRIVE_*`, `MOUSE_CAPTURE`) and
 /// report-only switches. Names without the `LARP_` prefix, ours whole (`LNX_`).
@@ -132,6 +134,9 @@ const QUIET_OFF: &[&str] = &[
 /// What [`apply`] did, said by [`say`] once the logger is up.
 pub struct Applied {
     line: Option<String>,
+    /// The variables that were set here (the log's header tells them apart
+    /// from the player's).
+    pub set: Vec<String>,
 }
 
 /// Whether the command line asks for the `run` subcommand (the first
@@ -145,11 +150,12 @@ fn is_run() -> bool {
 /// of ours (see the module's text).
 pub fn apply() -> Applied {
     if !is_run() {
-        return Applied { line: None };
+        return Applied { line: None, set: Vec::new() };
     }
     let off = std::env::var("LARP_DEFAULTS")
         .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "off" | "0"));
     let (mut defaulted, mut kept, mut cleared) = (Vec::new(), Vec::new(), Vec::new());
+    let mut set = Vec::new();
     for &(name, value) in DEFAULTS {
         let var = variable(name);
         match std::env::var_os(&var) {
@@ -161,6 +167,7 @@ pub fn apply() -> Applied {
                 // which the system locks for each call.
                 unsafe { std::env::set_var(&var, value) };
                 defaulted.push(format!("{name}={value}"));
+                set.push(var);
             }
             Some(v) => {
                 let text = v.to_string_lossy().into_owned();
@@ -176,31 +183,28 @@ pub fn apply() -> Applied {
         }
     }
     let line = if off {
-        format!(
-            "defaults (LARP_DEFAULTS=off): none applied, nothing changed (upstream behaviour unless set by hand); of \
-             the {} default names, set by the user: {}",
-            DEFAULTS.len(),
-            list(&kept)
+        logging::listed(
+            &format!("defaults: LARP_DEFAULTS=off, none applied; of the {} default names, set by the user:", DEFAULTS.len()),
+            &kept,
         )
     } else {
-        format!(
-            "defaults (LARP_DEFAULTS={}): defaulted {} of {}: {}; left as the user set them: {}{}",
-            std::env::var("LARP_DEFAULTS").map(|v| v.trim().to_owned()).unwrap_or_else(|_| "unset".into()),
-            defaulted.len(),
-            DEFAULTS.len(),
-            list(&defaulted),
-            list(&kept),
-            if cleared.is_empty() { String::new() } else { format!("; set to 0/off by the user (unset, off): {}", list(&cleared)) }
-        )
+        let said = std::env::var("LARP_DEFAULTS").map(|v| v.trim().to_owned()).unwrap_or_else(|_| "unset".into());
+        let mut line = logging::listed(
+            &format!("defaults: LARP_DEFAULTS {said}: {} of {} switches set by default:", defaulted.len(), DEFAULTS.len()),
+            &defaulted,
+        );
+        for (head, names) in [("  left as set by you or the launcher:", &kept), ("  set to 0 or off by you, so unset:", &cleared)] {
+            if !names.is_empty() {
+                line.push('\n');
+                line.push_str(&logging::listed(head, names));
+            }
+        }
+        line
     };
-    Applied { line: Some(line) }
+    Applied { line: Some(line), set }
 }
 
-fn list(names: &[String]) -> String {
-    if names.is_empty() { "none".into() } else { names.join(" ") }
-}
-
-/// Says the one line (after `larp_core::logging::init`).
+/// Says it (after `larp_core::logging::init`).
 pub fn say(applied: &Applied) {
     if let Some(line) = &applied.line {
         tracing::info!("{line}");

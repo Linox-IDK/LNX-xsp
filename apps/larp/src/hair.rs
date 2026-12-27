@@ -33,10 +33,10 @@ fn wanted(value: Option<&str>) -> bool {
 /// the title runs.
 pub fn install(base: usize, size: usize) {
     if !wanted(std::env::var("LNX_HAIR_SHADOWS").ok().as_deref()) {
-        println!("title patch    hair in the sun left as the title has it (LNX_HAIR_SHADOWS=0)");
+        tracing::info!("title patch: hair in the sun left as the title has it (LNX_HAIR_SHADOWS=0)");
         return;
     }
-    println!("title patch    {}", hair_box(base, size));
+    tracing::info!("title patch: {}", hair_box(base, size));
 }
 
 fn hair_box(base: usize, size: usize) -> String {

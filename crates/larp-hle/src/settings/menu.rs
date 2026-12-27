@@ -574,10 +574,10 @@ fn close(s: &mut State) {
 /// What the armed header button does.
 fn press_header(quit: bool) {
     if quit {
-        println!("settings       menu: quit asked");
+        tracing::info!("settings: menu: quit asked");
         crate::modules::lifecycle::quit();
     } else {
-        println!("settings       menu: restart asked");
+        tracing::info!("settings: menu: restart asked");
         crate::modules::lifecycle::restart();
     }
 }
@@ -773,8 +773,8 @@ fn change(s: &mut State, o: usize, to: Pick) {
         }
         When::Start(why) => format!("at the next start ({why})"),
     };
-    println!(
-        "settings       menu: {} {} -> {}, {when}; {saved}",
+    tracing::info!(
+        "settings: menu: {} {} -> {}, {when}; {saved}",
         def.key,
         was,
         opt.text(to)

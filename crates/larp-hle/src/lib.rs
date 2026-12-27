@@ -40,6 +40,7 @@ pub use registry::{HleExport, HleModule, registry};
 pub use larp_gpu::bvh;
 pub use larp_gpu::list::thin_drain;
 pub use larp_gpu::cardmem;
+pub use larp_gpu::overlay::LNX_VERSION;
 pub use larp_gpu::cardzones;
 pub use larp_gpu::dlss;
 pub use larp_gpu::dlssfg;
