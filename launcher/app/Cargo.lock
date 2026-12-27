@@ -1758,7 +1758,9 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "thiserror 2.0.24",
+ "tracing",
  "tracing-subscriber",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
