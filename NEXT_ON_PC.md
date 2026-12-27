@@ -17,7 +17,7 @@ For the Claude session on the main PC. Written 27 Dec 2026 from a cloud session,
 - FPS mode on by default, at max in the Low-end PC and Performance presets (new).
 - Launcher warnings before a start, with one stick of RAM as Extreme; the same list in Check this PC (new).
 - `play.log` rewritten to be read: a header about the PC and build, every line timed, how the run ended (new).
-- Documentation for all of this is on `claude/docs-4fik2d`: merge it into this branch when you are happy. The website is unchanged.
+- Documentation for all of this is on `main` already, marked "next release". Before releasing, merge `main` into this branch, and drop those marks in the release. The website is unchanged.
 - Built for newer processors, and the title's graphics heap kept in video memory (new).
 - Less RAM: driver shader cache trimmed, console memory charged on first use.
 - Launcher: updates the package, says why the game crashed, restores a save, copies PC info, Website and Ko-fi buttons.
