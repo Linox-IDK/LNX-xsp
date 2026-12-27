@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LNX-xsp performance</title>
+<meta name="description" content="Frame rates measured on an RTX 5060 Ti 8 GB with a Ryzen 5 9600X, and how to get more.">
+<meta property="og:title" content="LNX-xsp performance">
+<meta property="og:description" content="Frame rates measured on an RTX 5060 Ti 8 GB with a Ryzen 5 9600X, and how to get more.">
+<meta property="og:image" content="https://linox-idk.github.io/LNX-xsp/site/img/card.png">
+<meta property="og:url" content="https://linox-idk.github.io/LNX-xsp/performance.html">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0b0a0e">
+<link rel="icon" href="site/img/icon.png">
+<link rel="preload" href="site/fonts/bodoni-moda-800.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site/style.css">
+<script src="site/site.js" defer></script>
+</head>
+<body>
+<header class="top wrap">
+  <a class="mark" href="./">LNX-XSP</a>
+  <nav class="pages" aria-label="Pages">
+    <a href="./">Home</a>
+    <a href="performance.html" aria-current="page">Performance</a>
+    <a href="changelog.html">Changelog</a>
+    <a href="tutorial.html">Tutorial</a>
+  </nav>
+  <nav class="out" aria-label="Elsewhere">
+    <a href="https://discord.gg/sogatech">Discord</a>
+    <a href="https://ko-fi.com/lnxidk">Ko-fi</a>
+    <a href="https://github.com/Linox-IDK/LNX-xsp">GitHub</a>
+  </nav>
+</header>
+
+<main>
+<section class="wrap" id="performance">
+  <h1>Performance</h1>
+  <p>Tested on an <b>NVIDIA RTX 5060 Ti 8 GB</b> with a <b>Ryzen 5 9600X</b> (6 cores).</p>
+  <p class="dim">These numbers come from older versions. 2.1.1 has not been measured yet.</p>
+  <table>
+    <caption>Series S profile</caption>
+    <thead><tr><th scope="col">Where</th><th scope="col">FPS</th><th scope="col">Frame gen</th><th scope="col">1% low</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Parking garage, 1080p, DLSS Quality</th><td>30–32</td><td>60–64</td><td>13</td></tr>
+      <tr><th scope="row">1440p, DLSS Performance (version 1.0.4)</th><td>~20</td><td>57–61</td><td>–</td></tr>
+    </tbody>
+  </table>
+  <table>
+    <caption>Series X profile, 1440p</caption>
+    <thead><tr><th scope="col">Where</th><th scope="col">FPS</th><th scope="col">Frame gen</th><th scope="col">1% low</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">On the boat</th><td>20</td><td>off</td><td>6</td></tr>
+      <tr><th scope="row">Prison corridor</th><td>25</td><td>50</td><td>7</td></tr>
+      <tr><th scope="row">Prison cell</th><td>24</td><td>off</td><td>4</td></tr>
+      <tr><th scope="row">City at night</th><td>~7</td><td>–</td><td>–</td></tr>
+    </tbody>
+  </table>
+  <p class="after">Video memory was 6.7 GB in the Series S test and 7.9 to 9.7 GB with Series X. That is at times more than the card has, which is where the very low 1% lows come from. No crash happened in any of these sessions.</p>
+</section>
+
+<section class="wrap" id="faster">
+  <h2>Get more frames</h2>
+  <ul class="needs">
+    <li><b>Pick a preset for your card.</b> In the launcher: Settings, Basics, Presets. It suggests one.</li>
+    <li><b>Use the Series S profile.</b> It asks much less of your card than Series X. You choose it on the Play page.</li>
+    <li><b>F9 says OVER BUDGET?</b> Lower texture quality one step, then reflections, in the F10 menu.</li>
+    <li><b>Turn on frame generation.</b> DLSS frame generation on RTX 40 and 50 cards, or MVFG on any card: F10, Frame generator, mvfg.</li>
+    <li><b>Change one setting at a time</b>, and restart when the menu asks.</li>
+  </ul>
+</section>
+</main>
+
+<footer class="wrap">
+  <p class="official">The only official download is the <a href="https://github.com/Linox-IDK/LNX-xsp/releases">releases page on GitHub</a>. LNX-xsp is made by Linox (GitHub: Linox-IDK, Discord: reubeuparterre). Anyone else who says they made or own this port is lying.</p>
+  <p class="links">
+    <a href="https://discord.gg/sogatech">Discord</a>
+    <a href="https://ko-fi.com/lnxidk">Support on Ko-fi</a>
+    <a href="changelog.html">What's new</a>
+    <a href="https://github.com/Linox-IDK/LNX-xsp/blob/main/docs/TUTORIAL.md">Developer guide</a>
+    <a href="https://github.com/Linox-IDK/LNX-xsp/blob/main/docs/CREDITS.md">Credits</a>
+  </p>
+  <p class="legal">A fork of Gimzzy Larp with fixes from other larp-based projects, under <a href="https://github.com/Linox-IDK/LNX-xsp/blob/main/LICENSE">GPL-3.0-or-later</a>. No game files or assets are distributed. Not affiliated with or endorsed by the game's publisher, Microsoft, NVIDIA, AMD or Intel.</p>
+</footer>
+</body>
+</html>

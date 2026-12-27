@@ -17,10 +17,15 @@ a:hover { color: var(--bright); }
 .wrap { width: min(1040px, 100% - 40px); margin-inline: auto; }
 code { font-family: Consolas, ui-monospace, monospace; font-size: .92em; color: var(--white); }
 
-.top { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-block: 18px; }
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px; padding-block: 16px; }
 .mark { font: italic 900 15px var(--heavy); letter-spacing: .12em; text-decoration: none; }
-.top nav { display: flex; gap: clamp(14px, 3vw, 30px); }
-.top nav a { text-decoration: none; }
+.pages { display: flex; gap: 4px; }
+.pages a { font-weight: 600; text-decoration: none; padding: 6px 18px; clip-path: polygon(9px 0, 100% 0, calc(100% - 9px) 100%, 0 100%); }
+.pages a:hover { color: #fff; background: var(--line); }
+.pages a[aria-current="page"] { color: #fff; background: var(--red); }
+.pages a:focus-visible { outline-offset: -4px; }
+.out { display: flex; gap: clamp(14px, 3vw, 26px); margin-left: auto; }
+.out a { text-decoration: none; }
 
 /* The hero: the name, cut in two along the blade. */
 .hero { position: relative; isolation: isolate; padding-block: clamp(36px, 9vh, 96px) 40px; }
@@ -67,7 +72,44 @@ section p.after { margin-top: 18px; }
 .total { font-size: 22px; color: var(--white); }
 #new .needs { margin-top: 14px; }
 
+h1.name { margin: 0; }
+.next { margin-top: -18px; }
+.contents { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
+.contents a { text-decoration: none; background: var(--panel); border: 1px solid var(--line); padding: 9px 16px; }
+.contents a:hover { border-color: var(--bright); }
+section[id] { scroll-margin-top: 12px; }
+
+/* Steps that come in this order, with their pictures. */
+.guide { list-style: none; counter-reset: step; margin-top: 26px; max-width: 760px; }
+.guide > li { counter-increment: step; position: relative; padding: 0 0 34px 58px; }
+.guide > li::before { content: counter(step); position: absolute; left: 0; top: -8px; font: 800 40px/1 var(--title); color: var(--bright); }
+.guide figure { margin-top: 16px; }
+figure img.narrow { max-width: 420px; border: 1px solid var(--line); }
+figure img.mid { max-width: 600px; }
+#wallpaper > figure { max-width: 760px; margin-top: 22px; }
+.files { list-style: none; max-width: 480px; border: 1px solid var(--line); background: var(--panel); }
+.files li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 14px; padding: 11px 16px; border-bottom: 1px solid var(--line); font: 15px/1.5 Consolas, ui-monospace, monospace; overflow-wrap: anywhere; }
+.files li:last-child { border-bottom: 0; }
+.files .take { background: #c6263e33; color: var(--white); }
+.files b { font: 700 14px/1.5 var(--body); color: var(--bright); }
+.files .inside { padding-left: 42px; }
+table.keys th { width: 5em; font-weight: 700; color: var(--white); }
+table.keys td, table.keys thead th { text-align: left; white-space: normal; }
+
+#log { max-width: 760px; margin-top: 18px; }
+#log details { max-width: none; }
+#log summary { font-size: 19px; }
+#log h3 { margin: 18px 0 8px; }
+#log ul { padding-left: 20px; }
+#log li { margin-bottom: 9px; overflow-wrap: anywhere; }
+#log li::marker { color: var(--bright); }
+#log ul ul { margin-top: 8px; }
+#log details p { padding-bottom: 12px; }
+#log details > :last-child { margin-bottom: 18px; }
+code { overflow-wrap: anywhere; }
+
 section.wrap { padding-block: clamp(48px, 8vw, 88px) 0; }
+h1 { font: 800 clamp(40px, 7vw, 68px)/1.1 var(--title); color: var(--white); margin-bottom: 16px; text-wrap: balance; }
 h2 { font: 800 clamp(32px, 5vw, 48px)/1.15 var(--title); color: var(--white); margin-bottom: 14px; text-wrap: balance; }
 h3 { font-size: 19px; color: var(--white); margin-bottom: 6px; }
 section p { max-width: 68ch; }
@@ -108,10 +150,18 @@ footer p { max-width: 76ch; }
 
 /* Phones: one column, things big enough to read and to tap. */
 @media (max-width: 600px) {
-  .top { flex-wrap: wrap; padding-block: 10px; }
-  .top nav { gap: 22px; }
+  .top { padding-block: 8px; gap: 4px 16px; }
   .top a { display: inline-block; padding-block: 10px; }
   .top .mark { padding-block: 12px; }
+  .out { gap: 20px; }
+  .pages { order: 3; width: 100%; display: grid; grid-template-columns: repeat(4, auto); gap: 3px; }
+  .pages a { text-align: center; padding: 11px 4px; font-size: 15px; background: var(--panel); }
+  h1 { font-size: 42px; }
+  .contents { display: grid; grid-template-columns: 1fr 1fr; }
+  .contents a { padding-block: 12px; }
+  .guide > li { padding-left: 40px; }
+  .guide > li::before { font-size: 32px; top: -4px; }
+  figure img.narrow { max-width: 100%; }
 
   /* No line behind the text. */
   .hero { padding-block: 28px 8px; }
@@ -150,6 +200,10 @@ footer p { max-width: 76ch; }
   .links a { padding-block: 11px; }
   footer { font-size: 16px; }
   .legal { font-size: 14px; }
+}
+
+@media (max-width: 360px) {
+  .pages { grid-template-columns: 1fr 1fr; }
 }
 
 @media (prefers-reduced-motion: reduce) {
