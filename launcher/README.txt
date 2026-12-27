@@ -32,6 +32,9 @@ Where things are
 ----------------
 Saves, settings and logs: %APPDATA%\GimzzyLarp. The shader cache: where you chose. The program: bin\.
 
-To update: unpack the new package into a new folder and start its launcher. Your saves, settings and the shader
+To update: when there is a newer release, the launcher's Play page has an Update button. Your settings, game
+folder, saves and shader cache stay; the replaced files are kept in update-backup.
+
+By hand: unpack the new package into a new folder and start its launcher. Your saves, settings and the shader
 cache's folder are found by themselves (a cache in the old package's own folder: pick that folder under Help & tools,
 Shaders). Choose the game's folder again.

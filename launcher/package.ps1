@@ -16,6 +16,9 @@ $repo = Split-Path -Parent $from
 if (-not $Target) { $Target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $repo 'target' } }
 if (-not $Exe) { $Exe = Join-Path $Target 'release\larp.exe' }
 if ($Version -notmatch '^[\w.-]+$') { throw "not a version: $Version" }
+# The launcher offers an update when GitHub's newest release has a higher number than the program's own.
+$own = [regex]::Match((Get-Content -Raw -LiteralPath (Join-Path $repo 'crates\larp-gpu\src\overlay.rs')), 'LNX_VERSION: &str = "([^"]+)"').Groups[1].Value
+if ($Version -match '^\d+(\.\d+)+$' -and $Version -ne $own) { throw "-Version is $Version but LNX_VERSION in crates\larp-gpu\src\overlay.rs is $own : set it and build again" }
 $name = "LNX-xsp-$Version-windows-x64"
 $pkg = Join-Path $Out $name
 if (Test-Path -LiteralPath $pkg) { throw "$pkg is there already: remove it first" }

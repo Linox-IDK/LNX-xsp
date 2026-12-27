@@ -17,7 +17,7 @@ use lnx_launcher::play::{self, How, Launch, Outlook, SIZES, Shaders};
 use lnx_launcher::presets::{self, Preset};
 use lnx_launcher::report::{self, Report};
 use lnx_launcher::win;
-use lnx_launcher::{nvidia, share, store, ultrawide};
+use lnx_launcher::{nvidia, share, store, ultrawide, update};
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -45,7 +45,15 @@ struct Job {
     ended: Option<Result<String, String>>,
 }
 
+/// A newer release that was found, and whether it is being put in.
+#[derive(Default)]
+struct Newer {
+    release: Option<update::Release>,
+    going: bool,
+}
+
 struct App {
+    newer: Mutex<Newer>,
     root: Mutex<Option<PathBuf>>,
     run: Mutex<Run>,
     job: Mutex<Job>,
@@ -55,7 +63,7 @@ struct App {
     writing: Mutex<()>,
 }
 
-static APP: LazyLock<App> = LazyLock::new(|| App { root: Mutex::new(find_root()), run: Mutex::default(), job: Mutex::default(), report: Mutex::default(), writing: Mutex::new(()) });
+static APP: LazyLock<App> = LazyLock::new(|| App { newer: Mutex::default(), root: Mutex::new(find_root()), run: Mutex::default(), job: Mutex::default(), report: Mutex::default(), writing: Mutex::new(()) });
 
 fn env_dir(name: &str) -> PathBuf {
     std::env::var_os(name).map(PathBuf::from).unwrap_or_default()
@@ -155,6 +163,9 @@ fn busy(install: &Install) -> bool {
 fn in_use(install: &Install) -> Result<(), String> {
     if busy(install) {
         return Err("the game is running: close it first".into());
+    }
+    if APP.newer.lock().unwrap().going {
+        return Err("an update is being put in: wait for it".into());
     }
     if APP.job.lock().unwrap().going { Err("the shader cache is being moved: wait for it".into()) } else { Ok(()) }
 }
@@ -414,6 +425,9 @@ fn play_game(launch: Launch, how: How) -> Result<(), String> {
     if !cfg!(windows) {
         return Err("the game starts on Windows only".into());
     }
+    if APP.newer.lock().unwrap().going {
+        return Err("an update is being put in: wait for it".into());
+    }
     // The game takes the pad from here.
     pad_light(String::new());
     let i = install()?;
@@ -621,6 +635,7 @@ fn open_page(what: String) -> Result<(), String> {
         "wide" => ultrawide::PAGE,
         "releases" => "https://github.com/Linox-IDK/LNX-xsp/releases",
         "issues" => "https://github.com/Linox-IDK/LNX-xsp/issues",
+        "kofi" => "https://ko-fi.com/lnxidk",
         _ => return Err("there is no such page".into()),
     };
     browse(url)
@@ -628,6 +643,59 @@ fn open_page(what: String) -> Result<(), String> {
 
 fn browse(url: &str) -> Result<(), String> {
     win::browse(url).map_err(|e| e.to_string())
+}
+
+// ---- Updates ----
+
+/// `LARP_NO_UPDATE_CHECK=1`, set outside or among the package's switches.
+fn update_check_off(i: &Install) -> bool {
+    std::env::var("LARP_NO_UPDATE_CHECK").is_ok_and(|v| v == "1")
+        || fs::read_to_string(i.root.join("bin").join("extra-env.txt")).is_ok_and(|t| t.lines().any(|l| l.trim().trim_start_matches('\u{feff}') == "LARP_NO_UPDATE_CHECK=1"))
+}
+
+/// The newer release there is, if any. Updates are for Windows packages.
+#[tauri::command(async)]
+fn update_check() -> Option<update::Release> {
+    let i = install().ok()?;
+    if !cfg!(windows) || update_check_off(&i) {
+        return None;
+    }
+    let found = update::latest().ok().filter(|r| update::is_newer(&r.version, update::VERSION))?;
+    APP.newer.lock().unwrap().release = Some(found.clone());
+    Some(found)
+}
+
+/// Downloads and puts in the release `update_check` found.
+#[tauri::command(async)]
+fn update_install() -> Result<(), String> {
+    let i = install()?;
+    in_use(&i)?;
+    let release = {
+        let mut newer = APP.newer.lock().unwrap();
+        let release = newer.release.clone().ok_or("no newer version was found")?;
+        if newer.going {
+            return Err("an update is being put in: wait for it".into());
+        }
+        newer.going = true;
+        release
+    };
+    let result = update::install(&i.root, &release, "=https");
+    APP.newer.lock().unwrap().going = false;
+    result
+}
+
+/// How many bytes of the new package have come in.
+#[tauri::command]
+fn update_progress() -> u64 {
+    install().ok().and_then(|i| fs::metadata(update::part(&i.root)).ok()).map_or(0, |m| m.len())
+}
+
+/// Starts the launcher that is in the package now, and closes this one.
+#[tauri::command]
+fn update_restart(app: tauri::AppHandle) -> Result<(), String> {
+    Command::new(install()?.root.join("LNX-xsp.exe")).spawn().map_err(|e| format!("could not start the new launcher: {e}. Start LNX-xsp.exe yourself"))?;
+    app.exit(0);
+    Ok(())
 }
 
 // ---- Folders ----
@@ -943,7 +1011,8 @@ fn main() {
             state, art, save, set_launch, play_game, status, shader_outlook, logs, read_log, clean_log, last_run, open, open_page,
             choose_package, choose_game, cache_pick, cache_go, cache_stop, cache_seen, settings_export, import_pick, import_go,
             photo_list, photo, photo_export, playstation_pad, pad_light,
-            check_pc, fix, nvidia_status, nvidia_write, nvidia_refuse, wide_get, report_make, report_save, report_send
+            check_pc, fix, nvidia_status, nvidia_write, nvidia_refuse, wide_get, report_make, report_save, report_send,
+            update_check, update_install, update_progress, update_restart
         ])
         .run(tauri::generate_context!())
         .expect("the window could not be made");

@@ -19,4 +19,5 @@ pub mod report;
 pub mod share;
 pub mod store;
 pub mod ultrawide;
+pub mod update;
 pub mod win;

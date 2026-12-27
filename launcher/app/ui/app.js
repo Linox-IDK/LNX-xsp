@@ -7,6 +7,8 @@ const MOST = 'Most used', PRESETS = 'Presets', KEYS = 'Keybinds', SWITCHES = 'Sw
 const SHORT = { presets: PRESETS, keys: KEYS, tools: 'Check this PC', log: 'Last run', files: 'Files', shaders: 'Shaders', report: 'Report a problem', photos: 'Photos' }
 
 let S = null // the backend's state
+let newer = null // a release newer than this one
+let updating = false
 let at = 'play'
 let cat = MOST // the page open in Settings
 let inTool = 'Guide' // the page open in Help & tools
@@ -204,6 +206,7 @@ function playPage() {
       el('span', null, 'Preset'),
       el('button.plain', { onclick: () => to(PRESETS) }, S.presets.find(usedPreset)?.name || 'Your own settings')),
     el('dl.facts', null,
+      newer && !busy && fact('New version', el('button.blade', { onclick: updateNow }, `Update to ${newer.version}`)),
       fact('Card', S.card.name ? `${S.card.name}, ${Math.round(S.card.vram_mb / 1024)} GB` : 'Not found'),
       fact('Upscalers', kinds.length ? kinds.join(' and ') + ' ready' : 'None found', missing > 0 && `, ${missing} ${missing === 1 ? 'file' : 'files'} missing`),
       fact('Shaders', shaderText(), !S.cache && el('button.link', { onclick: () => moveCache(false) }, 'Choose the folder')),
@@ -212,6 +215,34 @@ function playPage() {
       !busy && S.can_play && !!status.run.reason?.fix && fact('What to do', el('button.plain', { onclick: CURES[status.run.reason.fix][1] }, CURES[status.run.reason.fix][0])),
       !busy && S.can_play && !S.game_problem && fact('Trouble?', S.safe && [el('button.link', { onclick: () => start('safe') }, 'Safe start'), ', '], el('button.link', { onclick: () => start('detailed') }, 'start with a detailed log'), ', ', el('button.link', { onclick: () => to('Check this PC') }, 'check this PC')),
       !busy && !!status.run.code && fact('Last run', el('button.link', { onclick: () => to('Last run') }, 'Read the log'))))
+}
+/** Asks, downloads and puts in the newer release, then starts the launcher again. */
+async function updateNow() {
+  const v = await question(`Update to ${newer.version}?`, [
+    `The new package is downloaded from GitHub (${Math.round(newer.size / 2 ** 20)} MB), checked, and put into this folder.`,
+    "Your game folder, settings, keys, saves and shader cache stay. The files it replaces are kept in update-backup, in the package's folder.",
+  ], 'Update')
+  if (v !== 'yes') return
+  const d = document.getElementById('ask'), line = el('p', null, 'Downloading…')
+  d.replaceChildren(el('h1', null, 'Updating'), line, el('p', null, 'Leave this window open.'))
+  d.oncancel = e => e.preventDefault()
+  d.showModal()
+  updating = true
+  const watch = setInterval(async () => {
+    const got = await invoke('update_progress')
+    if (got) line.textContent = got < newer.size ? `Downloading: ${Math.floor(got * 100 / newer.size)}%` : 'Putting it in…'
+  }, 500)
+  try {
+    await invoke('update_install')
+    line.textContent = 'Done. The launcher starts again now.'
+    await invoke('update_restart')
+  } catch (e) {
+    d.close()
+    toast(say(e) + '.', true)
+  } finally {
+    clearInterval(watch)
+    updating = false
+  }
 }
 const tooBig = size => { const [w, h] = size.split('x'); const d = window.devicePixelRatio; return w > Math.round(screen.width * d) + 1 || h > Math.round(screen.height * d) + 1 }
 async function chooseGame(program) { if (await ask('choose_game', { program })) await load() }
@@ -1102,12 +1133,14 @@ document.getElementById('undo').addEventListener('click', () => { drop(); draw()
 document.querySelector('#job button').addEventListener('click', () => ask('cache_stop'))
 document.getElementById('window').addEventListener('click', e => {
   const what = e.target.closest('button')?.dataset.do
+  if (what === 'close' && updating) { toast('The update is being put in. Wait for it.', true); return }
   if (what === 'close' && status.job?.going) { toast('The shader cache is being moved. Wait for it, or press Stop first.', true); return }
   if (what) window.__TAURI__.window.getCurrentWindow()[what]()
 })
 const field = document.getElementById('find')
 field.addEventListener('input', () => search(field.value))
 document.getElementById('return').addEventListener('click', goBack)
+document.getElementById('kofi').addEventListener('click', () => ask('open_page', { what: 'kofi' }))
 // The mouse's back button.
 document.addEventListener('mouseup', e => { if (e.button === 3 && !document.getElementById('ask').open) { e.preventDefault(); goBack() } })
 document.addEventListener('keydown', e => {
@@ -1127,4 +1160,5 @@ load().then(() => {
   if (at !== 'play') { draw(); if (at === 'help') TOOLS[inTool][1]?.() }
   picture().catch(() => {})
   poll()
+  if (S.root) invoke('update_check').then(found => { newer = found; if (newer && at === 'play') draw() }).catch(() => {})
 })
