@@ -55,7 +55,7 @@ pub fn text(f: &Facts) -> String {
     }
     for g in &f.gpus {
         let vram = if g.vram_mb > 0 { format!(", {} GB", (g.vram_mb + 512) / 1024) } else { String::new() };
-        let driver = Some(&g.driver).filter(|_| g.name.contains("NVIDIA")).and_then(|d| check::nvidia_number(d));
+        let driver = g.name.contains("NVIDIA").then(|| check::nvidia_number(&g.driver)).flatten();
         out.push(format!("GPU: {}{vram}, driver {}", g.name, driver.as_ref().unwrap_or(&g.driver)));
     }
     out.push(format!("Play: Series {}, {}", if f.series_s { "S" } else { "X" }, f.size));
