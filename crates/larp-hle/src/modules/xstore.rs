@@ -157,14 +157,15 @@ fn owned_ids() -> &'static [String] {
             .map(|s| s.trim().to_ascii_uppercase())
             .filter(|s| !s.is_empty())
             .collect();
-        tracing::info!(owned = ?ids, "store: add-ons the user owns (LARP_OWNED)");
+        // How many, never which: players send this log to others.
+        tracing::info!("store: add-ons the player owns: {} (their ids are not logged)", ids.len());
         ids
     })
 }
 
 /// A durable's licence is valid if the user owns it ([`owned_ids`]). Every
-/// id asked is said once, with the answer, so the ids a title asks for can
-/// be read from the log.
+/// id asked is said once, so the ids a title asks for can be read from the
+/// log.
 extern "system" fn license_for_durables_async(
     _: This,
     _: Handle,
@@ -177,7 +178,10 @@ extern "system" fn license_for_durables_async(
     let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
     if !said.iter().any(|s| s.eq_ignore_ascii_case(&id)) {
         said.push(id.to_string());
-        tracing::info!(store_id = %id, owned, "store: durable licence asked");
+        // The id is the title's question. The answer says what the player
+        // owns: developer builds only.
+        tracing::info!(store_id = %id, "store: durable licence asked");
+        tracing::debug!(store_id = %id, owned, "store: durable licence answered");
     }
     drop(said);
     license_for(owned, block)

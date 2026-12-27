@@ -57,8 +57,12 @@ pub fn lacking(text: &str, words: usize, letters: usize, what: &str) -> Option<S
 
 /// Names and the IDs of owned add-ons out of a text.
 fn clean(scrub: &Scrubber, text: &str) -> String {
-    let owned = Regex::new(r"LARP_OWNED[^\r\n)]*").unwrap();
-    owned.replace_all(&scrub.clean(text), "LARP_OWNED (removed)").into_owned()
+    // The second form is the store's own line, up to 2.1.1: the ids come after
+    // the name's closing bracket.
+    let owned = Regex::new(r"LARP_OWNED(?:\) owned=\[[^\]\r\n]*\]|[^\r\n)]*)").unwrap();
+    let asked = Regex::new(r"(durable licence asked)[^\r\n]*owned=[^\r\n]*").unwrap();
+    let text = owned.replace_all(&scrub.clean(text), "LARP_OWNED (removed)").into_owned();
+    asked.replace_all(&text, "$1 (removed)").into_owned()
 }
 
 /// Copies what a report needs into `to`, cleaned; the last `most` bytes of
@@ -312,6 +316,18 @@ mod tests {
         let kept = fs::read_to_string(to.join("play.log")).unwrap();
         assert!(kept.starts_with("this run: LNX-xsp\n") && kept.trim_end().ends_with("the last line"), "{}", &kept[..200]);
         assert!(kept.contains("\n[...]\n") && kept.len() < 80 << 10, "{}", kept.len());
+    }
+
+    #[test]
+    fn the_ids_of_owned_add_ons_leave_no_report() {
+        let logged = "INFO main larp_hle::modules::xstore: store: add-ons the user owns (LARP_OWNED) owned=[\"9ABCDEF01234\", \"9ZZZZZZZZZZZ\"]\n\
+                      switches=[(\"LARP_OWNED\", \"9ABCDEF01234\"), (\"LARP_OTHER\", \"1\")]";
+        let out = clean(&Scrubber::new("", "", ""), logged);
+        assert!(!out.contains("9ABCDEF01234") && !out.contains("9ZZZZZZZZZZZ"), "{out}");
+        assert!(out.contains("LARP_OTHER"), "{out}");
+        let asked = "INFO store: durable licence asked store_id=9ABCDEF01234 owned=true\nnext line";
+        let out = clean(&Scrubber::new("", "", ""), asked);
+        assert!(!out.contains("9ABCDEF01234") && out.ends_with("\nnext line"), "{out}");
     }
 
     #[test]
