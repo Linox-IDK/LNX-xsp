@@ -125,6 +125,8 @@ pub fn run(
         return Ok(());
     }
     keep_screen_awake();
+    // No Sticky Keys question over the game (`LNX_STICKY_KEYS=0`).
+    larp_core::shortcuts::start();
     // Which processors title threads run on, before anything starts one.
     larp_hle::modules::placement::start();
     // The settings file before the hooks that read it.

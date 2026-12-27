@@ -430,6 +430,8 @@ fn stacks_at_kill() -> bool {
 pub unsafe fn report_unhandled(info: *const EXCEPTION_POINTERS) {
     // SAFETY: forwarded from the caller.
     unsafe { report("unhandled exception", info, true) };
+    // The process is about to end.
+    larp_core::shortcuts::restore();
     // SAFETY: as above.
     unsafe { dump(info) };
 }

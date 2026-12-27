@@ -348,6 +348,7 @@ fn end() {
 }
 
 fn end_with(code: u32) {
+    larp_core::shortcuts::restore();
     crate::modules::gameinput::release_dualsense();
     // The end-of-run summary lines (TerminateProcess runs no exit functions).
     let _ = std::panic::catch_unwind(crate::hookguard::exit_summary);
