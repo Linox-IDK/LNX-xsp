@@ -14,6 +14,7 @@ Not tried on Windows or in the game: built and tested in the cloud.
 - Launcher on Linux: it starts, with settings, presets, keys, logs and reports. The game itself starts on Windows only.
 
 ### Fixed
+- A shader no longer fails over its cache: a half-written file left by closing the game during a build, or an antivirus program holding an entry that was just written, is passed over. Where the cache cannot be written at all, the error now says where and why. Nothing is built again.
 - With "Dynamic texture budget" on (or the 8 GB memory preset, which turns it on), a full texture pool while the game loads an area is now lent room, as with a budget lowered by hand, not refused. A refused hand-out could end the game with `0x80000003`.
 - A graphics driver crash that could come with explosions: the game's program that prepares particle sprites can ask the card for more work than it finishes before Windows resets it. Such a dispatch is now cut to what the other work of this kind is held to (`LNX_PARTICLE_CAP=0` leaves it as the game made it). Found by the Vodka Continued project; not confirmed here in the game.
 - Pressing Shift five times while playing no longer brings up Windows' Sticky Keys question over the game, and the same goes for Filter Keys and Toggle Keys. The three shortcuts are off only while the game is in front; a feature you use is left alone, and nothing is saved in Windows (`LNX_STICKY_KEYS=0` leaves them on).
