@@ -239,8 +239,11 @@ $p = Start-Process -FilePath (Join-Path $bin 'larp.exe') -ArgumentList $args_ -N
     -RedirectStandardOutput $log -RedirectStandardError "$log.err"
 $null = $p.Handle
 $p.WaitForExit()
-Get-Content "$log.err" | Add-Content $log
-Remove-Item -LiteralPath "$log.err"
+# The program's own lines, each with its time, are the log; anything the game's code printed by
+# itself follows them. Moved, not rewritten: a detailed log can be very large.
+$printed = @(Get-Content -LiteralPath $log)
+Move-Item -LiteralPath "$log.err" -Destination $log -Force
+if ($printed.Count) { Add-Content -LiteralPath $log -Value (@('', 'printed by the game itself (no times):') + $printed) }
 Write-Host "exit $($p.ExitCode)"
     $again = $p.ExitCode -eq 199
     $ran = (Get-Date) - $since

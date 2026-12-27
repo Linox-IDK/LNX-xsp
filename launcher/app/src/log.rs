@@ -97,6 +97,16 @@ pub fn runtime_lines(head: &str) -> Vec<String> {
     card.into_iter().chain(ours).collect()
 }
 
+/// Where a run's lines are while it goes: the start script keeps the
+/// program's own in `<log>.err` and puts them into the log when the game
+/// ends.
+pub fn live(log: &Path) -> std::path::PathBuf {
+    let mut running = log.as_os_str().to_owned();
+    running.push(".err");
+    let running = std::path::PathBuf::from(running);
+    if running.is_file() { running } else { log.to_owned() }
+}
+
 /// The newest `most` logs of a folder, by the time in their names.
 pub fn newest(dir: &Path, most: usize) -> Vec<String> {
     let names = std::fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok());
@@ -241,6 +251,16 @@ mod tests {
                     2026-12-27T20:00:00.3Z  WARN main larp::hooks: dlss: not used: no hook\n\
                     2026-12-27T20:00:00.4Z  INFO main larp_gpu::vendor: host GPU: ACME One (vendor 0x10de), driver 6; x";
         assert_eq!(runtime_lines(text), ["ACME One (vendor 0x10de), driver 6", "frame generation by FSR available: 2x", "not used: no hook"]);
+    }
+
+    #[test]
+    fn a_running_games_lines_are_read_where_they_are() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("play.log");
+        std::fs::write(&log, "").unwrap();
+        assert_eq!(live(&log), log);
+        std::fs::write(dir.path().join("play.log.err"), "x").unwrap();
+        assert_eq!(live(&log), dir.path().join("play.log.err"));
     }
 
     #[test]

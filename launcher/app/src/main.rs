@@ -310,7 +310,7 @@ fn state() -> State {
     s.settings_blocked = i.settings_blocked();
     s.safe = i.script.safe;
     s.runtimes = card::runtimes(&i.root.join("bin"), s.card.family);
-    s.last_start = log::head(&p.log, 400).map(|h| log::runtime_lines(&scrub.clean(&h))).unwrap_or_default();
+    s.last_start = log::head(&log::live(&p.log), 400).map(|h| log::runtime_lines(&scrub.clean(&h))).unwrap_or_default();
     s.launch = read(&p.choice).ok().and_then(|t| Launch::parse(&t.text)).unwrap_or_default();
     s.shaders = outlook(&i).shaders;
     let bin = i.root.join("bin");
@@ -511,7 +511,7 @@ fn job_status() -> Option<JobStatus> {
 fn status() -> Option<Status> {
     let i = install().ok()?;
     let up = running(&i);
-    let tail = up.then(|| log::tail(&paths(&i).log, 4000, 512 * 1024).ok()).flatten().unwrap_or_default();
+    let tail = up.then(|| log::tail(&log::live(&paths(&i).log), 4000, 512 * 1024).ok()).flatten().unwrap_or_default();
     let run = APP.run.lock().unwrap().clone();
     Some(Status { running: up || run.going, left: play::pipelines_left(&tail), minutes: play::minutes_left(&tail), run, job: job_status() })
 }
@@ -551,7 +551,7 @@ fn log_file(i: &Install, which: &str) -> Result<PathBuf, String> {
     let plain = name.ends_with(".log") && !name.contains(['\\', ':']);
     let dir = i.script.home.join("logs");
     match which.split_once('/') {
-        None if plain => Ok(dir.join(name)),
+        None if plain => Ok(log::live(&dir.join(name))),
         Some((kind @ ("previous" | "crashes"), _)) if plain => Ok(dir.join(kind).join(name)),
         _ => Err("there is no such log".into()),
     }

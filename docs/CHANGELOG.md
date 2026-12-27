@@ -22,6 +22,7 @@ Not tried on Windows or in the game: built and tested in the cloud.
 - DLSS picks its model by your card (new default, `Auto` in F10 > Upscaling > DLSS model): K on RTX 20 and 30, which pay more for M and L than they give back; on RTX 40 and newer K up to Balanced, M for Performance, L for Ultra Performance. Before, every card got M in every mode. A model you pick is still used as picked. `LNX_DLSS_AUTO=0` gives M again where nothing is picked.
 
 ### Fixed
+- Launcher: while the game ran, the count of shaders still to be built could not show: those lines are in `play.log.err` until the game ends, and the launcher read `play.log`.
 - With `LARP_OWNED` set, the log wrote the IDs of your owned add-ons on a line that problem reports did not strip. The log now writes only how many there are, and reports strip them from older logs too.
 - Check this PC no longer asks an RTX 20 or older card to turn on Resizable BAR, which it does not have.
 - The diagnostics build (`--features diagnostics`) compiles again.
