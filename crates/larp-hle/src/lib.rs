@@ -28,6 +28,7 @@ pub mod rainrange;
 pub mod rangelock;
 pub mod recguard;
 pub mod rawreflect;
+pub mod childguard;
 pub mod recset;
 pub mod runtime;
 pub mod settings;

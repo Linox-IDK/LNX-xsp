@@ -163,6 +163,8 @@ pub fn restore() {
 /// Keeps the input method of Chinese, Japanese and Korean keyboards off a window of the game's: its box of candidates
 /// opened over the game and took the keys, Shift among them. The game reads keys, never typed text. Call on the
 /// window's own thread. `LNX_IME_BLOCK=0` leaves it.
+// A window handle, checked by Windows, not memory of ours.
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
 pub fn no_input_method(window: *mut std::ffi::c_void) {
     #[cfg(windows)]
     if !window.is_null() && !std::env::var("LNX_IME_BLOCK").is_ok_and(|v| v.trim() == "0") {

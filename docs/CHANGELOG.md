@@ -19,6 +19,7 @@ Not tried on Windows or in the game: built and tested in the cloud.
 - Pressing Shift five times while playing no longer brings up Windows' Sticky Keys question over the game, and the same goes for Filter Keys and Toggle Keys. The three shortcuts are off only while the game is in front; a feature you use is left alone, and nothing is saved in Windows (`LNX_STICKY_KEYS=0` leaves them on).
 - A save is no longer lost when an antivirus or a backup program has the save folder open for a moment: the game tries again for about a second (`LNX_SAVE_RETRY=0` for one try). An old copy that cannot be cleared at once no longer makes the save fail to load.
 - With a Chinese, Japanese or Korean keyboard, the input method's box no longer opens over the game and takes the keys (`LNX_IME_BLOCK=0` leaves it). Other programs keep theirs.
+- A crash (`0xC0000005`, read `0x28`) when the game asks a part of something in the world that is already gone: the part is now passed over (`LNX_CHILD_GUARD=0` leaves the game's code alone; build 1.0.2.1 only). The finding is larp-more-better's; not confirmed here in the game.
 
 ## LNX-xsp 2.1.1 (26 Dec 2026)
 

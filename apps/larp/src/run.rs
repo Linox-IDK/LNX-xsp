@@ -148,8 +148,12 @@ pub fn run(
     // `LNX_RAW_REFLECTIONS`: reflections cleaned by Ray Reconstruction alone.
     // SAFETY: as above.
     unsafe { larp_hle::rawreflect::install(&hash, image.base()) };
+    // `LNX_CHILD_GUARD`: a part of a thing that is gone is passed over, not a crash.
+    // SAFETY: as above.
+    unsafe { larp_hle::childguard::install(&hash, image.base()) };
     larp_hle::hookguard::start();
     larp_loader::crash_lines_from(larp_hle::hookguard::crash_lines);
+    larp_loader::crash_lines_from(larp_hle::childguard::crash_lines);
     larp_hle::modules::kernel::report_host_aborts();
     larp_hle::runtime::use_console_timers();
     // Every thread's stack when the title stops for good (the stall observer).
