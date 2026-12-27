@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LNX-xsp: Xbox Series games on your Windows PC</title>
+<meta name="description" content="A free, open source compatibility layer that runs your own copy of a supported Xbox Series game on Windows, with its own launcher.">
+<meta property="og:title" content="LNX-xsp">
+<meta property="og:description" content="Run your own copy of a supported Xbox Series game on your Windows PC. Free and open source.">
+<meta property="og:image" content="https://linox-idk.github.io/LNX-xsp/site/img/card.png">
+<meta property="og:url" content="https://linox-idk.github.io/LNX-xsp/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0b0a0e">
+<link rel="icon" href="site/img/icon.png">
+<link rel="preload" href="site/fonts/bodoni-moda-800.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site/style.css">
+<script src="site/site.js" defer></script>
+</head>
+<body>
+<header class="top wrap">
+  <a class="mark" href="#">LNX-XSP</a>
+  <nav aria-label="Links">
+    <a href="https://discord.gg/sogatech">Discord</a>
+    <a href="https://ko-fi.com/lnxidk">Ko-fi</a>
+    <a href="https://github.com/Linox-IDK/LNX-xsp">GitHub</a>
+  </nav>
+</header>
+
+<main>
+<section class="hero">
+  <div class="wrap">
+    <h1 class="name" aria-label="LNX-xsp">
+      <span class="half over" aria-hidden="true">LNX-XSP</span>
+      <span class="half under" aria-hidden="true">LNX-XSP</span>
+      <span class="blade" aria-hidden="true"><i></i></span>
+    </h1>
+    <p class="pitch">Run your own copy of a supported Xbox Series game on your Windows PC.</p>
+    <div class="actions">
+      <a class="cut" id="download" href="https://github.com/Linox-IDK/LNX-xsp/releases/latest">Download for Windows</a>
+      <a class="quiet" href="#run">Check your PC first</a>
+    </div>
+    <p class="note" id="version">Free and open source. The download is on GitHub.</p>
+  </div>
+</section>
+
+<section class="wrap" id="run">
+  <h2>Will it run on your PC?</h2>
+  <p>Pick your graphics card.</p>
+  <div class="seg" role="group" aria-label="Your graphics card">
+    <button type="button" aria-pressed="false" data-card="rtx">GeForce RTX</button>
+    <button type="button" aria-pressed="false" data-card="gtx">GeForce GTX</button>
+    <button type="button" aria-pressed="false" data-card="other">AMD or Intel</button>
+  </div>
+  <div class="verdict" aria-live="polite">
+    <p data-for="none">The answer shows here.</p>
+    <div data-for="rtx" hidden>
+      <p class="yes">Yes, with an RTX 20 series card or newer.</p>
+      <p>Measured with an earlier test build on an RTX 5060 Ti 8 GB and a Ryzen 5 9600X (Series S, 1080p, DLSS Quality): about 31 FPS, or 63 with frame generation.</p>
+    </div>
+    <div data-for="gtx" hidden>
+      <p class="no">No. GTX cards are not supported.</p>
+      <p>They have no ray tracing hardware. Expect crashes, a black screen or very low FPS.</p>
+    </div>
+    <div data-for="other" hidden>
+      <p class="maybe">Not known.</p>
+      <p>Only NVIDIA RTX has been tested. AMD and Intel cards may or may not work.</p>
+    </div>
+  </div>
+  <h3>You also need</h3>
+  <ul class="needs">
+    <li><b>Windows 10 or 11</b>, 64-bit.</li>
+    <li><b>Your own game files</b>, build 1.0.2.1, in one folder with its <code>MicrosoftGame.config</code>. None come with LNX-xsp.</li>
+    <li><b>The Windows page file left on.</b> In tests with an earlier build, the game held 23 to 28 GB of RAM and page file together.</li>
+    <li><b>Microsoft Edge WebView2</b> for the launcher's window. Windows 11 has it, and so do most Windows 10 PCs.</li>
+    <li><b>A backup of your saves.</b> This is an experimental build.</li>
+  </ul>
+</section>
+
+<section class="wrap" id="start">
+  <h2>Start playing</h2>
+  <ol class="steps">
+    <li><h3>Unpack the zip</h3><p>Extract all of it into a folder of its own. Do not start it from inside the zip.</p></li>
+    <li><h3>Open <code>LNX-xsp.exe</code></h3><p>Choose your game's folder, then a folder for the shader cache. It grows to several GB.</p></li>
+    <li><h3>Press Play and wait</h3><p>The first start builds the shaders at the menu, and the game takes no input until it is done. It can take about 30 minutes.</p></li>
+    <li><h3>Tune it in the game</h3><p>F10 opens settings and keys. F9 shows frame rate and memory.</p></li>
+  </ol>
+</section>
+
+<section class="wrap" id="launcher">
+  <h2>Everything is in one launcher</h2>
+  <p>Settings, presets for your card, keys, PC checks and problem reports. No script files to run.</p>
+  <div class="seg" role="group" aria-label="Launcher page shown">
+    <button type="button" aria-pressed="true" data-shot="play">Play</button>
+    <button type="button" aria-pressed="false" data-shot="settings">Settings</button>
+    <button type="button" aria-pressed="false" data-shot="presets">Presets</button>
+    <button type="button" aria-pressed="false" data-shot="controls">Controls</button>
+  </div>
+  <figure>
+    <a id="shot-link" href="site/img/play.webp"><img id="shot" src="site/img/play.webp" width="1770" height="1080" alt="The launcher's Play page: the Play button, console, resolution and frame cap"></a>
+    <figcaption>The launcher in LNX-xsp 2.1.1, with an example PC. Select the picture to see it full size.</figcaption>
+  </figure>
+</section>
+
+<section class="wrap" id="trouble">
+  <h2>Something wrong?</h2>
+  <details><summary>It stays at the menu on the first start</summary><p>The shaders are being built. Leave it running.</p></details>
+  <details><summary>It broke after an update</summary><p>Use Safe start on the launcher's Play page. If that fixes it, turn your fixes back on one at a time.</p></details>
+  <details><summary>It stutters, or F9 says OVER BUDGET</summary><p>Lower texture quality one step, then reflections, in the F10 menu.</p></details>
+  <details><summary>The game will not start after you moved it</summary><p>In the launcher, open Help &amp; tools, Files, and choose the folder with <code>MicrosoftGame.config</code> again.</p></details>
+  <details><summary>Your antivirus flags the zip</summary><p>A <code>Heur...Boxter</code> warning is a false positive of one BitDefender heuristic, which other antivirus programs repeat. The program is unsigned and hooks into the game. The source is public if you would rather build it yourself.</p></details>
+  <h3>Still stuck? Bring your log</h3>
+  <p>In the launcher, open Help &amp; tools, then Report a problem, and save the zip. Look through it for anything private, then share it on <a href="https://discord.gg/sogatech">Discord</a> or in a <a href="https://github.com/Linox-IDK/LNX-xsp/issues">GitHub issue</a>. Without a log nobody can tell what went wrong.</p>
+</section>
+</main>
+
+<footer class="wrap">
+  <p class="official">The only official download is the <a href="https://github.com/Linox-IDK/LNX-xsp/releases">releases page on GitHub</a>. LNX-xsp is made by Linox (GitHub: Linox-IDK, Discord: reubeuparterre). Anyone else who says they made or own this port is lying.</p>
+  <p class="links">
+    <a href="https://discord.gg/sogatech">Discord</a>
+    <a href="https://ko-fi.com/lnxidk">Support on Ko-fi</a>
+    <a href="https://github.com/Linox-IDK/LNX-xsp/blob/main/docs/CHANGELOG.md">What's new</a>
+    <a href="https://github.com/Linox-IDK/LNX-xsp/blob/main/docs/TUTORIAL.md">Full guide</a>
+    <a href="https://github.com/Linox-IDK/LNX-xsp/blob/main/docs/CREDITS.md">Credits</a>
+  </p>
+  <p class="legal">A fork of Gimzzy Larp with fixes from other larp-based projects, under <a href="https://github.com/Linox-IDK/LNX-xsp/blob/main/LICENSE">GPL-3.0-or-later</a>. No game files or assets are distributed. Not affiliated with or endorsed by the game's publisher, Microsoft, NVIDIA, AMD or Intel.</p>
+</footer>
+</body>
+</html>
