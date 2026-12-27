@@ -988,7 +988,7 @@ struct Asked {
 /// evaluation can use (a picture that goes black and stays so after a
 /// change of scene is one of these, or is not the upscaler's).
 #[cfg(feature = "diagnostics")]
-fn asked(now: Asked, pre_exposure: f32, frame_ms: f32) {
+fn note_asked(now: Asked, pre_exposure: f32, frame_ms: f32) {
     static LAST: Mutex<Option<Asked>> = Mutex::new(None);
     static SAID: AtomicU64 = AtomicU64::new(0);
     {
@@ -1476,7 +1476,7 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
         }
     }
     #[cfg(feature = "diagnostics")]
-    asked(
+    note_asked(
         Asked {
             resources: [color, depth, vectors, exposure, out].map(|r| r as usize),
             sizes: [render[0], render[1], upscale[0], upscale[1]],
