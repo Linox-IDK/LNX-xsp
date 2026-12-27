@@ -79,6 +79,7 @@ source; our working notes, written before that work, do.
 | A save tried again while another program holds its folder (`LNX_SAVE_RETRY`) | Suspect | that antivirus makes the rename fail, and waiting about a second; our own code |
 | No input method box over the game (`LNX_IME_BLOCK`) | larp-more-better | that the box of a Chinese input method takes the game's keys, and that the window needs none; our own code |
 | A part that is gone is passed over (`LNX_CHILD_GUARD`) | larp-more-better (`crashguard.rs`) | the fault, the two places and the way past them; our own code, with a count of how often it happens |
+| No stall without a usable playback device (`LNX_AUDIO_UNLOCK`) | larp-more-better (`hooks.rs`, `audio_mix_unlock`) | the leaked lock, the offsets and the way out that gives it back; our own code, and what the log advises |
 | Exact multiply for reflection filters (`LNX_REFLECT_EXACT`) | larp-more-better | which 57 programs these are |
 | Values taken out of a loop (`LNX_UNIFORM_LOOPS`) | VODKA and larp-more-better | comparing with their analysis showed the fault |
 | First bind of a pipeline (`LNX_FIRST_BIND_LOCK`) | VODKA `42d8d128` | the driver fault and the way around it |

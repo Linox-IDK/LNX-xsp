@@ -151,6 +151,9 @@ pub fn run(
     // `LNX_CHILD_GUARD`: a part of a thing that is gone is passed over, not a crash.
     // SAFETY: as above.
     unsafe { larp_hle::childguard::install(&hash, image.base()) };
+    // `LNX_AUDIO_UNLOCK`: a playback device the game cannot set up costs the sound, not the game.
+    // SAFETY: as above.
+    unsafe { larp_hle::audiolock::install(&hash, image.base()) };
     larp_hle::hookguard::start();
     larp_loader::crash_lines_from(larp_hle::hookguard::crash_lines);
     larp_loader::crash_lines_from(larp_hle::childguard::crash_lines);
