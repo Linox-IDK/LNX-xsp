@@ -70,6 +70,7 @@ source; our working notes, written before that work, do.
 
 | Feature | From | What |
 |---|---|---|
+| The title's graphics heap kept at high residency priority (`LNX_TITLE_HEAP_HIGH`) | Vodka Continued, after Darner pull request 1180 by Baphomet | the finding and the fix; here as a tier of our own priorities |
 | DLSS model by card and mode (`LNX_DLSS_AUTO`) | Vodka Continued | the rule: K for cards without FP8, else K, M or L by the mode; here the card is told by its PCI device id |
 | FPS mode (`LNX_FPS_MODE`) | VIctory Bogdy, after upstream larp #2563 | the idea, the factors and the addresses of the density functions |
 | Hair shadow in the sun (`LNX_HAIR_SHADOWS`) | larp-more-better (`hair.rs`, its issue 12) | the finding of the draw flag the shadow hangs on; patched another way here |
