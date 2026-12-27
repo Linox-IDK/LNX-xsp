@@ -96,8 +96,13 @@
     <button type="button" aria-pressed="false" data-shot="controls">Controls</button>
   </div>
   <figure>
-    <a id="shot-link" href="site/img/play.webp"><img id="shot" src="site/img/play.webp" width="1770" height="1080" alt="The launcher's Play page: the Play button, console, resolution and frame cap"></a>
-    <figcaption>The launcher in LNX-xsp 2.1.1, with an example PC. Select the picture to see it full size.</figcaption>
+    <a id="shot-link" href="site/img/play.webp">
+      <picture>
+        <source id="shot-phone" media="(max-width: 600px)" srcset="site/img/phone-play.webp" width="880" height="1200">
+        <img id="shot" src="site/img/play.webp" width="1770" height="1080" alt="The launcher's Play page: the Play button, console, resolution and frame cap">
+      </picture>
+    </a>
+    <figcaption>The launcher in LNX-xsp 2.1.1, with an example PC. Select the picture to see the whole window.</figcaption>
   </figure>
 </section>
 

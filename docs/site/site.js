@@ -18,6 +18,13 @@ const SHOTS = {
   presets: "The launcher's presets, with the one suggested for the card",
   controls: "The launcher's controls: camera, first person and the controller's light bar",
 }
+// The close-ups for phones, and their sizes: each page is cut differently.
+const CLOSE = {
+  play: [880, 1200],
+  settings: [914, 940],
+  presets: [888, 948],
+  controls: [914, 1180],
+}
 document.querySelector('#launcher .seg').addEventListener('click', e => {
   const button = e.target.closest('button')
   if (!button) return
@@ -25,6 +32,9 @@ document.querySelector('#launcher .seg').addEventListener('click', e => {
   const shot = document.getElementById('shot')
   shot.src = `site/img/${button.dataset.shot}.webp`
   shot.alt = SHOTS[button.dataset.shot]
+  const phone = document.getElementById('shot-phone')
+  const [width, height] = CLOSE[button.dataset.shot]
+  Object.assign(phone, { srcset: `site/img/phone-${button.dataset.shot}.webp`, width, height })
   document.getElementById('shot-link').href = shot.src
 })
 
