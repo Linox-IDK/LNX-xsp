@@ -2,10 +2,12 @@
 //! can: only after a click, and only for the player's own account.
 
 use crate::install::Install;
+#[cfg(windows)]
 use crate::play;
 use crate::win;
 use std::fs;
 use std::path::{Path, PathBuf};
+#[cfg(windows)]
 use windows::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER};
 
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
@@ -110,18 +112,22 @@ pub fn unblock(bin: &Path) -> Result<usize, String> {
     Ok(all.len())
 }
 
+#[cfg(windows)]
 const PREFERENCES: &str = r"Software\Microsoft\DirectX\UserGpuPreferences";
 
+#[cfg(windows)]
 /// The programs that Windows does not start on the strong card.
 fn weak(root: HKEY, programs: &[PathBuf]) -> Vec<String> {
     let set = |p: &String| win::registry(root, PREFERENCES, p).is_some_and(|v| v.contains("GpuPreference=2"));
     programs.iter().map(|p| p.display().to_string()).filter(|p| !set(p)).collect()
 }
 
+#[cfg(windows)]
 fn programs(i: &Install) -> Vec<PathBuf> {
     [Some(play::exe(i)), i.game().ok().map(|(exe, _)| exe)].into_iter().flatten().collect()
 }
 
+#[cfg(windows)]
 fn prefer(root: HKEY, programs: &[PathBuf]) -> Result<usize, String> {
     let all = weak(root, programs);
     for p in &all {
@@ -130,12 +136,14 @@ fn prefer(root: HKEY, programs: &[PathBuf]) -> Result<usize, String> {
     Ok(all.len())
 }
 
+#[cfg(windows)]
 /// Has Windows start the game on the strong card, for this account.
 pub fn prefer_strong_card(i: &Install) -> Result<usize, String> {
     prefer(HKEY_CURRENT_USER, &programs(i))
 }
 
 /// Whether Resizable BAR is off, from nvidia-smi's memory report.
+#[cfg(windows)]
 fn small_bar(report: &str) -> Option<bool> {
     let total = |part: &str| -> Option<u64> {
         let after = report.split_once(part)?.1;
@@ -146,6 +154,7 @@ fn small_bar(report: &str) -> Option<bool> {
     Some(vram > 2048 && bar < 1024)
 }
 
+#[cfg(windows)]
 pub fn run(i: &Install) -> Vec<Finding> {
     let bin = i.root.join("bin");
     let mut all = Vec::new();
@@ -205,7 +214,25 @@ pub fn run(i: &Install) -> Vec<Finding> {
     all
 }
 
-#[cfg(test)]
+#[cfg(not(windows))]
+pub fn prefer_strong_card(_: &Install) -> Result<usize, String> {
+    Err("this only works on Windows".into())
+}
+
+#[cfg(not(windows))]
+pub fn run(i: &Install) -> Vec<Finding> {
+    let bin = i.root.join("bin");
+    vec![
+        finding(Mark::Note, "This is Linux: the launcher works, but the game itself starts on Windows only."),
+        if bin.join("larp.exe").is_file() {
+            finding(Mark::Good, "The program is in the package's bin folder.")
+        } else {
+            finding(Mark::Note, "larp.exe is not in the package's bin folder.")
+        },
+    ]
+}
+
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
     use windows::Win32::System::Registry::{KEY_ALL_ACCESS, RegCloseKey, RegLoadAppKeyW};
@@ -242,7 +269,7 @@ mod tests {
     fn the_mark_of_a_download_is_found_and_taken_away() {
         let dir = tempfile::tempdir().unwrap();
         fs::create_dir(dir.path().join("in")).unwrap();
-        let (a, b) = (dir.path().join("a.dll"), dir.path().join(r"in\b.dll"));
+        let (a, b) = (dir.path().join("a.dll"), dir.path().join(r"in/b.dll"));
         fs::write(&a, "a").unwrap();
         fs::write(&b, "b").unwrap();
         fs::write(mark_of(&b), "[ZoneTransfer]\r\nZoneId=3\r\n").unwrap();

@@ -186,6 +186,7 @@ pub fn exe(install: &Install) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
     use crate::install::Script;
 
     #[test]
@@ -200,6 +201,7 @@ mod tests {
         assert_eq!(Launch::parse(""), None);
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_start_goes_through_the_packages_script() {
         let root = PathBuf::from(r"D:\a b");

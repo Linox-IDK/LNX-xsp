@@ -10,7 +10,6 @@ use crate::win;
 use regex::Regex;
 use std::fs;
 use std::io::Write;
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -240,10 +239,11 @@ pub fn send(r: &Report, address: &str) -> Result<(), String> {
     let config = format!(
         "url = \"{address}\"\nform = \"payload_json=<message.json;type=application/json\"\nform = \"files[0]=@{zip};type=application/zip\"\n"
     );
-    let mut curl = Command::new(win::system("curl.exe"))
-        .args(["-q", "-sSf", "--max-time", "180", "-o", "NUL", "--config", "-"])
+    let mut curl = Command::new(win::system("curl.exe"));
+    win::no_window(&mut curl);
+    let mut curl = curl
+        .args(["-q", "-sSf", "--max-time", "180", "-o", if cfg!(windows) { "NUL" } else { "/dev/null" }, "--config", "-"])
         .current_dir(&r.dir)
-        .creation_flags(win::CREATE_NO_WINDOW)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -278,7 +278,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("pkg");
         fs::create_dir_all(root.join("bin")).unwrap();
-        fs::write(root.join(r"bin\launch.ps1"), "").unwrap();
+        fs::write(root.join(r"bin/launch.ps1"), "").unwrap();
         let i = Install::open(&root, &dir.path().join("roaming")).unwrap();
         (dir, i)
     }
@@ -287,7 +287,7 @@ mod tests {
         let logs = i.script.home.join("logs");
         fs::create_dir_all(logs.join("previous")).unwrap();
         fs::write(logs.join("play.log"), "C:\\Users\\marie\\x (LARP_OWNED=1,2,3) on BOX-77\n").unwrap();
-        fs::write(logs.join(r"previous\play-20260101-000000.log"), "old").unwrap();
+        fs::write(logs.join(r"previous/play-20260101-000000.log"), "old").unwrap();
         fs::write(i.root.join("options.ini"), "frame_rate = 60\n").unwrap();
         let scrub = Scrubber::new("marie", "BOX-77", r"C:\Users\marie");
         make(i, &dir.join("work"), "20260101-000000", ["marie saw it".into(), String::new(), "often".into()], &scrub).unwrap()

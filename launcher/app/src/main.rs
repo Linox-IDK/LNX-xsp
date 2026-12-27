@@ -5,6 +5,7 @@ use larp_game::settings::groups::{MOST_USED, Place};
 use lnx_launcher::cache::{self, Kind, Plan, Progress};
 use lnx_launcher::card::{self, Card, Runtime};
 use lnx_launcher::check::{self, Finding};
+use lnx_launcher::crash::{self, Reason};
 use lnx_launcher::docs::{self, Switch, Text};
 use lnx_launcher::install::Install;
 use lnx_launcher::keys::{self, Action, Tune};
@@ -15,11 +16,10 @@ use lnx_launcher::photos::{self, Photos};
 use lnx_launcher::play::{self, How, Launch, Outlook, SIZES, Shaders};
 use lnx_launcher::presets::{self, Preset};
 use lnx_launcher::report::{self, Report};
-use lnx_launcher::win::{self, CREATE_NO_WINDOW};
+use lnx_launcher::win;
 use lnx_launcher::{nvidia, share, store, ultrawide};
 use serde::Serialize;
 use std::fs;
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::Ordering::Relaxed;
@@ -32,6 +32,8 @@ struct Run {
     /// The last one's exit code, and what the start script said.
     code: Option<i32>,
     said: String,
+    /// Why it stopped, in words, where it ended badly.
+    reason: Option<Reason>,
 }
 
 /// A move of the shader cache.
@@ -59,13 +61,27 @@ fn env_dir(name: &str) -> PathBuf {
     std::env::var_os(name).map(PathBuf::from).unwrap_or_default()
 }
 
+/// The player's own folder.
+fn home() -> PathBuf {
+    env_dir(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+}
+
+/// `%APPDATA%`; on Linux, the folder its programs keep their settings in.
 fn appdata() -> PathBuf {
-    env_dir("APPDATA")
+    if cfg!(windows) {
+        return env_dir("APPDATA");
+    }
+    Some(env_dir("XDG_CONFIG_HOME")).filter(|d| d.is_absolute()).unwrap_or_else(|| home().join(".config"))
 }
 
 /// The launcher's own few files.
 fn own_dir() -> PathBuf {
-    env_dir("LOCALAPPDATA").join("xsp.lnx.launcher")
+    let local = if cfg!(windows) {
+        env_dir("LOCALAPPDATA")
+    } else {
+        Some(env_dir("XDG_DATA_HOME")).filter(|d| d.is_absolute()).unwrap_or_else(|| home().join(".local").join("share"))
+    };
+    local.join("xsp.lnx.launcher")
 }
 
 fn argument(name: &str) -> Option<String> {
@@ -92,7 +108,14 @@ fn install() -> Result<Install, String> {
     Install::open(&root, &appdata())
 }
 
+/// Whether this package's game runs: it cannot on Linux.
+#[cfg(not(windows))]
+fn running(_: &Install) -> bool {
+    false
+}
+
 /// Whether this package's game runs.
+#[cfg(windows)]
 fn running(install: &Install) -> bool {
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS};
@@ -212,6 +235,8 @@ struct State {
     driver: Option<String>,
     /// Started from inside a zip that is not unpacked.
     zipped: bool,
+    /// Whether the game can be started from here: on Windows only.
+    can_play: bool,
 }
 
 /// The ultrawide mod.
@@ -223,7 +248,7 @@ struct Wide {
 
 /// Windows unpacks only the program that is clicked, into its temporary folder.
 fn zipped() -> bool {
-    std::env::current_exe().is_ok_and(|exe| exe.starts_with(std::env::temp_dir()))
+    cfg!(windows) && std::env::current_exe().is_ok_and(|exe| exe.starts_with(std::env::temp_dir()))
 }
 
 #[tauri::command(async)]
@@ -259,6 +284,7 @@ fn state() -> State {
         can_send: false,
         driver: check::driver_advice(&check::drivers()),
         zipped: zipped(),
+        can_play: cfg!(windows),
     };
     let Ok(i) = install() else { return s };
     let p = paths(&i);
@@ -385,6 +411,9 @@ fn set_launch(launch: Launch) -> Result<(), String> {
 
 #[tauri::command(async)]
 fn play_game(launch: Launch, how: How) -> Result<(), String> {
+    if !cfg!(windows) {
+        return Err("the game starts on Windows only".into());
+    }
     // The game takes the pad from here.
     pad_light(String::new());
     let i = install()?;
@@ -405,20 +434,24 @@ fn play_game(launch: Launch, how: How) -> Result<(), String> {
     let said = own_dir().join("last-start.txt");
     let out = fs::create_dir_all(own_dir()).and_then(|()| fs::File::create(&said)).map_err(|e| e.to_string())?;
     let err = out.try_clone().map_err(|e| e.to_string())?;
-    let mut child = Command::new(win::powershell())
+    let mut start = Command::new(win::powershell());
+    win::no_window(&mut start);
+    let play_log = paths(&i).log;
+    let mut child = start
         .args(args)
         .current_dir(&i.root)
         .stdin(Stdio::null())
         .stdout(out)
         .stderr(err)
-        .creation_flags(CREATE_NO_WINDOW)
         .spawn()
         .map_err(|e| format!("could not start PowerShell: {e}"))?;
-    *run = Run { going: true, code: None, said: String::new() };
+    *run = Run { going: true, code: None, said: String::new(), reason: None };
     std::thread::spawn(move || {
         let code = child.wait().ok().and_then(|s| s.code());
         let said = log::tail(&said, 14, 16 * 1024).unwrap_or_default();
-        *APP.run.lock().unwrap() = Run { going: false, code, said: Scrubber::here().clean(&said) };
+        let end = log::tail(&play_log, 400, 256 * 1024).unwrap_or_default();
+        let reason = code.and_then(|c| crash::explain(Some(c), &end, &said));
+        *APP.run.lock().unwrap() = Run { going: false, code, said: Scrubber::here().clean(&said), reason };
     });
     Ok(())
 }
@@ -536,12 +569,22 @@ fn clean_log(which: String) -> Result<String, String> {
 fn last_run(which: String) -> Result<Vec<Fact>, String> {
     // As much as a long run writes, and no more of a detailed one.
     let text = log::tail(&log_file(&install()?, &which)?, usize::MAX, 64 << 20).map_err(|_| "no log yet: the first start writes it")?;
-    Ok(log::summary(&text))
+    let mut facts = log::summary(&text);
+    // The number is in a crash log's name, or known from the start just made.
+    let run = APP.run.lock().unwrap().clone();
+    let code = crash::code_of_log(&which).or(if which == "play.log" && !run.going { run.code } else { None });
+    let lines: Vec<&str> = text.lines().collect();
+    let end = lines[lines.len().saturating_sub(400)..].join("\n");
+    let said = if which == "play.log" { run.said.as_str() } else { "" };
+    if let Some(r) = crash::explain(code, &end, said) {
+        facts.insert(0, ("What happened", format!("{} {}", r.title, r.todo), true));
+    }
+    Ok(facts)
 }
 
 /// A folder's window with the file picked out.
 fn show(file: &Path) {
-    let _ = Command::new("explorer.exe").raw_arg(format!("/select,\"{}\"", file.display())).spawn();
+    win::show_file(file);
 }
 
 #[tauri::command(async)]
@@ -565,8 +608,7 @@ fn open(what: String) -> Result<(), String> {
         _ => None,
     };
     let path = folder.filter(|f| f.exists()).ok_or("it is not there yet")?;
-    let mut open = Command::new(if path.is_dir() { "explorer.exe" } else { "notepad.exe" });
-    open.arg(path).spawn().map(drop).map_err(|e| e.to_string())
+    win::open_path(&path).map_err(|e| e.to_string())
 }
 
 const WEBVIEW: &str = "https://developer.microsoft.com/microsoft-edge/webview2/";
@@ -585,7 +627,7 @@ fn open_page(what: String) -> Result<(), String> {
 }
 
 fn browse(url: &str) -> Result<(), String> {
-    Command::new(win::system("rundll32.exe")).args(["url.dll,FileProtocolHandler", url]).spawn().map(drop).map_err(|e| e.to_string())
+    win::browse(url).map_err(|e| e.to_string())
 }
 
 // ---- Folders ----
@@ -775,7 +817,7 @@ fn photo_export(photos: Vec<(String, String)>) -> Result<Option<String>, String>
     let dir = photo_dir(&i)?;
     let photos: Vec<_> = photos.into_iter().map(|(id, name)| (id, photos::plain_name(&name))).collect();
     let mut ask = rfd::FileDialog::new();
-    if let Some(pictures) = std::env::var_os("USERPROFILE").map(|p| PathBuf::from(p).join("Pictures")).filter(|d| d.is_dir()) {
+    if let Some(pictures) = Some(home().join("Pictures")).filter(|d| d.is_dir()) {
         ask = ask.set_directory(pictures);
     }
     let made = match &photos[..] {
@@ -814,6 +856,7 @@ fn fix(what: String) -> Result<String, String> {
     match what.as_str() {
         "unblock" => check::unblock(&i.root.join("bin")).map(|n| format!("{n} files are no longer marked as downloaded.")),
         "card" => check::prefer_strong_card(&i).map(|_| "Windows starts the game on the strong card now.".into()),
+        "memory" => win::memory_settings().map(|()| "In the window that opened: Performance Settings, Advanced, Virtual memory.".into()),
         _ => Err("there is no such fix".into()),
     }
 }
@@ -863,7 +906,7 @@ fn shown(id: &str) -> Result<Report, String> {
 fn report_save(id: String) -> Result<bool, String> {
     let r = shown(&id)?;
     let mut ask = rfd::FileDialog::new().set_title("Save the zip").set_file_name(r.zip_name()).add_filter("Zip", &["zip"]);
-    if let Some(desktop) = std::env::var_os("USERPROFILE").map(|p| PathBuf::from(p).join("Desktop")).filter(|d| d.is_dir()) {
+    if let Some(desktop) = Some(home().join("Desktop")).filter(|d| d.is_dir()) {
         ask = ask.set_directory(desktop);
     }
     let Some(to) = ask.save_file() else { return Ok(false) };

@@ -1,5 +1,16 @@
 # Changelog
 
+## Not released yet
+
+Not tried on Windows or in the game: built and tested in the cloud.
+
+### Added
+- Launcher: when the game crashes, it says why in words and what to do, not the exit number, with a button for it (memory settings, a lighter preset, the NVIDIA setting, the driver, Check this PC or a report). Help & tools, Last run shows the same, also for the kept crash logs.
+- Launcher on Linux: it starts, with settings, presets, keys, logs and reports. The game itself starts on Windows only.
+
+### Fixed
+- With "Dynamic texture budget" on (or the 8 GB memory preset, which turns it on), a full texture pool while the game loads an area is now lent room, as with a budget lowered by hand, not refused. A refused hand-out could end the game with `0x80000003`.
+
 ## LNX-xsp 2.1.1 (26 Dec 2026)
 
 ### Fixed

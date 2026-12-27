@@ -42,7 +42,12 @@ impl Scrubber {
 
     pub fn here() -> Scrubber {
         let var = |n| std::env::var(n).unwrap_or_default();
-        Scrubber::new(&var("USERNAME"), &var("COMPUTERNAME"), &var("USERPROFILE"))
+        if cfg!(windows) {
+            Scrubber::new(&var("USERNAME"), &var("COMPUTERNAME"), &var("USERPROFILE"))
+        } else {
+            let host = std::fs::read_to_string("/etc/hostname").unwrap_or_default();
+            Scrubber::new(&var("USER"), host.trim(), &var("HOME"))
+        }
     }
 
     pub fn clean(&self, text: &str) -> String {

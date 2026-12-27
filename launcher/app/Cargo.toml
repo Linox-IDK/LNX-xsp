@@ -39,6 +39,11 @@ windows = { version = "0.62", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
+# Linux: the window and its pages only.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+rfd = { version = "0.15", default-features = false, features = ["gtk3"] }
+
 [dev-dependencies]
 jpeg-encoder = "0.7.1"
 tempfile = "3"

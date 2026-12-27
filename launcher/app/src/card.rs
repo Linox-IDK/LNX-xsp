@@ -91,6 +91,23 @@ pub fn runtimes(bin: &Path, family: Family) -> Vec<Runtime> {
         .collect()
 }
 
+/// Windows' file version record is not read here.
+#[cfg(not(windows))]
+fn version(_: &Path) -> Option<String> {
+    None
+}
+
+/// The card NVIDIA's own tool names, where it is there.
+#[cfg(not(windows))]
+pub fn detect() -> Card {
+    let asked = crate::win::quiet(Path::new("nvidia-smi"), &["--query-gpu=name,memory.total", "--format=csv,noheader,nounits"], None);
+    let line = asked.ok().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    match line.lines().next().and_then(|l| l.rsplit_once(',')) {
+        Some((name, mb)) => Card { family: Family::of(0x10de, name.trim()), name: name.trim().into(), vram_mb: mb.trim().parse().unwrap_or(0) },
+        None => Card { name: String::new(), family: Family::Unknown, vram_mb: 0 },
+    }
+}
+
 /// A library's file version.
 #[cfg(windows)]
 fn version(path: &Path) -> Option<String> {
@@ -164,7 +181,7 @@ mod tests {
     fn files_are_reported_there_missing_or_not_for_this_card() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir(dir.path().join("dlss")).unwrap();
-        std::fs::write(dir.path().join(r"dlss\nvngx_dlss.dll"), "x").unwrap();
+        std::fs::write(dir.path().join(r"dlss/nvngx_dlss.dll"), "x").unwrap();
         let all = runtimes(dir.path(), Family::Rtx50);
         let find = |f: &str| all.iter().find(|r| r.file == f).unwrap().clone();
         assert!(find("nvngx_dlss.dll").there && find("nvngx_dlss.dll").unused.is_none());

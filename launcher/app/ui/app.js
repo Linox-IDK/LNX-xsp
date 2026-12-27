@@ -101,12 +101,24 @@ function shaderText() {
 }
 const building = () => status.running && status.left > 50
 function headline() {
+  if (!S.can_play) return ['This is Linux: settings, presets, keys, logs and reports work here. The game itself starts on Windows only.']
   if (S.game_problem) return [say(S.game_problem) + '.', true]
   if (building()) return ['Stay in the menu until the shaders are built, or the world stays black.' + (status.minutes ? ` About ${status.minutes} min left.` : '')]
   if (status.running) return ['The game is running. Settings can be saved again when it is closed.']
-  if (status.run.code) return [(/^NOT STARTED: /m.test(status.run.said) ? 'The game was not started. ' : `The game closed with error ${status.run.code}. `) + why(status.run.said), true]
+  const reason = status.run.reason
+  if (reason) return [`${reason.title} ${reason.todo}`, true]
+  if (status.run.code) return [(/^NOT STARTED: /m.test(status.run.said) ? 'The game was not started. ' : 'The game closed with an error. ') + why(status.run.said), true]
   if (S.problem) return [S.problem, true]
   return ['Settings are read at the start. Change them here first, or with F10 in the game.']
+}
+/** The button that goes with why the game stopped. */
+const CURES = {
+  memory: ["Open Windows' memory settings", async () => { const said = await ask('fix', { what: 'memory' }); if (said) toast(said) }],
+  presets: ['Choose a lighter preset', () => to(PRESETS)],
+  nvidia: ['Open the NVIDIA setting', () => to('NVIDIA setting')],
+  driver: ['Get the newest driver', () => ask('open_page', { what: 'driver' })],
+  check: ['Check this PC', () => to('Check this PC')],
+  report: ['Make a report', () => to('Report a problem')]
 }
 /** The start script's own explanation, where it gave one. */
 function why(said) {
@@ -174,6 +186,7 @@ function playPage() {
   const kinds = [...new Set(S.runtimes.filter(r => r.there && !r.unused).map(r => r.kind))]
   const fact = (name, ...what) => [el('dt', null, name), el('dd', null, ...what)]
   const button = building() ? ring(status.left)
+    : !S.can_play ? el('button.draw', { disabled: true }, el('b', null, '抜刀'), 'WINDOWS ONLY')
     : S.game_problem ? el('button.draw', { onclick: () => chooseGame(false) }, el('b', null, '蔵'), 'CHOOSE THE GAME')
     : el('button.draw', { disabled: busy, onclick: () => start('usual') }, el('b', null, '抜刀'), starting ? 'ONE MOMENT' : busy ? 'DRAWN · RUNNING' : 'DRAW · PLAY')
   return el('section.play', null, title(), el(bad ? 'p.say.bad' : 'p.say', null, text), button,
@@ -196,7 +209,8 @@ function playPage() {
       fact('Shaders', shaderText(), !S.cache && el('button.link', { onclick: () => moveCache(false) }, 'Choose the folder')),
       S.launch.wide && fact('Ultrawide', 'The mod is on. ', el('button.link', { onclick: () => to('Ultrawide mod') }, 'Change')),
       S.driver && fact('Driver', S.driver + ' ', el('button.link', { onclick: () => ask('open_page', { what: 'driver' }) }, "Open NVIDIA's page")),
-      !busy && !S.game_problem && fact('Trouble?', S.safe && [el('button.link', { onclick: () => start('safe') }, 'Safe start'), ', '], el('button.link', { onclick: () => start('detailed') }, 'start with a detailed log'), ', ', el('button.link', { onclick: () => to('Check this PC') }, 'check this PC')),
+      !busy && S.can_play && !!status.run.reason?.fix && fact('What to do', el('button.plain', { onclick: CURES[status.run.reason.fix][1] }, CURES[status.run.reason.fix][0])),
+      !busy && S.can_play && !S.game_problem && fact('Trouble?', S.safe && [el('button.link', { onclick: () => start('safe') }, 'Safe start'), ', '], el('button.link', { onclick: () => start('detailed') }, 'start with a detailed log'), ', ', el('button.link', { onclick: () => to('Check this PC') }, 'check this PC')),
       !busy && !!status.run.code && fact('Last run', el('button.link', { onclick: () => to('Last run') }, 'Read the log'))))
 }
 const tooBig = size => { const [w, h] = size.split('x'); const d = window.devicePixelRatio; return w > Math.round(screen.width * d) + 1 || h > Math.round(screen.height * d) + 1 }

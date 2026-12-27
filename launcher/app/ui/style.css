@@ -97,7 +97,7 @@ main { flex: 1; min-height: 0; position: relative; }
   content: ""; position: absolute; left: -48px; right: -60px; top: 50%; height: 4px; transform: rotate(-4.6deg);
   background: linear-gradient(90deg, #c6263e00, var(--bright) 12% 80%, #ff335000); clip-path: polygon(0 50%, 50% 0, 100% 50%, 50% 100%);
 }
-.say { color: var(--silver); font-size: 15px; min-height: 46px; max-width: 340px; }
+.say { flex: none; color: var(--silver); font-size: 15px; min-height: 46px; max-width: 340px; }
 .say.bad { color: var(--bright); }
 .draw {
   position: relative; align-self: flex-start; margin: 18px 0 26px -14px; width: 364px; height: 64px; padding-left: 30px;

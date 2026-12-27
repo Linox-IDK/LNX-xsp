@@ -111,7 +111,7 @@ No crash happened in any of these sessions.
 | No squares of sunlight on the ground; cascade shadows read their tile list as words; no grainy blocks in local RT shadows | LarpCity, Vodka | replacement shaders (`LARP_SHADER_REPLACE=0` turns all off) | on |
 | 8 GB cards: game-data copies held under 72% of the VRAM budget | MiniXS | `LARP_PLACE_LINE=72` | on |
 | 8 GB cards: empty card heaps go back under pressure (under 9 GB, or over budget by 1 GB); 32 MB texture heaps on small cards | MiniXS, Vodka, this fork | `LARP_HEAP_TIGHT=0`, `LARP_FREE_EMPTY_OVER_GB=0`, `LARP_TEX_PACK_AUTO=0` | on |
-| No freeze when the stream pool is full while the game waits for streaming (with a lowered stream budget) | MiniXS | `LARP_STREAM_LOAN=0` | on |
+| No freeze when the stream pool is full while the game waits for streaming (with a lowered or "Dynamic" texture budget) | MiniXS, this fork | `LARP_STREAM_LOAN=0` | on |
 | Ray tracing structures built for faster tracing | MiniXS, LarpCity | `LARP_RT_FAST_TRACE=off` | on |
 | A shader that crashes the translator fails alone, not the whole pipeline worker | LarpCity | always on | on |
 | End task or taskkill closes the game cleanly | Vodka | `LARP_CLOSE_EXTERNAL=0` | on |
@@ -153,6 +153,16 @@ Everything is in `LNX-xsp.exe`. There are no `.cmd` files any more.
 The search box (Ctrl+F) finds any setting, key or tool. Back (Alt+Left) goes to where you were.
 
 Anything that needs administrator rights asks first and says what it changes. Nothing is sent without a click and a second one to confirm.
+
+### The launcher on Linux
+
+The launcher builds and starts on Linux, for settings, presets, keys, logs and reports. **The game does not start on Linux.** It needs Rust 1.88 or newer and, on Ubuntu:
+
+```sh
+sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libarchive-tools xdg-utils
+cd launcher/app
+cargo run --release -- --root /path/to/the/unzipped/package
+```
 
 ## Keys in the game
 

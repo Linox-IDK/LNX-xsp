@@ -3,6 +3,7 @@
 pub mod cache;
 pub mod card;
 pub mod check;
+pub mod crash;
 pub mod docs;
 pub mod install;
 pub mod keys;
