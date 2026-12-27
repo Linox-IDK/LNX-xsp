@@ -26,6 +26,8 @@ pub struct Pc<'a> {
     pub ram: u64,
     pub commit: u64,
     pub rebar_off: bool,
+    /// The processor lacks what the program is built for ([`old_cpu`]).
+    pub old_cpu: bool,
     /// The driver of the card the game takes.
     pub driver: Option<&'a Driver>,
 }
@@ -90,10 +92,23 @@ fn driver_warnings(card: &str, driver: &Driver, said: &mut impl FnMut(Level, Str
     }
 }
 
+/// Whether this processor lacks what the program is built for (x86-64-v3,
+/// see the repository's `.cargo/config.toml`).
+pub fn old_cpu() -> bool {
+    #[cfg(target_arch = "x86_64")]
+    return !(std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("bmi2") && std::is_x86_feature_detected!("fma"));
+    #[cfg(not(target_arch = "x86_64"))]
+    false
+}
+
 /// The least serious first.
 pub fn warnings(pc: &Pc) -> Vec<Warning> {
     let mut all = Vec::new();
     let mut said = |level, text| all.push(Warning { level, text });
+    if pc.old_cpu {
+        let text = "This processor has no AVX2, which the game is built for: it will close at the start.";
+        said(Level::High, text.into());
+    }
     card_warnings(pc.card, &mut said);
     memory_warnings(pc.ram, pc.commit, &mut said);
     if pc.rebar_off && has_rebar(&pc.card.name) {
@@ -112,7 +127,7 @@ pub fn here(card: &Card) -> Vec<Warning> {
     let (ram, commit) = win::memory();
     let drivers = check::drivers();
     let driver = drivers.iter().find(|d| d.card == card.name);
-    warnings(&Pc { card, ram, commit, rebar_off: check::rebar_off() == Some(true), driver })
+    warnings(&Pc { card, ram, commit, rebar_off: check::rebar_off() == Some(true), old_cpu: old_cpu(), driver })
 }
 
 #[cfg(test)]
@@ -131,7 +146,7 @@ mod tests {
 
     /// The levels of what is said of a PC, and all of it in one text.
     fn said(card: &Card, ram: u64, commit: u64, rebar_off: bool, driver: Option<&Driver>) -> (Vec<Level>, String) {
-        let all = warnings(&Pc { card, ram, commit, rebar_off, driver });
+        let all = warnings(&Pc { card, ram, commit, rebar_off, old_cpu: false, driver });
         (all.iter().map(|w| w.level).collect(), all.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join("\n"))
     }
 
@@ -209,6 +224,14 @@ mod tests {
         let old = driver("AMD Radeon RX 7800 XT", "31.0.1.1", 400);
         let amd = Card { family: Family::Amd, name: old.card.clone(), vram_mb: 16000 };
         assert_eq!(said(&amd, 32 * GB, 64 * GB, false, Some(&old)).0, [Level::Medium]);
+    }
+
+    #[test]
+    fn a_processor_the_program_cannot_run_on_is_high() {
+        let card = fine();
+        let all = warnings(&Pc { card: &card, ram: 0, commit: 0, rebar_off: false, old_cpu: true, driver: None });
+        assert_eq!(all.iter().map(|w| w.level).collect::<Vec<_>>(), [Level::High]);
+        assert!(all[0].text.contains("AVX2"), "{}", all[0].text);
     }
 
     #[test]

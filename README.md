@@ -127,6 +127,7 @@ Many of these can also be turned on or off in game: **F10 > Fixes** (it takes ef
 ## Before you start
 
 - **Windows 10 or 11, 64-bit.**
+- **A processor with AVX2** (Intel from 2013, AMD Ryzen and its last processors before it). On an older one the game does not start.
 - **An NVIDIA RTX card (20 series or newer).** That is the tested GPU; AMD and Intel are untested. **GTX cards (1050, 1060, 1660 and others) are not supported:** none has ray tracing hardware, and the GTX 10 series also lacks mesh shaders. Expect crashes, black screens or very low FPS there.
 - **Microsoft Edge WebView2 Runtime**, for the launcher's window. Windows 11 has it, and so do most Windows 10 PCs. Without it the launcher says so and opens [Microsoft's download page](https://developer.microsoft.com/microsoft-edge/webview2/).
 - **Your own Xbox Series game files, build 1.0.2.1.** Keep them together in one folder, with its `MicrosoftGame.config`.

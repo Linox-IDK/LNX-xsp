@@ -17,6 +17,7 @@ Settings, Controls, while it is connected.
 Needs
 -----
 - Windows 10 22H2 or Windows 11, 64-bit.
+- A processor with AVX2 (Intel from 2013, AMD Ryzen and newer).
 - An NVIDIA RTX card (20 series or newer) with a current driver.
 - Microsoft Edge WebView2 Runtime, for the launcher's window. Windows 11 has it, and so do most Windows 10 PCs.
   Without it the launcher says so and opens Microsoft's download page.
