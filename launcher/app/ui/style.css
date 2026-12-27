@@ -301,6 +301,9 @@ pre .e { color: var(--bright); }
 .place { display: grid; grid-template-columns: 130px minmax(0, 1fr) auto; gap: 16px; padding: 8px 0; border-bottom: 1px solid #1d1a22; align-items: baseline; max-width: 780px; }
 .place span:nth-child(2) { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; }
 .place div { display: flex; gap: 18px; }
+.copy { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 8px 0; border-bottom: 1px solid #1d1a22; max-width: 780px; }
+.copy div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.copy span { color: var(--dim); font-size: 13px; }
 table { border-collapse: collapse; font-size: 13px; width: 100%; max-width: 780px; }
 td { padding: 6px 14px 6px 0; border-bottom: 1px solid #1d1a22; }
 td:first-child { width: 190px; }

@@ -213,7 +213,7 @@ function playPage() {
       S.launch.wide && fact('Ultrawide', 'The mod is on. ', el('button.link', { onclick: () => to('Ultrawide mod') }, 'Change')),
       S.driver && fact('Driver', S.driver + ' ', el('button.link', { onclick: () => ask('open_page', { what: 'driver' }) }, "Open NVIDIA's page")),
       !busy && S.can_play && !!status.run.reason?.fix && fact('What to do', el('button.plain', { onclick: CURES[status.run.reason.fix][1] }, CURES[status.run.reason.fix][0])),
-      !busy && S.can_play && !S.game_problem && fact('Trouble?', S.safe && [el('button.link', { onclick: () => start('safe') }, 'Safe start'), ', '], el('button.link', { onclick: () => start('detailed') }, 'start with a detailed log'), ', ', el('button.link', { onclick: () => to('Check this PC') }, 'check this PC')),
+      !busy && S.can_play && !S.game_problem && fact('Trouble?', S.safe && [el('button.link', { onclick: () => start('safe') }, 'Safe start'), ', '], el('button.link', { onclick: () => start('detailed') }, 'start with a detailed log'), ', ', el('button.link', { onclick: () => to('Check this PC') }, 'check this PC'), ', ', el('button.link', { onclick: copyInfo }, 'copy my PC info')),
       !busy && !!status.run.code && fact('Last run', el('button.link', { onclick: () => to('Last run') }, 'Read the log'))))
 }
 /** Asks, downloads and puts in the newer release, then starts the launcher again. */
@@ -464,7 +464,7 @@ function split(rail, ...body) {
 
 // ---- Search ----
 /** Words a page of Help & tools is looked for by, besides its name. */
-const WORDS = { Guide: 'help start first how', 'Check this PC': 'crash closes gpu card resizable bar fix', Mods: 'acheron menu god mode money weapons weather wanted cheat trainer', 'NVIDIA setting': 'driver profile heap crash reset', 'Last run': 'log errors fps', 'Report a problem': 'bug issue send logs', Shaders: 'cache move compile build folder', Files: 'folder saves game package backup copies dlss fsr', Photos: 'pictures camera phone snapshot selfie gallery export jpg', 'Share settings': 'export import friend', 'Ultrawide mod': '21:9 32:9 wide' }
+const WORDS = { Guide: 'help start first how', 'Check this PC': 'crash closes gpu card resizable bar fix copy info specs discord', 'Restore a save': 'backup copy lost progress undo saves', Mods: 'acheron menu god mode money weapons weather wanted cheat trainer', 'NVIDIA setting': 'driver profile heap crash reset', 'Last run': 'log errors fps', 'Report a problem': 'bug issue send logs', Shaders: 'cache move compile build folder', Files: 'folder saves game package backup copies dlss fsr', Photos: 'pictures camera phone snapshot selfie gallery export jpg', 'Share settings': 'export import friend', 'Ultrawide mod': '21:9 32:9 wide' }
 function resultsPage() {
   const words = find.toLowerCase().split(/\s+/).filter(Boolean)
   const hit = t => words.every(w => t.toLowerCase().includes(w))
@@ -630,7 +630,7 @@ function checkTool() {
   return [p('For a game that closes at once. It looks at Windows, the package\'s files, your graphics cards and their settings. Looking changes nothing; each fix is a button of its own.'),
     !all ? p('Looking…') : all.error ? p(all.error) : el('ul.found', null, all.map(f => el(`li.${f.mark}`, null, el(`i.${f.mark}`), f.text, f.fix && button(FIX[f.fix][0], FIX[f.fix][1])))),
     all && !all.error && !all.some(f => f.mark === 'bad') && p('Nothing wrong was found. If the game still closes, make a report.'),
-    el('div.tools', null, button('Look again', () => look('check_pc', 'pc')), button('NVIDIA setting', () => to('NVIDIA setting')), button('Report a problem', () => to('Report a problem')))]
+    el('div.tools', null, button('Look again', () => look('check_pc', 'pc')), button('NVIDIA setting', () => to('NVIDIA setting')), button('Copy my PC info', copyInfo), button('Report a problem', () => to('Report a problem')))]
 }
 function nvidiaTool() {
   const s = known.nvidia
@@ -831,13 +831,14 @@ const TOOLS = {
   'NVIDIA setting': [nvidiaTool, () => look('nvidia_status', 'nvidia')],
   'Last run': [logPage, () => { logText = null; loadLog() }],
   'Report a problem': [reportTool],
+  'Restore a save': [restoreTool, () => look('save_copies', 'saves')],
   Files: [filesPage],
   Photos: [photosTool, lookAtPhotos],
   Shaders: [shaderTool, () => look('shader_outlook', 'shaders')],
   'Share settings': [shareTool],
   'Ultrawide mod': [wideTool]
 }
-const HELP = [['Start here', ['Guide']], ['Something is wrong', ['Check this PC', 'NVIDIA setting', 'Last run', 'Report a problem']], ['This package', ['Files', 'Shaders', 'Share settings', 'Ultrawide mod']], ['From the game', ['Photos']]]
+const HELP = [['Start here', ['Guide']], ['Something is wrong', ['Check this PC', 'NVIDIA setting', 'Last run', 'Restore a save', 'Report a problem']], ['This package', ['Files', 'Shaders', 'Share settings', 'Ultrawide mod']], ['From the game', ['Photos']]]
 function helpPage() {
   return el('section.sheet', null, split(
     el('nav.rail', { 'aria-label': 'Help & tools' }, HELP.map(([group, names]) => [el('h2', null, group),
@@ -866,9 +867,9 @@ function guidePage() {
       row('Game folder', link('Files', 'Files')), row('Shader cache', link('Shaders', 'Shaders')),
       row('Fixes', 'Every line of bin\\extra-env.txt is under ', link('Settings, Fixes, Switches', SWITCHES), '.'),
       row('How it went', link('Last run', 'Last run'), ' sums it up: frame rate, memory, errors.'),
-      row('Your saves', 'The start copies them first; the last 5 copies are in ', link('save-backups', () => ask('open', { what: 'backups' })), '. The launcher never writes them.')),
+      row('Your saves', 'The start copies them first, and the last 5 copies stay. ', link('Restore a save', 'Restore a save'), ' puts one back.')),
     el('h2', null, 'This launcher'),
-    p('It works on this PC only. It goes online for two things, each after a click that says so: the ultrawide mod and sending a report. The start script also asks GitHub once a day whether there is a newer version (LARP_NO_UPDATE_CHECK=1 turns that off). ', link('All versions', () => ask('open_page', { what: 'releases' })))]
+    p('It works on this PC only. It asks GitHub whether there is a newer version when it opens, and the start script asks once a day (LARP_NO_UPDATE_CHECK=1 turns both off). Anything else it does online comes after a click that says so: an update, the ultrawide mod and sending a report. ', link('All versions', () => ask('open_page', { what: 'releases' })))]
 }
 
 // ---- Log ----
@@ -910,12 +911,45 @@ function runName(n) {
 async function copyLog() {
   const l = await ask('read_log', { which: logName, whole: true })
   if (!l) return
-  try { await navigator.clipboard.writeText(l.text) } catch {
+  await toClipboard(l.text)
+  toast('Log copied, without names: its start and its last 3,000 lines.')
+}
+async function toClipboard(text) {
+  try { await navigator.clipboard.writeText(text) } catch {
     const t = el('textarea', { style: 'position:fixed;opacity:0' })
-    t.value = l.text
+    t.value = text
     document.body.append(t); t.select(); document.execCommand('copy'); t.remove()
   }
-  toast('Log copied, without names: its start and its last 3,000 lines.')
+}
+async function copyInfo() {
+  const text = await ask('pc_info', { launch: S.launch })
+  if (!text) return
+  await toClipboard(text)
+  toast('PC info copied. Paste it where you ask for help.')
+}
+
+// ---- Restore a save ----
+const savedAt = secs => new Date(secs * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+/** The day and time a copy was made, from its folder's name. */
+const madeAt = name => {
+  const [, y, mo, d, h, mi] = name.match(/(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})\d{2}$/)
+  return savedAt(new Date(y, mo - 1, d, h, mi) / 1000)
+}
+const size = n => n < 2 ** 20 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 2 ** 20).toFixed(1)} MB`
+async function restoreSave(c) {
+  if (!await question('Restore this save?', [`Your saves go back to how they were on ${madeAt(c.name)}. Close the game first.`, 'Your saves of now are copied before, and show up here, so you can go back. Settings are not changed.'], 'Restore')) return
+  if (await ask('save_restore', { name: c.name }) === undefined) return
+  toast('Saves restored.')
+  await look('save_copies', 'saves')
+}
+function restoreTool() {
+  const all = known.saves
+  return [p('The game\'s saves are copied before each start, and the last 5 copies stay. So restore soon after something goes wrong: every start pushes the oldest one out.'),
+    !all ? p('Looking…') : all.error ? p(all.error) : !all.length ? p('No copies yet. The first one is made the second time you start the game.') : el('div', null, all.map(c => el('div.copy', null,
+      el('div', null, el('strong', null, madeAt(c.name)),
+        el('span', null, `${c.before_restore ? 'Before a restore' : 'Before a start'} · ${many(c.files, 'file')}, ${size(c.bytes)}`, c.changed && ` · last saved ${savedAt(c.changed)}`)),
+      button('Restore', () => restoreSave(c))))),
+    el('div.tools', null, button('Look again', () => look('save_copies', 'saves')), button('Open the copies', () => ask('open', { what: 'backups' })))]
 }
 
 // ---- Files ----
@@ -933,8 +967,8 @@ function filesPage() {
     place('Package', S.root, 'package', link('Change', choosePackage)),
     place('Game', S.game, S.game && 'game', [link(S.game ? 'Change' : 'Choose', () => chooseGame(false)), link('Pick its program', () => chooseGame(true))]),
     place('Shader cache', S.cache, S.cache && 'cache', link(S.cache ? 'Move' : 'Choose', () => moveCache(false))),
-    place('Saves', 'The launcher never writes your saves', 'saves'),
-    place('Save copies', 'Your saves before each of the last 5 starts', 'backups'),
+    place('Saves', 'The game\'s own progress', 'saves'),
+    place('Save copies', 'Your saves before each of the last 5 starts', 'backups', el('button.link', { onclick: () => to('Restore a save') }, 'Restore')),
     place('Copies', 'Settings files as they were before your last 20 saves here', 'copies'),
     place('Keys', 'bin\\bindings.ini', 'keys'),
     place('Start options', 'options.ini', 'options'),

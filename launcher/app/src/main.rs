@@ -15,7 +15,9 @@ use lnx_launcher::mods::{self, Mods};
 use lnx_launcher::photos::{self, Photos};
 use lnx_launcher::play::{self, How, Launch, Outlook, SIZES, Shaders};
 use lnx_launcher::presets::{self, Preset};
+use lnx_launcher::pcinfo;
 use lnx_launcher::report::{self, Report};
+use lnx_launcher::saves;
 use lnx_launcher::win;
 use lnx_launcher::{nvidia, share, store, ultrawide, update};
 use serde::Serialize;
@@ -950,6 +952,54 @@ fn wide_get() -> Result<(), String> {
     ultrawide::download(&install()?.root.join("bin"))
 }
 
+// ---- Saves and the PC ----
+
+#[tauri::command(async)]
+fn save_copies() -> Result<Vec<saves::Backup>, String> {
+    Ok(saves::list(&install()?.script.home))
+}
+
+#[tauri::command(async)]
+fn save_restore(name: String) -> Result<(), String> {
+    let i = install()?;
+    let _one = APP.writing.lock().unwrap();
+    in_use(&i)?;
+    let title = paths(&i).settings.as_deref().and_then(Path::parent).map(Path::to_owned).ok_or("choose the game's folder first")?;
+    saves::restore(&i.script.home, &title, &name, &stamp())
+}
+
+/// The lines a player pastes when asking for help.
+#[tauri::command(async)]
+fn pc_info(launch: Launch) -> String {
+    let i = install().ok();
+    let nt = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+    let get = |key: &str, name: &str| win::machine(key, name).unwrap_or_default();
+    let (ram, commit) = win::memory();
+    let main = card();
+    let gpus = check::drivers()
+        .into_iter()
+        .map(|d| pcinfo::Gpu { vram_mb: if d.card == main.name { main.vram_mb } else { 0 }, driver: d.version, name: d.card })
+        .collect();
+    let last_run = APP.run.lock().unwrap().reason.clone().or_else(|| {
+        let text = log::tail(&paths(i.as_ref()?).log, usize::MAX, 1 << 20).ok()?;
+        crash::explain(None, &text, "")
+    });
+    pcinfo::text(&pcinfo::Facts {
+        version: env!("LNX_VERSION").into(),
+        product: get(nt, "ProductName"),
+        build: get(nt, "CurrentBuildNumber"),
+        cpu: get(r"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString"),
+        ram,
+        commit,
+        gpus,
+        series_s: launch.series_s,
+        size: launch.size,
+        free_shaders: i.as_ref().and_then(Install::cache).and_then(|d| win::free(&d)),
+        free_game: i.as_ref().and_then(Install::game_dir).and_then(|d| win::free(&d)),
+        last_run: last_run.map(|r| r.title.to_owned()),
+    })
+}
+
 // ---- A report ----
 
 /// Makes a report, or with no words only the logs in a zip. Sends nothing.
@@ -1013,7 +1063,7 @@ fn main() {
             choose_package, choose_game, cache_pick, cache_go, cache_stop, cache_seen, settings_export, import_pick, import_go,
             photo_list, photo, photo_export, playstation_pad, pad_light,
             check_pc, fix, nvidia_status, nvidia_write, nvidia_refuse, wide_get, report_make, report_save, report_send,
-            update_check, update_install, update_progress, update_restart
+            update_check, update_install, update_progress, update_restart, save_copies, save_restore, pc_info
         ])
         .run(tauri::generate_context!())
         .expect("the window could not be made");
