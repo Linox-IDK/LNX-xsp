@@ -3927,7 +3927,7 @@ pub(crate) fn texture_use(view: &View) -> Option<TextureUse> {
 pub(crate) mod texture_check {
     use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
-    use super::{TextureUse, View, drawstat};
+    use super::{Shifts, TextureUse, View, drawstat, write_shift};
 
     /// `kept`, a staged view's of `view`, against what a use finds now.
     pub(crate) fn compare(view: &View, kept: &TextureUse) {
