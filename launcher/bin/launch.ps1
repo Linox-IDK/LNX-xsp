@@ -238,6 +238,7 @@ if ($p.ExitCode -ne 0 -and $p.ExitCode -ne -1073741510) {
         -2147483645 { 'Stopped at start or on an internal check. Turn the ultrawide mod off, and try Series X.' }
         -2005270523 { 'The graphics card was reset (device removed). Update the driver, remove any overclock.' }
         -2005270522 { 'The graphics card hung. Update the driver, remove any overclock, lower the settings.' }
+        -1073741795 { 'This processor is too old: the game needs AVX2 (Intel 2013 or newer, any AMD Ryzen). If yours has it, make a report.' }
         -1073741515 { 'A file the game needs is missing. Unzip the whole download again.' }
         default { 'No known explanation for this number.' }
     }

@@ -166,12 +166,13 @@ async function begin(how) {
   if (await ask('play_game', { launch: S.launch, how }) === undefined) return
   status = { ...status, running: true, left: null, minutes: null, run: { going: true, code: null, said: '' } }
 }
-const LEVELS = { low: 'Low', medium: 'Medium', high: 'High' }
+const LEVELS = { low: 'Low', medium: 'Medium', high: 'High', extreme: 'Extreme' }
+const warnList = all => el('ul.warns', null, all.map(w => el('li', null, el('b', { class: w.level }, LEVELS[w.level]), el('span', null, w.text))))
 /** Says what the PC is short of, if anything; false when the player cancels the start. */
 async function warned() {
   const all = await ask('warnings')
   if (!all?.length) return true
-  const list = el('ul.warns', null, all.map(w => el('li', null, el('b', { class: w.level }, LEVELS[w.level]), el('span', null, w.text))))
+  const list = warnList(all)
   const heading = all.length === 1 ? 'One warning before you play' : `${all.length} warnings before you play`
   if (!all.some(w => w.fix === 'nvidia')) return await question(heading, list, 'Start anyway', null, 'Cancel start') === 'yes'
   // What can be put right here comes first: its page has the button that sets it.
@@ -631,13 +632,15 @@ const FIX = {
   unblock: ['Remove the marks', () => repair('unblock')], driver: ["Open NVIDIA's page", () => ask('open_page', { what: 'driver' })],
   card: ['Use the strong card', async () => { if (await question('Use the strong graphics card?', ['Windows is told to start larp.exe and the game on the high-performance card.', 'This is the setting under Windows Settings, Display, Graphics. It is for your account only and needs no administrator.'], 'Set it')) await repair('card') }]
 }
-async function repair(what) { const said = await ask('fix', { what }); if (said) { toast(said); await look('check_pc', 'pc') } }
+const lookAtPc = () => Promise.all([look('check_pc', 'pc'), look('warnings', 'warns')])
+async function repair(what) { const said = await ask('fix', { what }); if (said) { toast(said); await lookAtPc() } }
 function checkTool() {
-  const all = known.pc
+  const all = known.pc, warns = known.warns?.length ? known.warns : null
   return [p('For a game that closes at once. It looks at Windows, the package\'s files, your graphics cards and their settings. Looking changes nothing; each fix is a button of its own.'),
+    ...(warns ? [el('h2', null, 'Warnings before you play'), warnList(warns), el('h2', null, 'Checks')] : []),
     !all ? p('Looking…') : all.error ? p(all.error) : el('ul.found', null, all.map(f => el(`li.${f.mark}`, null, el(`i.${f.mark}`), f.text, f.fix && button(FIX[f.fix][0], FIX[f.fix][1])))),
-    all && !all.error && !all.some(f => f.mark === 'bad') && p('Nothing wrong was found. If the game still closes, make a report.'),
-    el('div.tools', null, button('Look again', () => look('check_pc', 'pc')), button('NVIDIA setting', () => to('NVIDIA setting')), button('Copy my PC info', copyInfo), button('Report a problem', () => to('Report a problem')))]
+    all && !all.error && !warns && !all.some(f => f.mark === 'bad') && p('Nothing wrong was found. If the game still closes, make a report.'),
+    el('div.tools', null, button('Look again', lookAtPc), button('NVIDIA setting', () => to('NVIDIA setting')), button('Copy my PC info', copyInfo), button('Report a problem', () => to('Report a problem')))]
 }
 function nvidiaTool() {
   const s = known.nvidia
@@ -834,7 +837,7 @@ function enlarge(all, i) {
 /** The pages of Help & tools: what draws each, and what it looks up when it is opened. */
 const TOOLS = {
   Guide: [guidePage],
-  'Check this PC': [checkTool, () => look('check_pc', 'pc')],
+  'Check this PC': [checkTool, lookAtPc],
   'NVIDIA setting': [nvidiaTool, () => look('nvidia_status', 'nvidia')],
   'Last run': [logPage, () => { logText = null; loadLog() }],
   'Report a problem': [reportTool],

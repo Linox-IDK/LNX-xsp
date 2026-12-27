@@ -290,6 +290,8 @@ ul.warns { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .warns .low { color: var(--dim); }
 .warns .medium { color: #f2b861; }
 .warns .high { color: #fff; background: #c4152f; border-color: #c4152f; }
+/* Dark purple, above High; the light edge keeps it apart from the near-black behind. */
+.warns .extreme { color: #fff; background: #3b0a66; border-color: #a259ff; }
 dialog dl.sum { max-height: 34vh; overflow: auto; margin-top: 8px; }
 dialog .foot { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 18px; }
 dialog .catch { display: grid; place-items: center; height: 120px; margin: 12px 0; border: 1px dashed var(--bright); color: var(--white); font: italic 900 18px var(--name); }

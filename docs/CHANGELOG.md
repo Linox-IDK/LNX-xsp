@@ -5,12 +5,12 @@
 Not tried on Windows or in the game: built and tested in the cloud.
 
 ### Added
-- Launcher: before a start it says what the PC is short of, each marked Low, Medium or High, with "Start anyway" and "Cancel start": a card without ray tracing (GTX), 6 GB of video memory or less, 12 GB of RAM or less, no page file, Resizable BAR off (RTX 30 and newer), an old or known-bad graphics driver, the NVIDIA driver setting not applied (with a button to its page). That last one replaces the separate question about the setting.
+- Launcher: before a start it says what the PC is short of, each marked Low, Medium, High or Extreme, with "Start anyway" and "Cancel start": a card without ray tracing (GTX), 6 GB of video memory or less, 12 GB of RAM or less, no page file, Resizable BAR off (RTX 30 and newer), an old or known-bad graphics driver, the NVIDIA driver setting not applied (with a button to its page), and a single stick of RAM (Extreme: the memory runs on one channel). Help & tools > Check this PC lists the same. The NVIDIA one replaces the separate question about the setting.
 - Launcher: it updates the package. When GitHub has a newer release, the Play page offers it: the zip is downloaded, checked against GitHub's checksum and put into the same folder. Changed settings, keys, the game's folder, saves and the shader cache stay, and the replaced files are kept in `update-backup`. It works from the first release that has this; `LARP_NO_UPDATE_CHECK=1` turns the check off.
 - Launcher: Website and Ko-fi buttons under the window's buttons.
 - Launcher: Restore a save puts back one of the copies made before a start. The saves of now are copied first.
 - Launcher: Copy my PC info copies the version, Windows, processor, memory, graphics card, driver, free space and last crash reason, to paste when asking for help.
-- Launcher: when the game crashes, it says why in words and what to do, not the exit number, with a button for it (memory settings, a lighter preset, the NVIDIA setting, the driver, Check this PC or a report). Help & tools, Last run shows the same, also for the kept crash logs.
+- Launcher: when the game crashes, it says why in words and what to do, not the exit number, with a button for it (memory settings, a lighter preset, the NVIDIA setting, the driver, Check this PC or a report). Help & tools, Last run shows the same, also for the kept crash logs. A processor without AVX2 is named as such.
 - Less RAM, after larp-more-better (off with `=0`; not measured here): the graphics driver's shader cache is taken out of the game's working set, pausing while pipelines are made (`LARP_DRIVER_CACHE_TRIM`), and the console's physical memory is charged as the game first maps it, not all at once (`LARP_XMEM_LAZY_COMMIT`).
 - Launcher on Linux: it starts, with settings, presets, keys, logs and reports. The game itself starts on Windows only.
 

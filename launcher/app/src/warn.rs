@@ -11,6 +11,8 @@ pub enum Level {
     Low,
     Medium,
     High,
+    /// Worse than anything else listed: the game is far slower with it.
+    Extreme,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -32,6 +34,8 @@ pub struct Pc<'a> {
     pub old_cpu: bool,
     /// The NVIDIA driver setting the game needs is not applied.
     pub nvidia_missing: bool,
+    /// The RAM is one module that can be taken out: one channel.
+    pub one_stick: bool,
     /// The driver of the card the game takes.
     pub driver: Option<&'a Driver>,
 }
@@ -119,6 +123,10 @@ pub fn warnings(pc: &Pc) -> Vec<Warning> {
         let text = "Resizable BAR is off, so textures load much slower. Turn on \"Re-Size BAR Support\" and \"Above 4G Decoding\" in the BIOS (CSM must be off).";
         said(Level::Medium, text.into());
     }
+    if pc.one_stick {
+        let text = "This PC has one stick of RAM, so the memory runs on a single channel at half its speed. Expect much lower FPS and heavy stutter. Add a second stick like it.";
+        said(Level::Extreme, text.into());
+    }
     if let Some(driver) = pc.driver {
         driver_warnings(&pc.card.name, driver, &mut said);
     }
@@ -135,7 +143,7 @@ pub fn here(card: &Card, nvidia_missing: bool) -> Vec<Warning> {
     let (ram, commit) = win::memory();
     let drivers = check::drivers();
     let driver = drivers.iter().find(|d| d.card == card.name);
-    warnings(&Pc { card, ram, commit, rebar_off: check::rebar_off() == Some(true), old_cpu: old_cpu(), nvidia_missing, driver })
+    warnings(&Pc { card, ram, commit, rebar_off: check::rebar_off() == Some(true), old_cpu: old_cpu(), nvidia_missing, one_stick: win::sticks().is_some_and(crate::sticks::Sticks::alone), driver })
 }
 
 #[cfg(test)]
@@ -154,7 +162,7 @@ mod tests {
 
     /// The levels of what is said of a PC, and all of it in one text.
     fn said(card: &Card, ram: u64, commit: u64, rebar_off: bool, driver: Option<&Driver>) -> (Vec<Level>, String) {
-        let all = warnings(&Pc { card, ram, commit, rebar_off, old_cpu: false, nvidia_missing: false, driver });
+        let all = warnings(&Pc { card, ram, commit, rebar_off, old_cpu: false, nvidia_missing: false, one_stick: false, driver });
         (all.iter().map(|w| w.level).collect(), all.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join("\n"))
     }
 
@@ -193,6 +201,17 @@ mod tests {
         assert_eq!(ram(8 * GB - GB / 5), [Level::High], "8 GB as Windows counts it");
         assert_eq!(ram(12 * GB - GB / 5), [Level::Medium]);
         assert_eq!(ram(16 * GB - GB / 2), []);
+    }
+
+    #[test]
+    fn a_single_stick_of_ram_is_extreme_and_listed_last() {
+        let weak = card("NVIDIA GeForce GTX 1660", 6144);
+        let pc = |one_stick| warnings(&Pc { card: &weak, ram: 16 * GB, commit: 40 * GB, rebar_off: false, old_cpu: false, nvidia_missing: true, one_stick, driver: None });
+        let all = pc(true);
+        assert_eq!(all.len(), pc(false).len() + 1);
+        assert_eq!(all.last().map(|w| w.level), Some(Level::Extreme));
+        assert!(all.last().is_some_and(|w| w.text.contains("one stick")), "{all:?}");
+        assert!(Level::Extreme > Level::High);
     }
 
     #[test]
@@ -237,7 +256,7 @@ mod tests {
     #[test]
     fn a_processor_the_program_cannot_run_on_is_high() {
         let card = fine();
-        let all = warnings(&Pc { card: &card, ram: 0, commit: 0, rebar_off: false, old_cpu: true, nvidia_missing: false, driver: None });
+        let all = warnings(&Pc { card: &card, ram: 0, commit: 0, rebar_off: false, old_cpu: true, nvidia_missing: false, one_stick: false, driver: None });
         assert_eq!(all.iter().map(|w| w.level).collect::<Vec<_>>(), [Level::High]);
         assert!(all[0].text.contains("AVX2"), "{}", all[0].text);
     }
@@ -245,7 +264,7 @@ mod tests {
     #[test]
     fn a_missing_nvidia_setting_is_high_and_can_be_fixed() {
         let card = fine();
-        let all = warnings(&Pc { card: &card, ram: 0, commit: 0, rebar_off: false, old_cpu: false, nvidia_missing: true, driver: None });
+        let all = warnings(&Pc { card: &card, ram: 0, commit: 0, rebar_off: false, old_cpu: false, nvidia_missing: true, one_stick: false, driver: None });
         assert_eq!(all.len(), 1);
         assert_eq!((all[0].level, all[0].fix), (Level::High, Some("nvidia")));
         assert!(all[0].text.contains("will not start"), "{}", all[0].text);

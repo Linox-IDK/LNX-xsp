@@ -20,7 +20,7 @@ mod windows_side {
     use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, WIN32_ERROR};
     use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
     use windows::Win32::System::Registry::{HKEY, HKEY_LOCAL_MACHINE, REG_SZ, RRF_RT_REG_SZ, RegGetValueW, RegSetKeyValueW};
-    use windows::Win32::System::SystemInformation::{GetLocalTime, GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    use windows::Win32::System::SystemInformation::{GetLocalTime, GetSystemFirmwareTable, GlobalMemoryStatusEx, MEMORYSTATUSEX, RSMB};
     use windows::Win32::System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject};
     use windows::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
     use windows::core::{HSTRING, PCWSTR, w};
@@ -129,6 +129,17 @@ mod windows_side {
         (m.ullTotalPhys, m.ullTotalPageFile)
     }
 
+    /// The RAM modules, as the firmware lists them.
+    pub fn sticks() -> Option<crate::sticks::Sticks> {
+        // SAFETY: without a buffer the call only says how long the table is.
+        let long = unsafe { GetSystemFirmwareTable(RSMB, 0, None) } as usize;
+        let mut all = vec![0u8; long];
+        // SAFETY: the buffer's own length is passed with it.
+        let got = unsafe { GetSystemFirmwareTable(RSMB, 0, Some(&mut all)) } as usize;
+        // Windows puts 8 bytes of its own before the table.
+        crate::sticks::sticks(all.get(8..got.min(long))?)
+    }
+
     /// Year, month, day, hour, minute, second here.
     pub fn now() -> [u16; 6] {
         // SAFETY: no arguments.
@@ -206,6 +217,11 @@ mod linux_side {
             line.and_then(|l| l.split_whitespace().next()?.parse::<u64>().ok()).unwrap_or(0) * 1024
         };
         (kb("MemTotal:"), kb("MemTotal:") + kb("SwapTotal:"))
+    }
+
+    /// The firmware's table is for administrators only here.
+    pub fn sticks() -> Option<crate::sticks::Sticks> {
+        None
     }
 
     /// Year, month, day, hour, minute, second here.

@@ -61,6 +61,12 @@ pub fn explain(code: Option<i32>, log: &str, said: &str) -> Option<Reason> {
             "Unzip the whole download again, and check that your antivirus did not remove files.",
             Some("check"),
         ),
+        // What a processor without AVX2 does with the game's code (and ours).
+        0xC000_001D => reason(
+            "The game used an instruction your processor does not have.",
+            "It needs a processor with AVX2 (Intel 2013 or newer, any AMD Ryzen). If yours has it, make a report.",
+            Some("check"),
+        ),
         _ if log.contains("device removed") || log.contains("DEVICE_REMOVED") => reset(),
         _ => reason("The game crashed, and the cause is not known.", "Make a report and send it to the developer.", Some("report")),
     }
@@ -149,6 +155,7 @@ mod tests {
             (0xC000_0005, "The game crashed on a bad memory access. This is not your RAM being full.", "nvidia"),
             (0xC000_0409, "The graphics driver stopped the game.", "check"),
             (0xC000_0135, "A file the game needs is missing.", "check"),
+            (0xC000_001D, "The game used an instruction your processor does not have.", "check"),
         ] {
             assert_eq!(title(Some(code as i32), "", ""), Some(expected));
             assert_eq!(fix(Some(code as i32), "", ""), Some(button));

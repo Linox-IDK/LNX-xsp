@@ -19,6 +19,9 @@ pub mod presets;
 pub mod report;
 pub mod saves;
 pub mod share;
+// The same parser the game's log uses (it has its own tests there too).
+#[path = "../../../crates/larp-core/src/sticks.rs"]
+pub mod sticks;
 pub mod store;
 pub mod ultrawide;
 pub mod update;
