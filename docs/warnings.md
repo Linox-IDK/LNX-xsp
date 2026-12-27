@@ -2,7 +2,7 @@
 
 When you press **Play**, the launcher checks the PC and lists what it is short of. Nothing is listed on a PC that has what the game needs. You choose **Start anyway** or **Cancel start**. The same list is under **Help & tools, Check this PC**.
 
-New since 2.1.1: it is in the next release.
+New in the 2.2.0 pre-release: 2.1.1 does not have it.
 
 | Level | Meaning |
 | --- | --- |

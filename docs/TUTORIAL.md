@@ -29,7 +29,7 @@ The launcher's window needs the Microsoft Edge WebView2 Runtime. Windows 11 has 
 
 Pick the console and resolution on the **Play** page (they are kept) and press **Play**. The game holds at its menu, taking no input, until every pipeline is compiled: minutes on the first start, seconds after.
 
-The game needs one setting in the NVIDIA driver, and Windows asks for administrator rights to set it. In 2.1.1 the launcher asks about it when you press Play. From the next release it is one of the [warnings before you play](warnings.md), with a **Fix NVIDIA setting** button.
+The game needs one setting in the NVIDIA driver, and Windows asks for administrator rights to set it. In 2.1.1 the launcher asks about it when you press Play. From the 2.2.0 pre-release it is one of the [warnings before you play](warnings.md), with a **Fix NVIDIA setting** button.
 
 ### 4. Change settings and check performance
 
@@ -37,8 +37,8 @@ The game needs one setting in the NVIDIA driver, and Windows asks for administra
 - **F9** cycles the performance display. **FPS** counts rendered frames. **FG FPS** includes generated frames. The full view also shows 1% lows, **CPU (game)**, **limited by** (GPU or CPU / sync), **hitches /min**, RAM and VRAM; VRAM turns red when over budget (lower textures one step, then reflections). While DLSS frame generation is waiting to start, it says why.
 - **Frame generation:** DLSS FG on RTX 40/50, or **MVFG** on any card (F10 > Frame generator: mvfg, up to 4x).
 - **F2** frees the mouse pointer. **F6** toggles first-person view.
-- **DLSS model** (next release): F10 > Upscaling > DLSS model. `Auto` picks K on RTX 20 and 30; on newer cards K up to Balanced, M for Performance and L for Ultra Performance. A model you pick is used as picked.
-- **FPS mode** (next release, on by default): F10 > Extras. Fewer people and cars, simpler local shadows, reflections and mirrors, small objects not drawn. `off` brings them back.
+- **DLSS model** (2.2.0 pre-release): F10 > Upscaling > DLSS model. `Auto` picks K on RTX 20 and 30; on newer cards K up to Balanced, M for Performance and L for Ultra Performance. A model you pick is used as picked.
+- **FPS mode** (2.2.0 pre-release, on by default): F10 > Extras. Fewer people and cars, simpler local shadows, reflections and mirrors, small objects not drawn. `off` brings them back.
 - **Recording threads** (launcher, Settings): the threads the game prepares its drawing on. The default is 8, and 5 on Intel Core Ultra. If the game freezes for seconds in busy places, try 5. On a 6-core processor you can compare 6 with the default on the same route: watch the 1% low in F9.
 - **Compare fairly:** change one thing at a time, restart, and drive the same route.
 - **Upscaler and anti-aliasing:** while DLSS, FSR or XeSS runs, the game's own anti-aliasing stays on, whatever **Temporal anti-aliasing** and **Skip the game's TAA** say. Without it sun shadows turn grainy (`LNX_TAA_GUARD=0` obeys them).
@@ -135,7 +135,7 @@ To take settings to another installation, use **Help & tools, Share settings**: 
 
 ## Get help
 
-First: **Help & tools, Check this PC** lists the [warnings](warnings.md) for your PC, and **Help & tools, Last run** says why the game closed.
+First: **Help & tools, Check this PC** lists the [warnings](warnings.md) for your PC, and **Help & tools, Last run** says why the game closed (both new in the 2.2.0 pre-release).
 
 If the game stutters, the end of the log says what caused most of it: see [the stutter recorder](stutters.md).
 
@@ -143,4 +143,4 @@ If the game closes at once, open **Help & tools, Check this PC** in the launcher
 
 Check the [troubleshooting table](../README.md#troubleshooting). For help, ask on the [Discord server](https://discord.gg/sogatech).
 
-If the issue persists, use **Help & tools, Report a problem** to make a report. Read it before you share it, then say what you were doing, how often it happens and the steps to reproduce it. From the next release the log opens with the version, commit, processor, memory and switches, so you do not have to type them. [Open an issue on GitHub](https://github.com/Linox-IDK/LNX-xsp/issues).
+If the issue persists, use **Help & tools, Report a problem** to make a report. Read it before you share it, then say what you were doing, how often it happens and the steps to reproduce it. From the 2.2.0 pre-release the log opens with the version, commit, processor, memory and switches, so you do not have to type them. [Open an issue on GitHub](https://github.com/Linox-IDK/LNX-xsp/issues).

@@ -1,6 +1,6 @@
 # Reading `play.log`
 
-What the last run did, for a person or an AI assistant helping them. This layout is new since 2.1.1; 2.1.1 and older start with untimed lines and have no header or ending.
+What the last run did, for a person or an AI assistant helping them. This layout is new in the 2.2.0 pre-release, which still calls itself 2.1.1 inside: the `source` in the first line tells them apart. Logs from the 2.1.1 release and older start with untimed lines and have no header or ending.
 
 ## Where the logs are
 

@@ -5,7 +5,7 @@ For the Claude session on the main PC. Written 27 Dec 2026 from a cloud session,
 ## Before anything
 
 1. Unpushed work on the PC goes to its own branch first.
-2. Then `git fetch origin claude/zen-dirac-4fik2d`. That branch holds the work below; `main` is release 2.1.1.
+2. Then `git fetch origin claude/zen-dirac-4fik2d`. The work below is on `main` too (the 2.2.0 pre-release); release 2.1.1 is the tag `v2.1.1`.
 3. Do not push to `main`, open a pull request or release unless asked. `docs/` on the branch is the live website.
 
 ## Waiting on the branch, not in any release
@@ -17,7 +17,7 @@ For the Claude session on the main PC. Written 27 Dec 2026 from a cloud session,
 - FPS mode on by default, at max in the Low-end PC and Performance presets (new).
 - Launcher warnings before a start, with one stick of RAM as Extreme; the same list in Check this PC (new).
 - `play.log` rewritten to be read: a header about the PC and build, every line timed, how the run ended (new).
-- Documentation for all of this is on `main` already, marked "next release". Before releasing, merge `main` into this branch, and drop those marks in the release. The website is unchanged.
+- The documentation marks all of this "2.2.0 pre-release": drop those marks in the full release. The website is unchanged.
 - Built for newer processors, and the title's graphics heap kept in video memory (new).
 - Less RAM: driver shader cache trimmed, console memory charged on first use.
 - Launcher: updates the package, says why the game crashed, restores a save, copies PC info, Website and Ko-fi buttons.

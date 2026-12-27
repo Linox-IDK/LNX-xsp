@@ -10,7 +10,7 @@ Pull requests are welcome.
 4. Write a test first where you can, and see it fail.
 5. Say what it fixes, how you tested it, and on which GPU, driver and settings. If it was not tried in the game, say that.
 6. A fix ported from another project is written again to fit this code, not copied. Name the project, commit and licence in the commit message, and add a row to the "Learned" table in [`docs/CREDITS.md`](docs/CREDITS.md).
-7. Add a line under "Not released yet" in [`docs/CHANGELOG.md`](docs/CHANGELOG.md), with the switch if there is one. If players see the change, update the README, the [tutorial](docs/TUTORIAL.md), [the warnings](docs/warnings.md) or [the log guide](docs/log.md) too.
+7. Add a line under "Not released yet" (at the top; add the heading if there is none) in [`docs/CHANGELOG.md`](docs/CHANGELOG.md), with the switch if there is one. If players see the change, update the README, the [tutorial](docs/TUTORIAL.md), [the warnings](docs/warnings.md) or [the log guide](docs/log.md) too.
 
 ## Build and test
 

@@ -36,9 +36,9 @@ The previous LNX-xsp code (the VIctory-based one) is kept on the [`deprecated`](
 - **Launcher:** pages for a mod menu of your own (**Mods**) and for the photos you took in the game (**Photos**), and a colour wheel for the light bar of a PlayStation controller, which lights up while you pick.
 - **"Sharper textures with upscaler" works now**, on far trees too. Still off unless you choose it.
 
-### Coming in the next release
+### New in the 2.2.0 pre-release
 
-Not in 2.1.1. Built and tested in the cloud, not yet tried in the game.
+Not in 2.1.1, which stays the main download. Built and tested in the cloud, not yet tried on a Windows PC: back up your saves first. Get it on the [releases page](https://github.com/Linox-IDK/LNX-xsp/releases).
 
 - **Warnings before you play:** what the PC is short of, from Low to [Extreme](docs/warnings.md), with a fix button where there is one.
 - **FPS mode on by default**, at max in the Low-end PC and Performance presets. F10 > Extras > FPS mode > off brings everything back.
@@ -102,15 +102,15 @@ No crash happened in any of these sessions.
 | Frame generation: one graphics-queue submit or present at a time (avoids a driver crash) | LarpCity | `LARP_GRAPHICS_QUEUE_LOCK=1` | on |
 | Streamed texture detail steps down while VRAM stays full and back up when there is room (8 GB cards) | MiniXS | `LARP_DYNAMIC_VRAM=1` | off (it blurred cars and nearby textures) |
 | "Fit video memory": less empty space held on the card, then distant textures one level lower, never the nearest | this fork | `LNX_VRAM_FIT=0` turns it off, `1` on for any card | on for cards under 10 GB |
-| FPS mode: fewer people and cars, local shadows, reflections and mirrors at their lowest | VIctory Bogdy's idea, this fork | `LNX_FPS_MODE=0` off, `2` max (F10 > Extras) | on |
-| DLSS model chosen by the card and quality mode (next release) | this fork | `LNX_DLSS_AUTO=0` uses M, F10 > Upscaling > DLSS model | on |
-| The title's graphics heap (about 174 MB, read every frame) kept in video memory (next release) | Vodka's finding, this fork | `LNX_TITLE_HEAP_HIGH=0` turns it off | on |
-| Particle sprite dispatches capped: a driver crash at explosions (next release) | Vodka Continued's finding, this fork | `LNX_PARTICLE_CAP=0` turns it off | on |
-| A part of something that is already gone is passed over, not a crash (next release) | larp-more-better's finding, this fork | `LNX_CHILD_GUARD=0` turns it off | on |
-| A playback device that cannot be set up: the game runs on without sound (next release) | larp-more-better's finding and fix, this fork | `LNX_AUDIO_UNLOCK=0` turns it off | on |
-| Saving is tried again while another program holds the folder (next release) | this fork | `LNX_SAVE_RETRY=0` turns it off | on |
-| No Sticky Keys question and no input method box over the game (next release) | this fork | `LNX_STICKY_KEYS=0`, `LNX_IME_BLOCK=0` | on |
-| Less RAM: the driver's shader cache out of the working set, the console's memory charged as it is used | larp-more-better, this fork | `LARP_DRIVER_CACHE_TRIM=0`, `LARP_XMEM_LAZY_COMMIT=0` | on |
+| FPS mode: fewer people and cars, local shadows, reflections and mirrors at their lowest | VIctory Bogdy's idea, this fork | `LNX_FPS_MODE=0` off, `2` max (F10 > Extras) | on (off in 2.1.1) |
+| DLSS model chosen by the card and quality mode (2.2.0 pre-release) | this fork | `LNX_DLSS_AUTO=0` uses M, F10 > Upscaling > DLSS model | on |
+| The title's graphics heap (about 174 MB, read every frame) kept in video memory (2.2.0 pre-release) | Vodka's finding, this fork | `LNX_TITLE_HEAP_HIGH=0` turns it off | on |
+| Particle sprite dispatches capped: a driver crash at explosions (2.2.0 pre-release) | Vodka Continued's finding, this fork | `LNX_PARTICLE_CAP=0` turns it off | on |
+| A part of something that is already gone is passed over, not a crash (2.2.0 pre-release) | larp-more-better's finding, this fork | `LNX_CHILD_GUARD=0` turns it off | on |
+| A playback device that cannot be set up: the game runs on without sound (2.2.0 pre-release) | larp-more-better's finding and fix, this fork | `LNX_AUDIO_UNLOCK=0` turns it off | on |
+| Saving is tried again while another program holds the folder (2.2.0 pre-release) | this fork | `LNX_SAVE_RETRY=0` turns it off | on |
+| No Sticky Keys question and no input method box over the game (2.2.0 pre-release) | this fork | `LNX_STICKY_KEYS=0`, `LNX_IME_BLOCK=0` | on |
+| Less RAM: the driver's shader cache out of the working set, the console's memory charged as it is used (2.2.0 pre-release) | larp-more-better, this fork | `LARP_DRIVER_CACHE_TRIM=0`, `LARP_XMEM_LAZY_COMMIT=0` | on |
 | Less RAM: free memory goes back to Windows after a load, shaders are kept compressed, and only the pipeline variants really drawn are made at the start | this fork | `LNX_HEAP_TIDY=0`, `LNX_SHADER_PACK=0`, `LNX_DRAWN_VARIANTS=0` | on |
 | Sharper textures under DLSS/FSR (texture LOD bias from the render scale) | Vodka | `LARP_MIP_BIAS=auto-soft` (or `auto`, or a number) | off |
 | Far trees sharpened with it | this fork | `LNX_FAR_TREES=0` turns it off | on with the line above |
@@ -168,7 +168,7 @@ Everything is in `LNX-xsp.exe`. There are no `.cmd` files any more.
 
 | Place | What is there |
 | --- | --- |
-| **Play** | Starts the game: console, resolution, frame cap, intro video, preset. From the next release it first says [what the PC is short of](docs/warnings.md), if anything. Safe start (every default switch off, no `extra-env.txt`) and a start with a detailed log. |
+| **Play** | Starts the game: console, resolution, frame cap, intro video, preset. From the 2.2.0 pre-release it first says [what the PC is short of](docs/warnings.md), if anything. Safe start (every default switch off, no `extra-env.txt`) and a start with a detailed log. |
 | **Settings** | Six sections, the same as in the F10 menu: Basics (most used settings, presets), Picture, World & light, Speed & memory, Controls (with the key bindings, and the light bar's colour while a DualShock 4 or DualSense is connected) and Fixes (with the switches of `bin\extra-env.txt`). |
 | **Mods** | What a plugin of your own in `bin\mods` can do, and what of it is on from the start. No plugin comes with LNX-xsp, and the game runs the same without one. See [plugins](docs/plugins.md). |
 | **Help & tools** | A guide; checks for this PC, the NVIDIA driver setting, how the last run went, problem reports; folders and versions, shaders and moving their cache, settings as a file to share, the ultrawide mod; and the photos you took with the phone in the game, to look at and export. |
@@ -211,7 +211,7 @@ The F10 settings are listed in [`crates/larp-game/src/settings.rs`](crates/larp-
 | Memory use rises in long sessions | Restart the game. |
 | A warning appears when you press Play | [What each one means](docs/warnings.md). |
 | Much lower FPS than others with the same card | Check for one stick of RAM, Resizable BAR off, or a card that is not the one you think (Help & tools, Check this PC). |
-| The game closed and you do not know why | Help & tools, Last run. At the end of `play.log`: [how it ended](docs/log.md#the-end-how-it-ended). |
+| The game closed and you do not know why | Help & tools, Last run. From the 2.2.0 pre-release, `play.log` ends with [how it ended](docs/log.md#the-end-how-it-ended). |
 | F9 says OVER BUDGET, stutters, low 1% lows | Lower texture quality one step, then reflections (F10). |
 | GTX card: crash, black screen or very low FPS | GTX cards are not supported (no ray tracing hardware). An RTX 20 series or newer is needed. |
 | Antivirus flags the zip (`Heur...Boxter`) | False positive. It is one BitDefender heuristic, and other AVs that use its engine (Arcabit, Emsisoft, GData, VIPRE) repeat it. The exe is unsigned and hooks into the game, which heuristics dislike. The source is public, so you can build it yourself if unsure. |
@@ -220,7 +220,7 @@ The F10 settings are listed in [`crates/larp-game/src/settings.rs`](crates/larp-
 
 For help with setup, settings or a problem, join the [Discord server](https://discord.gg/sogatech).
 
-For a bug report, use **Help & tools, Report a problem** in the launcher, save the zip and [open an issue](https://github.com/Linox-IDK/LNX-xsp/issues). Say what you were doing and how often it happens. The ZIP has your settings and switches, and from the next release the log opens with the build, processor and memory. Review it for private paths first.
+For a bug report, use **Help & tools, Report a problem** in the launcher, save the zip and [open an issue](https://github.com/Linox-IDK/LNX-xsp/issues). Say what you were doing and how often it happens. The ZIP has your settings and switches, and from the 2.2.0 pre-release the log opens with the build, processor and memory. Review it for private paths first.
 
 ## Build from source
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## Not released yet
+## 2.2.0 pre-release 1 (27 Dec 2026)
 
 Not tried on Windows or in the game: built and tested in the cloud.
 
