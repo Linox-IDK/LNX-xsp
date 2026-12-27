@@ -15,6 +15,7 @@ Not tried on Windows or in the game: built and tested in the cloud.
 
 ### Fixed
 - With "Dynamic texture budget" on (or the 8 GB memory preset, which turns it on), a full texture pool while the game loads an area is now lent room, as with a budget lowered by hand, not refused. A refused hand-out could end the game with `0x80000003`.
+- A graphics driver crash that could come with explosions: the game's program that prepares particle sprites can ask the card for more work than it finishes before Windows resets it. Such a dispatch is now cut to what the other work of this kind is held to (`LNX_PARTICLE_CAP=0` leaves it as the game made it). Found by the Vodka Continued project; not confirmed here in the game.
 
 ## LNX-xsp 2.1.1 (26 Dec 2026)
 

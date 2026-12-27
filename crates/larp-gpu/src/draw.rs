@@ -4459,7 +4459,11 @@ impl State {
         }
         crate::cardmem::placeline::drawn();
         let asked = [x, y, z];
-        let [x, y, z] = if threads { groups_of(p, asked) } else { asked };
+        let groups = if threads { groups_of(p, asked) } else { asked };
+        let [x, y, z] = if held(p) { crate::indirect::cap(groups) } else { groups };
+        if [x, y, z] != groups {
+            once!(asked = ?groups, run = ?[x, y, z], "particles: a dispatch past the card's reach was cut (LNX_PARTICLE_CAP=0 leaves it)");
+        }
         #[cfg(feature = "diagnostics")]
         if threads {
             let all = |n: [u32; 3]| n.iter().map(|n| u64::from(*n)).product();
@@ -7025,6 +7029,12 @@ impl State {
         let parts = based
             .filter(|_| exempt.is_none())
             .zip(host_signature(DISPATCH, crate::indirect::PART_BYTES as u32));
+        // A particle dispatch goes through the clamp too (`indirect::capped`).
+        let hold = kind == DISPATCH && parts.is_none() && held(p);
+        if hold && (max != 1 || count.is_some()) {
+            once!(max, "particles: an indirect dispatch of more than one record is left as the title made it");
+        }
+        let hold = hold && max == 1 && count.is_none();
         let (bounded, at) = {
             args.refresh(list, arguments, len, Ask::sized(Who::Indirect, len));
             if let Some((s, at)) = &counter {
@@ -7042,9 +7052,11 @@ impl State {
             // apply to it. Records executed in parts are clamped: a clamp
             // binds a compute pipeline of its own and copies clamped active
             // records into a place of a scratch buffer.
-            let unclamped = parts.is_none();
+            let unclamped = parts.is_none() && !hold;
             let bounded = if parts.is_some() {
                 crate::indirect::bound_split(list, (&args.buffer, offset))
+            } else if hold {
+                crate::indirect::bound_one(list, (&args.buffer, offset))
             } else {
                 Some((args.buffer.clone(), offset))
             };
@@ -7099,7 +7111,7 @@ impl State {
                 address: arguments,
                 len,
                 note: format!("kind {kind}, {max} record(s) of {stride} bytes, as the execution reads them"),
-                host: if parts.is_some() {
+                host: if parts.is_some() || hold {
                     Err("clamped into the scratch buffer in parts: not read".to_owned())
                 } else {
                     Ok((bounded.clone(), at, format!("copy {} {}", args.id(), args.placement()), len))
@@ -7233,6 +7245,11 @@ fn group_base(p: &crate::pipeline::host::HostPipeline) -> Option<(u32, u32)> {
     let base = RootType::Other(larp_shader::emit::USER_GROUP_BASE);
     let word = stage.translated().host.user_data.iter().find(|u| u.root == base)?;
     Some((param, word.index))
+}
+
+/// Whether the pipeline's program is one [`crate::indirect::capped`] holds.
+fn held(p: &crate::pipeline::host::HostPipeline) -> bool {
+    p.compute && p.stages.first().is_some_and(|s| crate::indirect::capped(&s.shader.hash, crate::indirect::cap_on()))
 }
 
 /// The host command signature for one argument of `kind` with records

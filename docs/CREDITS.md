@@ -20,6 +20,7 @@ What could not be established is [listed at the end](#not-established), not gues
 | Gimzzy Larp V4.5.2, the base of this program | GIMZZY | GPL-3.0-or-later | [notice](COPYRIGHT-GIMZZY.txt) |
 | larp / LarpCity | larpcity and contributors | GPL-3.0-or-later | `larpcity/larp` |
 | VODKA | skuza-oss and contributors | GPL-3.0-or-later | `skuza-oss/vodka` |
+| Vodka Continued | ClemEsBot1 and contributors | GPL-3.0 | `codefloe.com/ClemEsBot1/vodka-continued` |
 | larp-more-better (LMB, LarpMoreBetter) | larp-more-better, on larp-frontier by CuddlyBlanket | GPL-3.0-or-later | `larp-more-better/larp-more-better` |
 | VIctory Bogdy | victory-bogdy | **GPL-3.0-only** | `victory-bogdy/victory-bogdy` |
 | PengVIn | PengVIn project (`joshdude/PengVIn`, `lobomfz/pengvin`) | GPL-3.0-or-later | as named |
@@ -72,6 +73,7 @@ source; our working notes, written before that work, do.
 | Hair shadow in the sun (`LNX_HAIR_SHADOWS`) | larp-more-better (`hair.rs`, its issue 12) | the finding of the draw flag the shadow hangs on; patched another way here |
 | Textures discarded read zero (`LNX_ALIAS_ZERO`, `LNX_ALIAS_ZERO_MIPS`) | larp-more-better and VIctory Bogdy; Bogdy's notice credits larp #6026 and #6271 (aptenstudio, yahiake, mihalij and another) | that such textures must read zero, and mip by mip |
 | Which of them need it | PengVIn | its measurements of each class of texture |
+| Cap on the particle sprites' dispatches (`LNX_PARTICLE_CAP`) | Vodka Continued (its issue 17, the fix by samblian) | which program ends in a driver crash during explosions, and that it must be held whether run directly or indirectly; our own code |
 | Exact multiply for reflection filters (`LNX_REFLECT_EXACT`) | larp-more-better | which 57 programs these are |
 | Values taken out of a loop (`LNX_UNIFORM_LOOPS`) | VODKA and larp-more-better | comparing with their analysis showed the fault |
 | First bind of a pipeline (`LNX_FIRST_BIND_LOCK`) | VODKA `42d8d128` | the driver fault and the way around it |
