@@ -1,4 +1,6 @@
 [target.x86_64-pc-windows-msvc]
 # The launcher starts on any x86-64 processor, also the ones the program does not
 # (see the repository's .cargo/config.toml): the later flag wins over that one.
-rustflags = ["-C", "target-cpu=x86-64"]
+# `crt-static`: it starts on a PC without the Visual C++ files, which only the
+# program has beside it (bin\).
+rustflags = ["-C", "target-cpu=x86-64", "-C", "target-feature=+crt-static"]
