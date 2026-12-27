@@ -82,8 +82,9 @@ pub unsafe fn install(hash: &str, base: usize) {
         return;
     }
     // SAFETY: the caller's promise; the offsets are this build's.
-    if let Err(e) = unsafe { place(base) } {
-        tracing::warn!("audio: the fix for a PC without a usable playback device is not put in: {e}");
+    match unsafe { place(base) } {
+        Ok(()) => tracing::info!("audio: without a usable playback device the game runs on, silent (LNX_AUDIO_UNLOCK=0: off)"),
+        Err(e) => tracing::warn!("audio: the fix for a PC without a usable playback device is not put in: {e}"),
     }
 }
 
