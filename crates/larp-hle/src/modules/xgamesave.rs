@@ -22,7 +22,8 @@
 use std::ffi::{CString, c_char, c_void};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
 
 use super::xasync::{self, AsyncBlock, E_INVALIDARG};
 use super::xgameruntime::{
@@ -374,7 +375,8 @@ fn current(dir: &Path) -> std::io::Result<Option<Version>> {
         let file = entry.file_name();
         let file = file.to_string_lossy();
         if file.ends_with(".new") {
-            std::fs::remove_dir_all(entry.path())?;
+            // Left for the next time if something holds it: `commit` clears its own place.
+            let _ = std::fs::remove_dir_all(entry.path());
         } else if let Some(n) = file.strip_prefix('v').and_then(|n| n.parse::<u64>().ok()) {
             committed.push(n);
         }
@@ -384,7 +386,8 @@ fn current(dir: &Path) -> std::io::Result<Option<Version>> {
         return Ok(None);
     };
     for old in &committed[..committed.len() - 1] {
-        std::fs::remove_dir_all(dir.join(format!("v{old}")))?;
+        // Garbage now: one that something holds stays for the next time, and the save still loads.
+        let _ = std::fs::remove_dir_all(dir.join(format!("v{old}")));
     }
     let version = dir.join(format!("v{number}"));
     let bad = || std::io::Error::new(std::io::ErrorKind::InvalidData, "bad save manifest");
@@ -415,6 +418,33 @@ fn current_named(dir: &Path, name: &str) -> std::io::Result<Option<Version>> {
 enum Source<'a> {
     Data(&'a [u8]),
     Kept(PathBuf),
+}
+
+/// Runs `op`, again for about a second while Windows says another program holds what it is at: an antivirus or a
+/// backup program with a file of the folder open for a moment, which refuses a rename of the folder (access denied,
+/// sharing violation). `wait` sleeps. Other failures come back at once. `LNX_SAVE_RETRY=0`: one try.
+fn patiently(mut op: impl FnMut() -> std::io::Result<()>, mut wait: impl FnMut(Duration)) -> std::io::Result<()> {
+    static ON: OnceLock<bool> = OnceLock::new();
+    let on = *ON.get_or_init(|| !std::env::var("LNX_SAVE_RETRY").is_ok_and(|v| v.trim() == "0"));
+    let (mut waited, mut pause) = (Duration::ZERO, Duration::from_millis(1));
+    loop {
+        let done = op();
+        let held = done.as_ref().is_err_and(|e| matches!(e.raw_os_error(), Some(5 | 32)));
+        if !on || !held || waited >= Duration::from_secs(1) {
+            if !waited.is_zero() {
+                tracing::info!(?waited, done = done.is_ok(), "saves: another program held a save folder");
+            }
+            return done;
+        }
+        wait(pause);
+        waited += pause;
+        pause = (pause * 2).min(Duration::from_millis(50));
+    }
+}
+
+/// [`patiently`], renaming.
+fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
+    patiently(|| std::fs::rename(from, to), std::thread::sleep)
 }
 
 /// Writes version `number` of the container in `dir` and commits it.
@@ -449,7 +479,7 @@ fn commit(
         write(staged.join(BLOB_COUNT), &(names.len() as u32).to_le_bytes())?;
     }
     write(staged.join(MANIFEST), &manifest(name, display, &names))?;
-    std::fs::rename(&staged, dir.join(format!("v{number}")))?;
+    rename(&staged, &dir.join(format!("v{number}")))?;
     Ok(())
 }
 
@@ -682,7 +712,7 @@ fn delete(root: &Path, name: &str) -> HRESULT {
     }
     let gone = dir.with_extension("gone");
     let _ = std::fs::remove_dir_all(&gone);
-    if let Err(e) = std::fs::rename(&dir, &gone) {
+    if let Err(e) = rename(&dir, &gone) {
         return io_error(&dir, &e);
     }
     let _ = std::fs::remove_dir_all(&gone);
@@ -1120,3 +1150,53 @@ static VTABLE: Methods<30> = Methods([
     submit_async as *const (),         // 0xe0
     submit_result as *const (),        // 0xe8
 ]);
+
+/// A save folder another program holds for a moment (`patiently`).
+#[cfg(test)]
+mod held_tests {
+    use super::patiently;
+    use std::io::Error;
+    use std::time::Duration;
+
+    /// Fails `times` with the host's error `code`, then works.
+    fn held(times: usize, code: i32) -> (std::io::Result<()>, usize, Duration) {
+        let (mut tries, mut waited) = (0, Duration::ZERO);
+        let done = patiently(
+            || {
+                tries += 1;
+                if tries <= times { Err(Error::from_raw_os_error(code)) } else { Ok(()) }
+            },
+            |wait| waited += wait,
+        );
+        (done, tries, waited)
+    }
+
+    #[test]
+    fn a_folder_let_go_in_time_is_saved() {
+        // Access denied and sharing violation: what a scanner's open file gives.
+        for code in [5, 32] {
+            let (done, tries, waited) = held(6, code);
+            assert!(done.is_ok(), "{code}");
+            assert_eq!(tries, 7, "{code}");
+            assert!(waited < Duration::from_millis(200), "{code}: {waited:?}");
+        }
+    }
+
+    #[test]
+    fn one_held_for_good_is_given_up_after_about_a_second() {
+        let (done, tries, waited) = held(usize::MAX, 32);
+        assert_eq!(done.unwrap_err().raw_os_error(), Some(32));
+        assert!(tries > 10, "{tries}");
+        assert!((Duration::from_secs(1)..Duration::from_millis(1100)).contains(&waited), "{waited:?}");
+    }
+
+    #[test]
+    fn any_other_failure_is_told_at_once() {
+        // Disk full, path not found.
+        for code in [112, 3] {
+            let (done, tries, waited) = held(usize::MAX, code);
+            assert_eq!(done.unwrap_err().raw_os_error(), Some(code));
+            assert_eq!((tries, waited), (1, Duration::ZERO));
+        }
+    }
+}

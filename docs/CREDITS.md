@@ -76,6 +76,7 @@ source; our working notes, written before that work, do.
 | Which of them need it | PengVIn | its measurements of each class of texture |
 | Cap on the particle sprites' dispatches (`LNX_PARTICLE_CAP`) | Vodka Continued (its issue 17, the fix by samblian) | which program ends in a driver crash during explosions, and that it must be held whether run directly or indirectly; our own code |
 | No Sticky Keys question over the game (`LNX_STICKY_KEYS`) | Coroq, by way of Suspect | to turn the three shortcuts off while the game is in front, leave features in use alone, and repair what a killed game left; our own code, watching the window in front |
+| A save tried again while another program holds its folder (`LNX_SAVE_RETRY`) | Suspect | that antivirus makes the rename fail, and waiting about a second; our own code |
 | Exact multiply for reflection filters (`LNX_REFLECT_EXACT`) | larp-more-better | which 57 programs these are |
 | Values taken out of a loop (`LNX_UNIFORM_LOOPS`) | VODKA and larp-more-better | comparing with their analysis showed the fault |
 | First bind of a pipeline (`LNX_FIRST_BIND_LOCK`) | VODKA `42d8d128` | the driver fault and the way around it |
