@@ -7,7 +7,8 @@ Start LNX-xsp.exe. It does everything: the game's folder, the shader cache, sett
    inside the zip.
 2. Start LNX-xsp.exe and choose the game's folder (the one with MicrosoftGame.config).
 3. Choose where the shader cache goes. It grows to several GB.
-4. Press Play. The first start builds the shaders at the menu, which takes about 30 minutes. Wait there.
+4. Press Play. If the PC is short of something, you are told first. The first start builds the shaders at the
+   menu, which takes about 30 minutes. Wait there.
 
 In the game: F10 settings and keys, F9 performance, F2 frees the mouse, F6 first person.
 
@@ -18,9 +19,15 @@ Needs
 -----
 - Windows 10 22H2 or Windows 11, 64-bit.
 - A processor with AVX2 (Intel from 2013, AMD Ryzen and newer).
+- RAM in two sticks, 16 GB or more. One stick runs at half the speed.
 - An NVIDIA RTX card (20 series or newer) with a current driver.
 - Microsoft Edge WebView2 Runtime, for the launcher's window. Windows 11 has it, and so do most Windows 10 PCs.
   Without it the launcher says so and opens Microsoft's download page.
+
+Warnings before you play
+------------------------
+Each has a level: Low, Medium, High or Extreme. Extreme (one stick of RAM) costs the most: fix it first.
+Help & tools, Check this PC shows the same list.
 
 If something is wrong
 ---------------------
@@ -31,6 +38,8 @@ If something is wrong
 
 Where things are
 ----------------
+The last run's log: %APPDATA%\GimzzyLarp\logs\play.log. It opens with your PC and this build and ends with how
+the run ended. It has your folder paths: send a report from the launcher instead, which takes names out.
 Saves, settings and logs: %APPDATA%\GimzzyLarp. The shader cache: where you chose. The program: bin\.
 
 To update: when there is a newer release, the launcher's Play page has an Update button. Your settings, game

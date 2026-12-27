@@ -1,6 +1,6 @@
 # 📘 LNX-xsp tutorial
 
-[Play on Windows](#play-on-windows) &nbsp; | &nbsp; [Back up and update](#update-without-losing-your-progress) &nbsp; | &nbsp; [Build from source](#build-from-source) &nbsp; | &nbsp; [Get help](#get-help) &nbsp; | &nbsp; [Back to the README](../README.md)
+[Play on Windows](#play-on-windows) &nbsp; | &nbsp; [Back up and update](#update-without-losing-your-progress) &nbsp; | &nbsp; [Warnings](warnings.md) &nbsp; | &nbsp; [Reading the log](log.md) &nbsp; | &nbsp; [Build from source](#build-from-source) &nbsp; | &nbsp; [Get help](#get-help) &nbsp; | &nbsp; [Back to the README](../README.md)
 
 ## Play on Windows
 
@@ -9,6 +9,13 @@
 Download the ready-to-run Windows package from the [GitHub releases](https://github.com/Linox-IDK/LNX-xsp/releases) and extract it into a folder of its own (not inside the game's folder, and not over an old Gimzzy or LNX-xsp folder). You can also [build it](#build-from-source) and make a launcher folder from [`launcher/`](../launcher/).
 
 You need an **NVIDIA RTX card (20 series or newer)**. GTX cards (1050, 1060, 1660 and others) are not supported: none has ray tracing hardware, and the GTX 10 series also lacks mesh shaders. Some antiviruses flag the zip (BitDefender "Boxter"): that is a false positive.
+
+Also check:
+
+- **Processor:** AVX2 is needed (Intel from 2013, AMD Ryzen and its last processors before it).
+- **RAM:** two sticks, 16 GB or more. One stick runs at half the speed, and 12 GB or less stutters.
+- **BIOS:** turn on Resizable BAR ("Re-Size BAR Support" and "Above 4G Decoding") on an RTX 30 card or newer.
+- **Saves:** back them up.
 
 ### 2. Point LNX-xsp to your game
 
@@ -20,7 +27,9 @@ The launcher's window needs the Microsoft Edge WebView2 Runtime. Windows 11 has 
 
 ### 3. Start the game
 
-Pick the console and resolution on the **Play** page (they are kept) and press **Play**. The game holds at its menu, taking no input, until every pipeline is compiled: minutes on the first start, seconds after. If the driver's shader-heap setting is missing, the launcher says so and asks before Windows' administrator prompt.
+Pick the console and resolution on the **Play** page (they are kept) and press **Play**. The game holds at its menu, taking no input, until every pipeline is compiled: minutes on the first start, seconds after.
+
+The game needs one setting in the NVIDIA driver, and Windows asks for administrator rights to set it. In 2.1.1 the launcher asks about it when you press Play. From the next release it is one of the [warnings before you play](warnings.md), with a **Fix NVIDIA setting** button.
 
 ### 4. Change settings and check performance
 
@@ -28,6 +37,10 @@ Pick the console and resolution on the **Play** page (they are kept) and press *
 - **F9** cycles the performance display. **FPS** counts rendered frames. **FG FPS** includes generated frames. The full view also shows 1% lows, **CPU (game)**, **limited by** (GPU or CPU / sync), **hitches /min**, RAM and VRAM; VRAM turns red when over budget (lower textures one step, then reflections). While DLSS frame generation is waiting to start, it says why.
 - **Frame generation:** DLSS FG on RTX 40/50, or **MVFG** on any card (F10 > Frame generator: mvfg, up to 4x).
 - **F2** frees the mouse pointer. **F6** toggles first-person view.
+- **DLSS model** (next release): F10 > Upscaling > DLSS model. `Auto` picks K on RTX 20 and 30; on newer cards K up to Balanced, M for Performance and L for Ultra Performance. A model you pick is used as picked.
+- **FPS mode** (next release, on by default): F10 > Extras. Fewer people and cars, simpler local shadows, reflections and mirrors, small objects not drawn. `off` brings them back.
+- **Recording threads** (launcher, Settings): the threads the game prepares its drawing on. The default is 8, and 5 on Intel Core Ultra. If the game freezes for seconds in busy places, try 5. On a 6-core processor you can compare 6 with the default on the same route: watch the 1% low in F9.
+- **Compare fairly:** change one thing at a time, restart, and drive the same route.
 - **Upscaler and anti-aliasing:** while DLSS, FSR or XeSS runs, the game's own anti-aliasing stays on, whatever **Temporal anti-aliasing** and **Skip the game's TAA** say. Without it sun shadows turn grainy (`LNX_TAA_GUARD=0` obeys them).
 - **PlayStation light bar:** with a DualShock 4 or DualSense connected, the launcher (Settings, Controls) has a colour wheel for it. The controller shows the colour while you pick. In the game the police lights take over during a chase, then your colour comes back.
 - **Photos:** what you took with the phone in the game is under **Help & tools, Photos** in the launcher, to look at and to export as `.jpg`. The game's own files are only read.
@@ -45,7 +58,7 @@ Windows packages can choose their own folders. Use the paths printed by the laun
 | F10 settings | `settings.ini` in the same title subfolder. |
 | Custom keyboard and mouse bindings | The active `bindings.ini` file, whose path is set by `LARP_MNK_BINDINGS` when configured. It can sit beside the launcher instead of in the data directory. |
 | Custom menu background | When `LARP_DATA_DIR` is set, back up `background.txt` in that directory and the image it points to. Also keep any `background.*` file the launcher uses beside its executable or in the parent folder. |
-| Logs | Use the path shown by the launcher. **Help & tools, Last run** shows them, and **Help & tools, Report a problem** makes a ZIP of them. |
+| Logs | `%APPDATA%\GimzzyLarp\logs`. **Help & tools, Last run** shows them, and **Help & tools, Report a problem** makes a ZIP of them. See [reading the log](log.md). |
 | Shader cache | The cache directory reported by the launcher. Shaders can be rebuilt from the game files. |
 
 When no launcher overrides them, the Windows defaults are `%APPDATA%\GimzzyLarp\data` for saves and settings and `%LOCALAPPDATA%\larp\cache` for the cache. Saves that earlier builds left in `%LOCALAPPDATA%\larp\data` are copied to the new folder on the first start, if it does not exist yet. Packages can override them with `LARP_DATA_DIR` and `LARP_CACHE_DIR`.
@@ -70,6 +83,8 @@ You need Windows 10 or 11 x64, Rust with the repository's pinned toolchain, the 
    ```
 
 2. Build the release executable.
+
+   The program is built for processors with AVX2, BMI2 and FMA: [`.cargo/config.toml`](../.cargo/config.toml) says so. A `RUSTFLAGS` variable in your shell replaces that file, so clear it first. Building from a git clone also puts the commit into the log's header.
 
    ```powershell
    cargo build --release -p larp
@@ -105,7 +120,7 @@ For pull requests, see the [contribution guide](../CONTRIBUTING.md) for branch, 
 
 ### Make a Windows package
 
-[`launcher/`](../launcher/) has all of a package that is ours: the launcher's source (`app/`), the scripts it runs (`bin/launch.ps1`, `bin/game-config.ps1`, `bin/nvidia-profile.ps1`), `options.ini`, the shipped `bin/bindings.ini` and `bin/extra-env.txt`, and the package's `README.txt`. `package.ps1` builds the launcher and puts the package together, with the launcher as `LNX-xsp.exe` in its root: that is what players start.
+[`launcher/`](../launcher/) has all of a package that is ours: the launcher's source (`app/`), the scripts it runs (`bin/launch.ps1`, `bin/game-config.ps1`, `bin/nvidia-profile.ps1`), `options.ini`, the shipped `bin/bindings.ini` and `bin/extra-env.txt`, and the package's `README.txt`. `package.ps1` builds the launcher and puts the package together, with the launcher as `LNX-xsp.exe` in its root: that is what players start. The launcher is built for any 64-bit processor, with the C++ runtime inside it ([`launcher/app/.cargo/config.toml`](../launcher/app/.cargo/config.toml)); a `RUSTFLAGS` variable would undo both.
 
 ```powershell
 cargo build --release -p larp
@@ -120,10 +135,12 @@ To take settings to another installation, use **Help & tools, Share settings**: 
 
 ## Get help
 
+First: **Help & tools, Check this PC** lists the [warnings](warnings.md) for your PC, and **Help & tools, Last run** says why the game closed.
+
 If the game stutters, the end of the log says what caused most of it: see [the stutter recorder](stutters.md).
 
 If the game closes at once, open **Help & tools, Check this PC** in the launcher. It looks at Windows, the package's files, the graphics cards and their settings, and offers a button for what it can fix. **Help & tools, NVIDIA setting** sets the driver setting the game needs; it says what it changes and Windows asks for administrator rights.
 
 Check the [troubleshooting table](../README.md#troubleshooting). For help, ask on the [Discord server](https://discord.gg/sogatech).
 
-If the issue persists, use **Help & tools, Report a problem** to make a report. Read it before you share it, then include your GPU, driver, the LNX-xsp commit, the lines of `bin\extra-env.txt` and steps to reproduce the issue. [Open an issue on GitHub](https://github.com/Linox-IDK/LNX-xsp/issues).
+If the issue persists, use **Help & tools, Report a problem** to make a report. Read it before you share it, then say what you were doing, how often it happens and the steps to reproduce it. From the next release the log opens with the version, commit, processor, memory and switches, so you do not have to type them. [Open an issue on GitHub](https://github.com/Linox-IDK/LNX-xsp/issues).
