@@ -94,6 +94,11 @@ const DEFAULTS: &[(&str, &str)] = &[
     ("SAVE_NEWEST", "1"),
     // Game-data copies held under 72% of the VRAM budget (MiniXS).
     ("PLACE_LINE", "72"),
+    // Less RAM, after larp-more-better (GPL-3.0-or-later). The graphics driver's shader
+    // cache out of the working set, paused while pipelines are made.
+    ("DRIVER_CACHE_TRIM", "1"),
+    // The console's physical memory charged as it is first mapped, not at allocation.
+    ("XMEM_LAZY_COMMIT", "1"),
 ];
 
 /// Names whose parser takes `0` or `off` as off with a warning ("none of

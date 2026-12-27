@@ -8,6 +8,7 @@ Not tried on Windows or in the game: built and tested in the cloud.
 - Launcher: it updates the package. When GitHub has a newer release, the Play page offers it: the zip is downloaded, checked against GitHub's checksum and put into the same folder. Changed settings, keys, the game's folder, saves and the shader cache stay, and the replaced files are kept in `update-backup`. It works from the first release that has this; `LARP_NO_UPDATE_CHECK=1` turns the check off.
 - Launcher: a Ko-fi button at the top.
 - Launcher: when the game crashes, it says why in words and what to do, not the exit number, with a button for it (memory settings, a lighter preset, the NVIDIA setting, the driver, Check this PC or a report). Help & tools, Last run shows the same, also for the kept crash logs.
+- Less RAM, after larp-more-better (off with `=0`; not measured here): the graphics driver's shader cache is taken out of the game's working set, pausing while pipelines are made (`LARP_DRIVER_CACHE_TRIM`), and the console's physical memory is charged as the game first maps it, not all at once (`LARP_XMEM_LAZY_COMMIT`).
 - Launcher on Linux: it starts, with settings, presets, keys, logs and reports. The game itself starts on Windows only.
 
 ### Fixed

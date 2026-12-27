@@ -49,6 +49,13 @@ Written for LNX-xsp: the wiring to the frames shown, the filled border (`edges.r
 and the measurements. The three ideas of the steady lead were reached first by larp-more-better and VODKA, both after
 tomk134/vodka-fw.
 
+### Less RAM
+
+- **larp-more-better** v0.9.1, `8e9044a` (GPL-3.0-or-later): both ideas, written here on this program's own code. The
+  pause of the driver's shader-cache trim while pipelines are made (`drivercache.rs`), and charging the console's
+  physical memory as it is first mapped, on by default (`xmem.rs`). The trim itself and the commit on mapping were
+  here already.
+
 ### Road without rings under headlights
 
 - **VODKA** `1951ae2f` (GPL-3.0-or-later): `shaders/replace/d4f7cbbbf181e452.pixel.hlsl`. Comments were added here;

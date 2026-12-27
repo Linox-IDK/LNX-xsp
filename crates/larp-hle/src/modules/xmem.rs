@@ -641,6 +641,21 @@ pub extern "system" fn XMemAllocatePhysicalPages(
     count: *mut usize,
     pages: *mut usize,
 ) -> BOOL {
+    // `LARP_XMEM_LAZY_COMMIT=1` (a default switch; after larp-more-better's).
+    static LAZY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let lazy = *LAZY.get_or_init(|| {
+        let lazy = std::env::var("LARP_XMEM_LAZY_COMMIT").is_ok_and(|v| v.trim() == "1");
+        if lazy {
+            tracing::info!("LARP_XMEM_LAZY_COMMIT=1: physical pages are charged as they are first mapped");
+        }
+        lazy
+    });
+    allocate_pages(flags, count, pages, lazy)
+}
+
+/// [`XMemAllocatePhysicalPages`]; `lazy`: the memory is charged as it is
+/// first mapped, not all of it here.
+fn allocate_pages(flags: u64, count: *mut usize, pages: *mut usize, lazy: bool) -> BOOL {
     if count.is_null() || pages.is_null() {
         return 0;
     }
@@ -649,7 +664,8 @@ pub extern "system" fn XMemAllocatePhysicalPages(
     let Some(size) = n.checked_mul(PAGE).filter(|&s| s > 0) else {
         return 0;
     };
-    // A pagefile-backed section of `size` bytes, committed whole. Under
+    // A pagefile-backed section of `size` bytes: `lazy`, reserved, its
+    // pages committed when first mapped (`commit`); else committed whole. Under
     // Wine it is a sparse file, free until touched; on Windows it is
     // charged to the commit limit at once, and the title asks for 6.1 GiB
     // at a time, which a busy host may not have (errors 1450, 1455): then a
@@ -669,9 +685,10 @@ pub extern "system" fn XMemAllocatePhysicalPages(
         }
     };
     let pool = n == ALIAS_POOL_PAGES.load(std::sync::atomic::Ordering::Relaxed);
-    let mut handle = if pool { make(SEC_RESERVE) } else { make(SEC_COMMIT) };
-    let whole = !pool && !handle.is_null();
-    if !whole && !pool {
+    let reserve = pool || lazy;
+    let mut handle = make(if reserve { SEC_RESERVE } else { SEC_COMMIT });
+    let whole = !reserve && !handle.is_null();
+    if !whole && !reserve {
         let error = std::io::Error::last_os_error();
         tracing::warn!(
             n,
@@ -1474,5 +1491,57 @@ pub(crate) fn module() -> HleModule {
             hle_export!(XMemGetWorkingSetStatistics),
             hle_export!(XMemTransferMemory),
         ],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows_sys::Win32::System::Memory::VirtualQuery;
+
+    fn reserved(n: usize) -> usize {
+        // SAFETY: reserves a placeholder anywhere.
+        let base = unsafe { VirtualAlloc2(std::ptr::null_mut(), std::ptr::null(), n * PAGE, MEM_RESERVE | MEM_RESERVE_PLACEHOLDER, PAGE_NOACCESS, std::ptr::null_mut(), 0) };
+        assert!(!base.is_null());
+        base as usize
+    }
+
+    fn state(at: usize) -> u32 {
+        // SAFETY: plain data filled in by the query of our own memory.
+        let mut info: MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
+        assert!(unsafe { VirtualQuery(at as *const c_void, &mut info, size_of::<MEMORY_BASIC_INFORMATION>()) } != 0);
+        info.State
+    }
+
+    /// How many of the pages' section bits say "committed".
+    fn committed(pages: &[usize]) -> usize {
+        let physical = physical();
+        let section = &physical.pages[&pages[0]].section;
+        (0..pages.len()).filter(|&i| section.1[i / 64].load(std::sync::atomic::Ordering::Relaxed) >> (i % 64) & 1 != 0).count()
+    }
+
+    #[test]
+    fn lazy_pages_are_charged_when_mapped_and_keep_their_bytes() {
+        for lazy in [false, true] {
+            let (mut n, mut pages) = (4, [0usize; 4]);
+            assert_eq!(allocate_pages(0, &mut n, pages.as_mut_ptr(), lazy), 1);
+            assert_eq!(committed(&pages), if lazy { 0 } else { 4 }, "lazy: {lazy}");
+            let base = reserved(4);
+            // Two of the four are mapped: only they are charged.
+            assert_eq!(XMemMapPhysicalPages(base as *mut c_void, 2, pages.as_ptr()) as usize, base);
+            assert_eq!(committed(&pages), if lazy { 2 } else { 4 }, "lazy: {lazy}");
+            assert_eq!(state(base), MEM_COMMIT);
+            // SAFETY: a committed read-write view of two pages.
+            unsafe { *((base + PAGE + 7) as *mut u8) = 42 };
+            assert!(!XMemMapPhysicalPages(base as *mut c_void, 2, std::ptr::null()).is_null());
+            let again = reserved(4);
+            assert_eq!(XMemMapPhysicalPages(again as *mut c_void, 4, pages.as_ptr()) as usize, again);
+            assert_eq!(committed(&pages), 4);
+            // SAFETY: a committed view of all four.
+            assert_eq!(unsafe { *((again + PAGE + 7) as *const u8) }, 42);
+            assert_eq!(unsafe { *((again + 3 * PAGE) as *const u8) }, 0);
+            XMemMapPhysicalPages(again as *mut c_void, 4, std::ptr::null());
+            XMemFreePhysicalPages(4, pages.as_ptr());
+        }
     }
 }

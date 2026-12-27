@@ -15,7 +15,7 @@ pub struct Reason {
 /// The exit code of a closed window.
 const CLOSED: u32 = 0xC000_013A;
 /// Lines that say memory ran out.
-const OUT_OF_MEMORY: [&str; 4] = ["paging file is too small", "LLVM ERROR: out of memory", "memory allocation of ", "refused to commit pages"];
+const OUT_OF_MEMORY: [&str; 5] = ["paging file is too small", "LLVM ERROR: out of memory", "memory allocation of ", "refused to commit pages", "Windows commit limit reached"];
 /// The pager's words (crates/larp-gpu/src/pager.rs).
 const POOL_FULL: &str = "waits for streaming with its pool full";
 const PAUSE_OVER: &str = "the streaming pause is over";
@@ -121,6 +121,7 @@ mod tests {
             "LLVM ERROR: out of memory",
             "memory allocation of 1048576 bytes failed",
             "streamed memory: the host refused to commit pages of the arena; the hand-out is refused",
+            "larp: Windows commit limit reached while committing 65536 bytes of physical pages: (os error 1455).",
         ] {
             for code in [ACCESS, STOPPED, 1] {
                 assert_eq!(title(Some(code), line, ""), Some("Your PC ran out of memory."), "{line}");

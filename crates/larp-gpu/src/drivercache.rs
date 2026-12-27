@@ -89,6 +89,9 @@ fn run(every: u64, trim: bool) {
     let mut done: Vec<(usize, usize)> = Vec::new();
     for look in 1..=LOOKS {
         std::thread::sleep(Duration::from_secs(every));
+        if trim {
+            let_pipelines_finish();
+        }
         let t0 = Instant::now();
         let views = find();
         let mapped: u64 = views.iter().map(|v| v.1 as u64).sum();
@@ -102,7 +105,7 @@ fn run(every: u64, trim: bool) {
         let mut skipped = 0;
         if trim && !fresh.is_empty() {
             for &(base, len) in &fresh {
-                skipped += take_out(base, len);
+                skipped += take_out_paced(base, len, let_pipelines_finish);
             }
             after = fresh.iter().map(|&(b, l)| resident(b, l)).sum();
             done.extend(fresh.iter().copied());
@@ -236,15 +239,41 @@ pub(crate) fn resident(base: usize, len: usize) -> u64 {
     pages * PAGE as u64
 }
 
+/// Naps for as long as `busy` says.
+fn wait_while(mut busy: impl FnMut() -> bool, mut nap: impl FnMut()) {
+    while busy() {
+        nap();
+    }
+}
+
+/// Waits while pipelines are being made or queued: the driver reads its cache
+/// then, and taking pages from under it stalls that (after larp-more-better's
+/// same guard, GPL-3.0-or-later).
+fn let_pipelines_finish() {
+    wait_while(
+        || {
+            let [_, _, making, queued] = crate::pipeline::host_counts();
+            making + queued > 0
+        },
+        || std::thread::sleep(Duration::from_millis(500)),
+    );
+}
+
 /// Takes `[base, base + len)` out of the working set, [`PIECE`] bytes at a
 /// time with 2 ms between, each piece only while the range is still that
 /// view. Returns the pieces skipped (must be 0).
 pub(crate) fn take_out(base: usize, len: usize) -> u64 {
+    take_out_paced(base, len, || ())
+}
+
+/// [`take_out`], with `pace` called before each piece.
+fn take_out_paced(base: usize, len: usize, mut pace: impl FnMut()) -> u64 {
     use windows_sys::Win32::System::Memory::VirtualUnlock;
     let mut at = base;
     let mut skipped = 0;
     while at < base + len {
         let n = PIECE.min(base + len - at);
+        pace();
         if !still_view(base, at) {
             skipped += (base + len - at).div_ceil(PIECE) as u64;
             break;
@@ -268,5 +297,36 @@ mod tests {
         assert!(is_driver_cache(r"\Device\HarddiskVolume3\Users\x\AppData\Local\NVIDIA\DXCache\408da91c99a368bd.nvph"));
         assert!(is_driver_cache(r"\Device\HarddiskVolume3\Users\x\AppData\Local\NVIDIA\DxCache\0002a91c.nvph"));
         assert!(!is_driver_cache(r"\Device\HarddiskVolume3\Users\x\AppData\Local\D3DSCache\31ef\a.dxcache-shm"));
+    }
+
+    #[test]
+    fn it_waits_for_as_long_as_pipelines_are_made() {
+        let (mut left, mut naps) = (3, 0);
+        wait_while(
+            || {
+                left -= 1;
+                left >= 0
+            },
+            || naps += 1,
+        );
+        assert_eq!(naps, 3);
+    }
+
+    #[test]
+    fn each_piece_of_a_view_is_paced() {
+        use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+        use windows_sys::Win32::System::Memory::{CreateFileMappingW, FILE_MAP_WRITE, MapViewOfFile, PAGE_READWRITE, UnmapViewOfFile};
+        let len = PIECE + PAGE;
+        // SAFETY: a pagefile-backed section of our own, mapped, then unmapped.
+        unsafe {
+            let section = CreateFileMappingW(INVALID_HANDLE_VALUE, std::ptr::null(), PAGE_READWRITE, 0, len as u32, std::ptr::null());
+            let view = MapViewOfFile(section, FILE_MAP_WRITE, 0, 0, len);
+            assert!(!view.Value.is_null());
+            let mut paced = 0;
+            assert_eq!(take_out_paced(view.Value as usize, len, || paced += 1), 0);
+            assert_eq!(paced, 2);
+            UnmapViewOfFile(view);
+            CloseHandle(section);
+        }
     }
 }
