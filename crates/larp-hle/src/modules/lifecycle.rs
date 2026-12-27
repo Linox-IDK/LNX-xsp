@@ -82,6 +82,7 @@ pub extern "system" fn CreateWindowExW(
         )
     };
     hook(hwnd);
+    larp_core::shortcuts::no_input_method(hwnd);
     save_on_console_close();
     hwnd
 }
@@ -124,6 +125,7 @@ pub extern "system" fn CreateWindowExA(
         )
     };
     hook(hwnd);
+    larp_core::shortcuts::no_input_method(hwnd);
     hwnd
 }
 

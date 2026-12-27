@@ -12,7 +12,9 @@
 //! from outside puts nothing back; the next run sees Windows' settings differ from the saved ones by the shortcuts
 //! alone, and restores the saved ones.
 //!
-//! The idea is Coroq's, by way of the Suspect project. `LNX_STICKY_KEYS=0` leaves the shortcuts to Windows.
+//! [`no_input_method`] is the same kind of thing for the input method's box.
+//!
+//! The idea of the shortcuts is Coroq's, by way of the Suspect project. `LNX_STICKY_KEYS=0` leaves the shortcuts to Windows.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, TryLockError};
@@ -156,6 +158,21 @@ pub fn restore() {
     if let Some(mut held) = held() {
         put_back(&system::Windows, &mut held);
     }
+}
+
+/// Keeps the input method of Chinese, Japanese and Korean keyboards off a window of the game's: its box of candidates
+/// opened over the game and took the keys, Shift among them. The game reads keys, never typed text. Call on the
+/// window's own thread. `LNX_IME_BLOCK=0` leaves it.
+pub fn no_input_method(window: *mut std::ffi::c_void) {
+    #[cfg(windows)]
+    if !window.is_null() && !std::env::var("LNX_IME_BLOCK").is_ok_and(|v| v.trim() == "0") {
+        // SAFETY: a window of this thread; no context and no flags take the input method off it.
+        unsafe {
+            windows_sys::Win32::UI::Input::Ime::ImmAssociateContextEx(window, std::ptr::null_mut(), 0);
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = window;
 }
 
 #[cfg(windows)]
@@ -376,4 +393,26 @@ mod tests {
             }
         }
     }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_window_of_the_game_takes_no_input_method() {
+        use windows_sys::Win32::UI::Input::Ime::{ImmGetContext, ImmReleaseContext};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WS_OVERLAPPED};
+        let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+        let null = std::ptr::null_mut();
+        // SAFETY: a window of a system class, made, asked about and destroyed on this thread.
+        unsafe {
+            let hwnd = CreateWindowExW(0, class.as_ptr(), class.as_ptr(), WS_OVERLAPPED, 0, 0, 8, 8, null, null, null, std::ptr::null());
+            assert!(!hwnd.is_null());
+            let before = ImmGetContext(hwnd);
+            assert!(!before.is_null(), "a new window starts with one");
+            ImmReleaseContext(hwnd, before);
+            no_input_method(hwnd.cast());
+            assert!(ImmGetContext(hwnd).is_null());
+            DestroyWindow(hwnd);
+        }
+    }
 }
+
+

@@ -14948,6 +14948,9 @@ fn window(width: u32, height: u32) -> windows::core::Result<HWND> {
         .name("larp-window".into())
         .spawn(move || {
             let made = make_window(width, height);
+            if let Ok(hwnd) = &made {
+                larp_core::shortcuts::no_input_method(hwnd.0);
+            }
             let ok = made.is_ok();
             let _ = sender.send(made.map(|h| h.0 as usize));
             if ok {
