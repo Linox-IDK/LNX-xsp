@@ -1,0 +1,34 @@
+# Warnings before you play
+
+When you press **Play**, the launcher checks the PC and lists what it is short of. Nothing is listed on a PC that has what the game needs. You choose **Start anyway** or **Cancel start**. The same list is under **Help & tools, Check this PC**.
+
+**Not in 2.1.1:** this comes with the next release.
+
+| Level | Meaning |
+| --- | --- |
+| **Extreme** (dark purple) | The game runs far worse than the PC could. Fix this first. |
+| **High** (red) | The game may not start, may crash, or runs very badly. |
+| **Medium** | Stutter, slow loading or lower FPS, sometimes a crash. |
+| **Low** | Worth doing when you have time. |
+
+## What each one means
+
+| Level | Warning | When it is said | What to do |
+| --- | --- | --- | --- |
+| Extreme | One stick of RAM | The motherboard reports one removable module. The memory then runs on one channel, at half its speed. | Add a second stick of the same size and speed, in the slot the motherboard's manual names (often A2 and B2). |
+| High | Processor without AVX2 | Intel before 2013, or some older budget processors. The game does not start. | There is no setting for this: the program is built for AVX2. |
+| High | Card without ray tracing | An NVIDIA card without "RTX" in its name (GTX, GT, MX). | Use an RTX 20 series card or newer. |
+| High or Medium | Little video memory | 4 GB or less: High. 6 GB: Medium. | Use the **Low-end PC** or **Performance** preset. |
+| High or Medium | Little RAM | 8 GB or less: High. 12 GB or less: Medium. | Close browsers and other programs, or add RAM. |
+| Medium | Page file off or tiny | Under 31 GB of RAM, with next to no page file. | Let Windows manage the page file (System Properties, Advanced, Performance, Virtual memory). |
+| Medium | Resizable BAR off | GeForce RTX 30 series and newer. RTX 20 cards do not have it, so nothing is said. | In the BIOS, turn on **Re-Size BAR Support** and **Above 4G Decoding**, with CSM off. |
+| High | NVIDIA developer driver 635.05 | It cannot build the game's ray tracing shaders. | Install a normal GeForce driver. |
+| Medium | Driver 616.x on an RTX 50 card | It can crash while shaders are built. | Use another version. |
+| Medium or Low | Old driver | Over a year old: Medium. Over six months: Low. | Update it, above all before you report a problem. |
+| High | NVIDIA setting not applied | The game will not start without it. | Press **Fix NVIDIA setting**, then **Set it**. Windows asks for administrator rights. |
+
+## What is not checked
+
+- AMD and Intel cards: the game is untested on them, and no warning says so.
+- Memory speed, and which slots the sticks are in.
+- Laptops and handhelds with soldered memory are never reported as having one stick.
