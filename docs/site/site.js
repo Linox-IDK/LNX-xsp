@@ -35,7 +35,6 @@ document.querySelector('#launcher .seg').addEventListener('click', e => {
   const phone = document.getElementById('shot-phone')
   const [width, height] = CLOSE[button.dataset.shot]
   Object.assign(phone, { srcset: `site/img/phone-${button.dataset.shot}.webp`, width, height })
-  document.getElementById('shot-link').href = shot.src
 })
 
 // The newest release, so the button never names an old one. Without an answer
