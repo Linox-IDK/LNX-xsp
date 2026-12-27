@@ -636,6 +636,7 @@ fn open_page(what: String) -> Result<(), String> {
         "releases" => "https://github.com/Linox-IDK/LNX-xsp/releases",
         "issues" => "https://github.com/Linox-IDK/LNX-xsp/issues",
         "kofi" => "https://ko-fi.com/lnxidk",
+        "site" => "https://linox-idk.github.io/LNX-xsp/",
         _ => return Err("there is no such page".into()),
     };
     browse(url)

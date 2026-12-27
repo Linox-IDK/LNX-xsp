@@ -1140,7 +1140,7 @@ document.getElementById('window').addEventListener('click', e => {
 const field = document.getElementById('find')
 field.addEventListener('input', () => search(field.value))
 document.getElementById('return').addEventListener('click', goBack)
-document.getElementById('kofi').addEventListener('click', () => ask('open_page', { what: 'kofi' }))
+for (const what of ['site', 'kofi']) document.getElementById(what).addEventListener('click', () => ask('open_page', { what }))
 // The mouse's back button.
 document.addEventListener('mouseup', e => { if (e.button === 3 && !document.getElementById('ask').open) { e.preventDefault(); goBack() } })
 document.addEventListener('keydown', e => {
