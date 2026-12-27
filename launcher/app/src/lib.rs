@@ -22,4 +22,5 @@ pub mod share;
 pub mod store;
 pub mod ultrawide;
 pub mod update;
+pub mod warn;
 pub mod win;

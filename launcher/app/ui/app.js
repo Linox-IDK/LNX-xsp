@@ -52,13 +52,13 @@ async function ask(name, args) {
 }
 
 /** A question in the window's middle. Gives 'yes', 'other', or null for Cancel. */
-function question(title, body, yes, other) {
+function question(title, body, yes, other, no = 'Cancel') {
   const d = document.getElementById('ask')
   return new Promise(done => {
     const end = v => { d.oncancel = null; d.close(); done(v) }
     d.replaceChildren(el('h1', null, title), ...[body].flat(9).filter(Boolean).map(b => typeof b === 'string' ? el('p', null, b) : b),
       el('div.foot', null, el('button.blade', { onclick: () => end('yes') }, yes), other && el('button.plain', { onclick: () => end('other') }, other),
-        el('button.link', { onclick: () => end(null) }, 'Cancel')))
+        el('button.link', { onclick: () => end(null) }, no)))
     d.oncancel = () => end(null)
     d.showModal()
   })
@@ -161,6 +161,7 @@ async function start(how) {
 async function begin(how) {
   if (!S.cache && !await moveCache(false)) return
   if (!await save()) return
+  if (!await warned()) return
   const nv = await ask('nvidia_status')
   if (nv?.state === 'missing' && !nv.refused) {
     const v = await question('One NVIDIA setting is missing', [NVIDIA, 'A clean driver install removes it. ' + ADMIN], 'Set it, then play', 'Play without it')
@@ -171,6 +172,14 @@ async function begin(how) {
   most = 0
   if (await ask('play_game', { launch: S.launch, how }) === undefined) return
   status = { ...status, running: true, left: null, minutes: null, run: { going: true, code: null, said: '' } }
+}
+const LEVELS = { low: 'Low', medium: 'Medium', high: 'High' }
+/** Says what the PC is short of, if anything; false when the player cancels the start. */
+async function warned() {
+  const all = await ask('warnings')
+  if (!all?.length) return true
+  const list = el('ul.warns', null, all.map(w => el('li', null, el('b', { class: w.level }, LEVELS[w.level]), el('span', null, w.text))))
+  return await question(all.length === 1 ? 'One warning before you play' : `${all.length} warnings before you play`, list, 'Start anyway', null, 'Cancel start') === 'yes'
 }
 async function launch(change) {
   Object.assign(S.launch, change)

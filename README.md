@@ -147,7 +147,7 @@ Everything is in `LNX-xsp.exe`. There are no `.cmd` files any more.
 
 | Place | What is there |
 | --- | --- |
-| **Play** | Starts the game: console, resolution, frame cap, intro video, preset. Safe start (every default switch off, no `extra-env.txt`) and a start with a detailed log. |
+| **Play** | Starts the game: console, resolution, frame cap, intro video, preset. It first says what the PC is short of, if anything. Safe start (every default switch off, no `extra-env.txt`) and a start with a detailed log. |
 | **Settings** | Six sections, the same as in the F10 menu: Basics (most used settings, presets), Picture, World & light, Speed & memory, Controls (with the key bindings, and the light bar's colour while a DualShock 4 or DualSense is connected) and Fixes (with the switches of `bin\extra-env.txt`). |
 | **Mods** | What a plugin of your own in `bin\mods` can do, and what of it is on from the start. No plugin comes with LNX-xsp, and the game runs the same without one. See [plugins](docs/plugins.md). |
 | **Help & tools** | A guide; checks for this PC, the NVIDIA driver setting, how the last run went, problem reports; folders and versions, shaders and moving their cache, settings as a file to share, the ultrawide mod; and the photos you took with the phone in the game, to look at and export. |

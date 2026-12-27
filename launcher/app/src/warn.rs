@@ -1,0 +1,220 @@
+//! What is said before a start when the PC is short of something: each with
+//! how much it is likely to matter. The player starts anyway, or does not.
+
+use crate::card::{Card, Family};
+use crate::check::{self, Driver};
+use crate::win;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Level {
+    Low,
+    Medium,
+    High,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Warning {
+    pub level: Level,
+    pub text: String,
+}
+
+/// What the warnings are told from.
+pub struct Pc<'a> {
+    pub card: &'a Card,
+    /// RAM in bytes, and what may be committed (RAM and page file). 0: not known.
+    pub ram: u64,
+    pub commit: u64,
+    pub rebar_off: bool,
+    /// The driver of the card the game takes.
+    pub driver: Option<&'a Driver>,
+}
+
+/// Whether the card can have Resizable BAR: GeForce 30 and newer, and the
+/// workstation cards of those generations.
+pub fn has_rebar(name: &str) -> bool {
+    let older = ["RTX 20", "Quadro", "TITAN"].iter().any(|old| name.contains(old)) && !name.contains("Ada");
+    name.contains("RTX") && !older
+}
+
+/// The card's memory and the RAM as they are sold: Windows counts a little less.
+fn sold_gb(bytes: u64) -> u64 {
+    (bytes + (1 << 29)) >> 30
+}
+
+/// NVIDIA cards without "RTX" in their name (GTX, GT, MX) have no ray tracing.
+fn card_warnings(card: &Card, said: &mut impl FnMut(Level, String)) {
+    let nvidia = matches!(card.family, Family::Nvidia | Family::Rtx | Family::Rtx40 | Family::Rtx50);
+    if nvidia && !card.name.is_empty() && !card.name.contains("RTX") {
+        let text = format!("{} has no ray tracing hardware. GTX cards are not supported: expect crashes, a black screen or very low FPS.", card.name);
+        said(Level::High, text);
+    }
+    let vram = sold_gb(card.vram_mb << 20);
+    if card.vram_mb > 0 && vram <= 6 {
+        let level = if vram <= 4 { Level::High } else { Level::Medium };
+        said(level, format!("The card has {vram} GB of video memory, and the game is made for about 10. Use the Low-end PC or Performance preset."));
+    }
+}
+
+fn memory_warnings(ram: u64, commit: u64, said: &mut impl FnMut(Level, String)) {
+    if ram == 0 {
+        return;
+    }
+    let gb = sold_gb(ram);
+    if gb <= 12 {
+        let level = if gb <= 8 { Level::High } else { Level::Medium };
+        said(level, format!("This PC has {gb} GB of RAM. Expect stutter or a crash from running out of memory. Close other programs."));
+    }
+    // With a page file the commit limit is well above the RAM.
+    if gb < 31 && commit > 0 && commit.saturating_sub(ram) < 1 << 30 {
+        let text = "Windows' page file is off or very small. The game has been measured using 23 GB of memory: let Windows manage the page file.";
+        said(Level::Medium, text.into());
+    }
+}
+
+fn driver_warnings(card: &str, driver: &Driver, said: &mut impl FnMut(Level, String)) {
+    let number = card.contains("NVIDIA").then(|| check::nvidia_number(&driver.version)).flatten();
+    let name = match &number {
+        Some(n) => format!("NVIDIA driver {n}"),
+        None => "The graphics driver".into(),
+    };
+    let number = number.unwrap_or_default();
+    let months = driver.age.unwrap_or(0) / 30;
+    if number == "635.05" {
+        said(Level::High, format!("{name}, the developer driver, cannot build the game's ray tracing shaders. Install a normal GeForce driver."));
+    } else if number.starts_with("616.") && card.contains("RTX 50") {
+        said(Level::Medium, format!("{name} can crash RTX 50 cards while shaders are built. Another version is safer."));
+    } else if let Some(age) = driver.age.filter(|&a| a > 180) {
+        let level = if age > 365 { Level::Medium } else { Level::Low };
+        said(level, format!("{name} is about {months} months old. Update it, above all before you report a problem."));
+    }
+}
+
+/// The least serious first.
+pub fn warnings(pc: &Pc) -> Vec<Warning> {
+    let mut all = Vec::new();
+    let mut said = |level, text| all.push(Warning { level, text });
+    card_warnings(pc.card, &mut said);
+    memory_warnings(pc.ram, pc.commit, &mut said);
+    if pc.rebar_off && has_rebar(&pc.card.name) {
+        let text = "Resizable BAR is off, so textures load much slower. Turn on \"Re-Size BAR Support\" and \"Above 4G Decoding\" in the BIOS (CSM must be off).";
+        said(Level::Medium, text.into());
+    }
+    if let Some(driver) = pc.driver {
+        driver_warnings(&pc.card.name, driver, &mut said);
+    }
+    all.sort_by_key(|w| w.level);
+    all
+}
+
+/// What there is to say about this PC, with `card` the one the game takes.
+pub fn here(card: &Card) -> Vec<Warning> {
+    let (ram, commit) = win::memory();
+    let drivers = check::drivers();
+    let driver = drivers.iter().find(|d| d.card == card.name);
+    warnings(&Pc { card, ram, commit, rebar_off: check::rebar_off() == Some(true), driver })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GB: u64 = 1 << 30;
+
+    fn card(name: &str, vram_mb: u64) -> Card {
+        Card { family: Family::of(0x10de, name), name: name.into(), vram_mb }
+    }
+
+    fn driver(card: &str, version: &str, age: i64) -> Driver {
+        Driver { card: card.into(), version: version.into(), age: Some(age) }
+    }
+
+    /// The levels of what is said of a PC, and all of it in one text.
+    fn said(card: &Card, ram: u64, commit: u64, rebar_off: bool, driver: Option<&Driver>) -> (Vec<Level>, String) {
+        let all = warnings(&Pc { card, ram, commit, rebar_off, driver });
+        (all.iter().map(|w| w.level).collect(), all.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join("\n"))
+    }
+
+    fn fine() -> Card {
+        card("NVIDIA GeForce RTX 5060 Ti", 8188)
+    }
+
+    #[test]
+    fn a_pc_that_is_fine_is_told_nothing() {
+        let d = driver("x", "32.0.15.7242", 30);
+        assert_eq!(said(&fine(), 16 * GB, 40 * GB, false, Some(&d)).0, []);
+        assert_eq!(said(&card("", 0), 0, 0, false, None).0, [], "nothing known");
+    }
+
+    #[test]
+    fn a_card_without_ray_tracing_is_high() {
+        for name in ["NVIDIA GeForce GTX 1660 SUPER", "NVIDIA GeForce GTX 1080 Ti", "NVIDIA GeForce GT 1030", "NVIDIA GeForce MX450"] {
+            let (levels, text) = said(&card(name, 11264), 32 * GB, 64 * GB, false, None);
+            assert_eq!(levels, [Level::High], "{name}");
+            assert!(text.contains("ray tracing"), "{text}");
+        }
+        for name in ["NVIDIA TITAN RTX", "Quadro RTX 4000", "NVIDIA RTX A4000"] {
+            assert_eq!(said(&card(name, 16000), 32 * GB, 64 * GB, false, None).0, [], "{name}");
+        }
+        let amd = Card { family: Family::Amd, name: "AMD Radeon RX 7800 XT".into(), vram_mb: 16000 };
+        assert_eq!(said(&amd, 32 * GB, 64 * GB, false, None).0, []);
+    }
+
+    #[test]
+    fn little_video_memory_and_little_ram_weigh_by_how_little() {
+        let small = |mb| said(&card("NVIDIA GeForce RTX 3050", mb), 32 * GB, 64 * GB, false, None).0;
+        assert_eq!(small(4096), [Level::High]);
+        assert_eq!(small(6144), [Level::Medium]);
+        assert_eq!(small(8188), []);
+        let ram = |bytes| said(&fine(), bytes, bytes + 30 * GB, false, None).0;
+        assert_eq!(ram(8 * GB - GB / 5), [Level::High], "8 GB as Windows counts it");
+        assert_eq!(ram(12 * GB - GB / 5), [Level::Medium]);
+        assert_eq!(ram(16 * GB - GB / 2), []);
+    }
+
+    #[test]
+    fn no_page_file_is_said_unless_ram_is_plenty() {
+        assert_eq!(said(&fine(), 16 * GB, 16 * GB, false, None).0, [Level::Medium]);
+        assert!(said(&fine(), 16 * GB, 16 * GB, false, None).1.contains("page file"));
+        assert_eq!(said(&fine(), 16 * GB, 19 * GB, false, None).0, []);
+        assert_eq!(said(&fine(), 32 * GB, 32 * GB, false, None).0, []);
+    }
+
+    #[test]
+    fn rebar_off_is_said_only_where_the_card_can_have_it() {
+        for name in ["NVIDIA GeForce RTX 3060 Ti", "NVIDIA GeForce RTX 4070 Laptop GPU", "NVIDIA GeForce RTX 5060", "NVIDIA RTX 2000 Ada Generation"] {
+            assert!(has_rebar(name), "{name}");
+        }
+        for name in ["NVIDIA GeForce RTX 2070", "NVIDIA GeForce GTX 1660", "Quadro RTX 4000", "NVIDIA TITAN RTX", "AMD Radeon RX 7800 XT", ""] {
+            assert!(!has_rebar(name), "{name}");
+        }
+        assert_eq!(said(&fine(), 32 * GB, 64 * GB, true, None).0, [Level::Medium]);
+        assert_eq!(said(&card("NVIDIA GeForce RTX 2070", 8188), 32 * GB, 64 * GB, true, None).0, []);
+    }
+
+    #[test]
+    fn a_driver_is_weighed_by_its_age_and_by_what_is_known_of_it() {
+        let of = |card_name: &str, version: &str, age| {
+            let d = driver(card_name, version, age);
+            said(&card(card_name, 12000), 32 * GB, 64 * GB, false, Some(&d))
+        };
+        let rtx = "NVIDIA GeForce RTX 4070";
+        assert_eq!(of(rtx, "32.0.15.7242", 180).0, []);
+        assert_eq!(of(rtx, "32.0.15.7242", 181).0, [Level::Low]);
+        assert_eq!(of(rtx, "32.0.15.7242", 366).0, [Level::Medium]);
+        assert!(of(rtx, "32.0.15.7242", 366).1.contains("572.42"));
+        assert_eq!(of("NVIDIA GeForce RTX 5070", "32.0.16.1664", 3).0, [Level::Medium], "616.x on RTX 50");
+        assert_eq!(of(rtx, "32.0.16.1664", 3).0, []);
+        assert_eq!(of(rtx, "32.0.16.3505", 3).0, [Level::High], "the developer driver");
+        let old = driver("AMD Radeon RX 7800 XT", "31.0.1.1", 400);
+        let amd = Card { family: Family::Amd, name: old.card.clone(), vram_mb: 16000 };
+        assert_eq!(said(&amd, 32 * GB, 64 * GB, false, Some(&old)).0, [Level::Medium]);
+    }
+
+    #[test]
+    fn several_are_listed_from_the_least_serious_up() {
+        let d = driver("NVIDIA GeForce GTX 1650", "32.0.15.7242", 200);
+        let (levels, _) = said(&card("NVIDIA GeForce GTX 1650", 4096), 12 * GB, 30 * GB, false, Some(&d));
+        assert_eq!(levels, [Level::Low, Level::Medium, Level::High, Level::High]);
+    }
+}

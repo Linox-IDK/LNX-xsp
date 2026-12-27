@@ -284,6 +284,12 @@ dialog { margin: auto; width: min(600px, 86vw); max-height: 84vh; padding: 26px 
 dialog::backdrop { background: #050407c9; }
 dialog h1 { font-size: 21px; margin-bottom: 12px; }
 dialog p { margin-bottom: 10px; }
+ul.warns { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.warns li { display: grid; grid-template-columns: 66px 1fr; gap: 14px; align-items: start; }
+.warns b { font-size: 12px; line-height: 19px; text-align: center; border: 1px solid; margin-top: 1px; }
+.warns .low { color: var(--dim); }
+.warns .medium { color: #f2b861; }
+.warns .high { color: #fff; background: #c4152f; border-color: #c4152f; }
 dialog dl.sum { max-height: 34vh; overflow: auto; margin-top: 8px; }
 dialog .foot { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 18px; }
 dialog .catch { display: grid; place-items: center; height: 120px; margin: 12px 0; border: 1px dashed var(--bright); color: var(--white); font: italic 900 18px var(--name); }

@@ -5,6 +5,7 @@
 Not tried on Windows or in the game: built and tested in the cloud.
 
 ### Added
+- Launcher: before a start it says what the PC is short of, each marked Low, Medium or High, with "Start anyway" and "Cancel start": a card without ray tracing (GTX), 6 GB of video memory or less, 12 GB of RAM or less, no page file, Resizable BAR off (RTX 30 and newer), an old or known-bad graphics driver.
 - Launcher: it updates the package. When GitHub has a newer release, the Play page offers it: the zip is downloaded, checked against GitHub's checksum and put into the same folder. Changed settings, keys, the game's folder, saves and the shader cache stay, and the replaced files are kept in `update-backup`. It works from the first release that has this; `LARP_NO_UPDATE_CHECK=1` turns the check off.
 - Launcher: Website and Ko-fi buttons under the window's buttons.
 - Launcher: Restore a save puts back one of the copies made before a start. The saves of now are copied first.
@@ -18,6 +19,8 @@ Not tried on Windows or in the game: built and tested in the cloud.
 - DLSS picks its model by your card (new default, `Auto` in F10 > Upscaling > DLSS model): K on RTX 20 and 30, which pay more for M and L than they give back; on RTX 40 and newer K up to Balanced, M for Performance, L for Ultra Performance. Before, every card got M in every mode. A model you pick is still used as picked. `LNX_DLSS_AUTO=0` gives M again where nothing is picked.
 
 ### Fixed
+- Check this PC no longer asks an RTX 20 or older card to turn on Resizable BAR, which it does not have.
+- The diagnostics build (`--features diagnostics`) compiles again.
 - A shader no longer fails over its cache: a half-written file left by closing the game during a build, or an antivirus program holding an entry that was just written, is passed over. Where the cache cannot be written at all, the error now says where and why. Nothing is built again.
 - With "Dynamic texture budget" on (or the 8 GB memory preset, which turns it on), a full texture pool while the game loads an area is now lent room, as with a budget lowered by hand, not refused. A refused hand-out could end the game with `0x80000003`.
 - A graphics driver crash that could come with explosions: the game's program that prepares particle sprites can ask the card for more work than it finishes before Windows resets it. Such a dispatch is now cut to what the other work of this kind is held to (`LNX_PARTICLE_CAP=0` leaves it as the game made it). Found by the Vodka Continued project; not confirmed here in the game.

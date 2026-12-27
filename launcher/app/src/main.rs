@@ -18,6 +18,7 @@ use lnx_launcher::presets::{self, Preset};
 use lnx_launcher::pcinfo;
 use lnx_launcher::report::{self, Report};
 use lnx_launcher::saves;
+use lnx_launcher::warn::{self, Warning};
 use lnx_launcher::win;
 use lnx_launcher::{nvidia, share, store, ultrawide, update};
 use serde::Serialize;
@@ -932,6 +933,12 @@ fn fix(what: String) -> Result<String, String> {
     }
 }
 
+/// What to say before the game is started on this PC.
+#[tauri::command(async)]
+fn warnings() -> Vec<Warning> {
+    warn::here(card())
+}
+
 #[tauri::command(async)]
 fn nvidia_status() -> Result<nvidia::Status, String> {
     Ok(nvidia::status(&install()?))
@@ -1062,7 +1069,7 @@ fn main() {
             state, art, save, set_launch, play_game, status, shader_outlook, logs, read_log, clean_log, last_run, open, open_page,
             choose_package, choose_game, cache_pick, cache_go, cache_stop, cache_seen, settings_export, import_pick, import_go,
             photo_list, photo, photo_export, playstation_pad, pad_light,
-            check_pc, fix, nvidia_status, nvidia_write, nvidia_refuse, wide_get, report_make, report_save, report_send,
+            check_pc, fix, warnings, nvidia_status, nvidia_write, nvidia_refuse, wide_get, report_make, report_save, report_send,
             update_check, update_install, update_progress, update_restart, save_copies, save_restore, pc_info
         ])
         .run(tauri::generate_context!())

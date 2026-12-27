@@ -154,6 +154,18 @@ fn small_bar(report: &str) -> Option<bool> {
     Some(vram > 2048 && bar < 1024)
 }
 
+/// Whether Resizable BAR is off, as NVIDIA's own tool tells it.
+#[cfg(windows)]
+pub fn rebar_off() -> Option<bool> {
+    let smi = win::quiet(&win::system("nvidia-smi.exe"), &["-q", "-d", "MEMORY"], None).ok()?;
+    small_bar(&String::from_utf8_lossy(&smi.stdout))
+}
+
+#[cfg(not(windows))]
+pub fn rebar_off() -> Option<bool> {
+    None
+}
+
 #[cfg(windows)]
 pub fn run(i: &Install) -> Vec<Finding> {
     let bin = i.root.join("bin");
@@ -202,14 +214,15 @@ pub fn run(i: &Install) -> Vec<Finding> {
     } else {
         Finding { fix: Some("card"), ..finding(Mark::Bad, "Windows is not told to start the game on the strong graphics card.") }
     });
-    let smi = win::quiet(&win::system("nvidia-smi.exe"), &["-q", "-d", "MEMORY"], None);
-    match smi.ok().and_then(|o| small_bar(&String::from_utf8_lossy(&o.stdout))) {
-        Some(true) => all.push(finding(
+    // An RTX 20 card and older has no Resizable BAR to turn on.
+    let can = drivers.iter().any(|d| crate::warn::has_rebar(&d.card));
+    match rebar_off() {
+        Some(true) if can => all.push(finding(
             Mark::Bad,
             "Resizable BAR is off, so textures load much slower. Turn on \"Re-Size BAR Support\" and \"Above 4G Decoding\" in the BIOS (CSM must be off).",
         )),
         Some(false) => all.push(finding(Mark::Good, "Resizable BAR is on.")),
-        None => {}
+        _ => {}
     }
     all
 }
