@@ -162,13 +162,6 @@ async function begin(how) {
   if (!S.cache && !await moveCache(false)) return
   if (!await save()) return
   if (!await warned()) return
-  const nv = await ask('nvidia_status')
-  if (nv?.state === 'missing' && !nv.refused) {
-    const v = await question('One NVIDIA setting is missing', [NVIDIA, 'A clean driver install removes it. ' + ADMIN], 'Set it, then play', 'Play without it')
-    if (!v) return
-    if (v === 'other') await ask('nvidia_refuse')
-    else if (await ask('nvidia_write', { remove: false }) === undefined) return
-  }
   most = 0
   if (await ask('play_game', { launch: S.launch, how }) === undefined) return
   status = { ...status, running: true, left: null, minutes: null, run: { going: true, code: null, said: '' } }
@@ -179,7 +172,12 @@ async function warned() {
   const all = await ask('warnings')
   if (!all?.length) return true
   const list = el('ul.warns', null, all.map(w => el('li', null, el('b', { class: w.level }, LEVELS[w.level]), el('span', null, w.text))))
-  return await question(all.length === 1 ? 'One warning before you play' : `${all.length} warnings before you play`, list, 'Start anyway', null, 'Cancel start') === 'yes'
+  const heading = all.length === 1 ? 'One warning before you play' : `${all.length} warnings before you play`
+  if (!all.some(w => w.fix === 'nvidia')) return await question(heading, list, 'Start anyway', null, 'Cancel start') === 'yes'
+  // What can be put right here comes first: its page has the button that sets it.
+  const v = await question(heading, list, 'Fix NVIDIA setting', 'Start anyway', 'Cancel start')
+  if (v === 'yes') to('NVIDIA setting')
+  return v === 'other'
 }
 async function launch(change) {
   Object.assign(S.launch, change)

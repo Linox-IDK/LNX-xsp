@@ -17,6 +17,8 @@ pub enum Level {
 pub struct Warning {
     pub level: Level,
     pub text: String,
+    /// What the window can offer to put it right.
+    pub fix: Option<&'static str>,
 }
 
 /// What the warnings are told from.
@@ -28,6 +30,8 @@ pub struct Pc<'a> {
     pub rebar_off: bool,
     /// The processor lacks what the program is built for ([`old_cpu`]).
     pub old_cpu: bool,
+    /// The NVIDIA driver setting the game needs is not applied.
+    pub nvidia_missing: bool,
     /// The driver of the card the game takes.
     pub driver: Option<&'a Driver>,
 }
@@ -104,7 +108,7 @@ pub fn old_cpu() -> bool {
 /// The least serious first.
 pub fn warnings(pc: &Pc) -> Vec<Warning> {
     let mut all = Vec::new();
-    let mut said = |level, text| all.push(Warning { level, text });
+    let mut said = |level, text| all.push(Warning { level, text, fix: None });
     if pc.old_cpu {
         let text = "This processor has no AVX2, which the game is built for: it will close at the start.";
         said(Level::High, text.into());
@@ -118,16 +122,20 @@ pub fn warnings(pc: &Pc) -> Vec<Warning> {
     if let Some(driver) = pc.driver {
         driver_warnings(&pc.card.name, driver, &mut said);
     }
+    if pc.nvidia_missing {
+        let text = "The NVIDIA driver setting the game needs is not applied, so the game will not start.";
+        all.push(Warning { level: Level::High, text: text.into(), fix: Some("nvidia") });
+    }
     all.sort_by_key(|w| w.level);
     all
 }
 
 /// What there is to say about this PC, with `card` the one the game takes.
-pub fn here(card: &Card) -> Vec<Warning> {
+pub fn here(card: &Card, nvidia_missing: bool) -> Vec<Warning> {
     let (ram, commit) = win::memory();
     let drivers = check::drivers();
     let driver = drivers.iter().find(|d| d.card == card.name);
-    warnings(&Pc { card, ram, commit, rebar_off: check::rebar_off() == Some(true), old_cpu: old_cpu(), driver })
+    warnings(&Pc { card, ram, commit, rebar_off: check::rebar_off() == Some(true), old_cpu: old_cpu(), nvidia_missing, driver })
 }
 
 #[cfg(test)]
@@ -146,7 +154,7 @@ mod tests {
 
     /// The levels of what is said of a PC, and all of it in one text.
     fn said(card: &Card, ram: u64, commit: u64, rebar_off: bool, driver: Option<&Driver>) -> (Vec<Level>, String) {
-        let all = warnings(&Pc { card, ram, commit, rebar_off, old_cpu: false, driver });
+        let all = warnings(&Pc { card, ram, commit, rebar_off, old_cpu: false, nvidia_missing: false, driver });
         (all.iter().map(|w| w.level).collect(), all.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join("\n"))
     }
 
@@ -229,9 +237,18 @@ mod tests {
     #[test]
     fn a_processor_the_program_cannot_run_on_is_high() {
         let card = fine();
-        let all = warnings(&Pc { card: &card, ram: 0, commit: 0, rebar_off: false, old_cpu: true, driver: None });
+        let all = warnings(&Pc { card: &card, ram: 0, commit: 0, rebar_off: false, old_cpu: true, nvidia_missing: false, driver: None });
         assert_eq!(all.iter().map(|w| w.level).collect::<Vec<_>>(), [Level::High]);
         assert!(all[0].text.contains("AVX2"), "{}", all[0].text);
+    }
+
+    #[test]
+    fn a_missing_nvidia_setting_is_high_and_can_be_fixed() {
+        let card = fine();
+        let all = warnings(&Pc { card: &card, ram: 0, commit: 0, rebar_off: false, old_cpu: false, nvidia_missing: true, driver: None });
+        assert_eq!(all.len(), 1);
+        assert_eq!((all[0].level, all[0].fix), (Level::High, Some("nvidia")));
+        assert!(all[0].text.contains("will not start"), "{}", all[0].text);
     }
 
     #[test]

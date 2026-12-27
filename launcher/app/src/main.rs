@@ -936,7 +936,8 @@ fn fix(what: String) -> Result<String, String> {
 /// What to say before the game is started on this PC.
 #[tauri::command(async)]
 fn warnings() -> Vec<Warning> {
-    warn::here(card())
+    let missing = install().is_ok_and(|i| nvidia::status(&i).state == nvidia::State::Missing);
+    warn::here(card(), missing)
 }
 
 #[tauri::command(async)]
@@ -947,11 +948,6 @@ fn nvidia_status() -> Result<nvidia::Status, String> {
 #[tauri::command(async)]
 fn nvidia_write(remove: bool) -> Result<nvidia::Status, String> {
     nvidia::write(&install()?, remove)
-}
-
-#[tauri::command(async)]
-fn nvidia_refuse() -> Result<(), String> {
-    nvidia::remember(&install()?, false)
 }
 
 #[tauri::command(async)]
@@ -1069,7 +1065,7 @@ fn main() {
             state, art, save, set_launch, play_game, status, shader_outlook, logs, read_log, clean_log, last_run, open, open_page,
             choose_package, choose_game, cache_pick, cache_go, cache_stop, cache_seen, settings_export, import_pick, import_go,
             photo_list, photo, photo_export, playstation_pad, pad_light,
-            check_pc, fix, warnings, nvidia_status, nvidia_write, nvidia_refuse, wide_get, report_make, report_save, report_send,
+            check_pc, fix, warnings, nvidia_status, nvidia_write, wide_get, report_make, report_save, report_send,
             update_check, update_install, update_progress, update_restart, save_copies, save_restore, pc_info
         ])
         .run(tauri::generate_context!())

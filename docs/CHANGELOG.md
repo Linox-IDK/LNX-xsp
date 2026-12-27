@@ -5,7 +5,7 @@
 Not tried on Windows or in the game: built and tested in the cloud.
 
 ### Added
-- Launcher: before a start it says what the PC is short of, each marked Low, Medium or High, with "Start anyway" and "Cancel start": a card without ray tracing (GTX), 6 GB of video memory or less, 12 GB of RAM or less, no page file, Resizable BAR off (RTX 30 and newer), an old or known-bad graphics driver.
+- Launcher: before a start it says what the PC is short of, each marked Low, Medium or High, with "Start anyway" and "Cancel start": a card without ray tracing (GTX), 6 GB of video memory or less, 12 GB of RAM or less, no page file, Resizable BAR off (RTX 30 and newer), an old or known-bad graphics driver, the NVIDIA driver setting not applied (with a button to its page). That last one replaces the separate question about the setting.
 - Launcher: it updates the package. When GitHub has a newer release, the Play page offers it: the zip is downloaded, checked against GitHub's checksum and put into the same folder. Changed settings, keys, the game's folder, saves and the shader cache stay, and the replaced files are kept in `update-backup`. It works from the first release that has this; `LARP_NO_UPDATE_CHECK=1` turns the check off.
 - Launcher: Website and Ko-fi buttons under the window's buttons.
 - Launcher: Restore a save puts back one of the copies made before a start. The saves of now are copied first.
