@@ -1,21 +1,25 @@
 //! Translated shaders kept on disk (decision 0003): under the configured
 //! cache folder, keyed by the container's content, by the translator
-//! that translated it (the BLAKE3 of its sources and settings, [`build`]),
+//! that translated it (the BLAKE3 of its code and settings, [`build`]),
 //! and by the rules by hash that apply to the container's program
 //! (`larp_shader::emit::rules_for`), so a changed translator never serves
 //! an old translation, one that did not change keeps its translations
 //! through a rebuild, and a rule by hash edited, added or removed translates
 //! again only the programs it applies to. Entries go through
 //! `larp-pipeline`'s content-addressed cache, which writes them
-//! atomically; an entry that does not read back is translated again.
+//! atomically; an entry that does not read back is translated again, and
+//! a translation that cannot be written (a full disk) is used all the same.
 //!
 //! The entry is our own encoding of [`HostShader`]: a field added to it
-//! must be added to `encode` and `decode` too (entries of older builds
-//! are ignored anyway).
+//! must be added to `encode` and `decode` too. This file is not part of the
+//! key: where a change here makes another entry of the same container, raise
+//! [`ENTRY`] (a test tells when the encoding is another).
+
+mod code;
 
 use std::path::PathBuf;
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use larp_pipeline::{Cache, Converter};
 use larp_shader::emit::{HostShader, StaticSampler, Strips, UserData};
@@ -41,9 +45,41 @@ pub(crate) fn counts() -> (u64, u64) {
     (HITS.load(Ordering::Relaxed), MISSES.load(Ordering::Relaxed))
 }
 
+/// The BLAKE3 of the translator's sources as every release from 2.1.0 on was built from them.
+const RELEASED: &str = "2318573110cd4ee3ac9fce1249989198315d2883813df09dc608231cf3d0c6cd";
+
+/// Adds the translator to a key: the code of its `sources`, without the comments, so that a word
+/// put right in one does not have every player build every shader again (about half an hour).
+///
+/// The releases took the whole texts, and that of this file as it was (`released.txt`). While the
+/// translator is still theirs it is added as they did it: their players' entries stay good. The first
+/// change to a file of the translator ends that, and `released.txt` and this branch can go then.
+fn add_translator(hash: &mut blake3::Hasher, sources: &[&str]) {
+    let add = |hash: &mut blake3::Hasher, text: &str| {
+        hash.update(&(text.len() as u64).to_le_bytes());
+        hash.update(text.as_bytes());
+    };
+    // As it is in the repository, whatever line ends it was checked out with.
+    let texts: Vec<String> = sources.iter().chain([&include_str!("shader_cache/released.txt")]).map(|s| s.replace("\r\n", "\n")).collect();
+    let (released, texts) = texts.split_last().expect("one was just put there");
+    let mut all = blake3::Hasher::new();
+    for text in texts {
+        add(&mut all, text);
+    }
+    if all.finalize().to_hex().as_str() == RELEASED {
+        for text in texts.iter().chain([released]) {
+            add(hash, text);
+        }
+    } else {
+        for text in texts {
+            add(hash, &code::only(text));
+        }
+    }
+}
+
 /// What identifies this translator: the BLAKE3 of its sources
-/// (`larp_shader::sources`: the rules by hash are not among them, each
-/// program's key takes its own, [`cached`]), of this file (the entries' encoding), of
+/// (`larp_shader::sources`, see [`add_translator`]: the rules by hash are not among them, each
+/// program's key takes its own, [`cached`]), of
 /// the package version, and of the translation settings it runs with (the loop limit, the view heap's null slot and the
 /// end of the title's slots there, the clean-up passes, and every
 /// `LARP_` switch a translation reads, `larp_shader::SWITCHES`).
@@ -58,10 +94,7 @@ fn build() -> &'static [u8; 32] {
             );
         }
         let mut hash = blake3::Hasher::new();
-        for source in larp_shader::sources().iter().copied().chain([include_str!("shader_cache.rs")]) {
-            hash.update(&(source.len() as u64).to_le_bytes());
-            hash.update(source.as_bytes());
-        }
+        add_translator(&mut hash, larp_shader::sources());
         hash.update(env!("CARGO_PKG_VERSION").as_bytes());
         hash.update(&limit.to_le_bytes());
         // So are the view heap's null slot (it differs by host GPU) and the
@@ -372,27 +405,31 @@ fn vignette_report_line(exit: bool) {
 
 /// The cache entry's converter: the build, host wave mode, diagnostics mark,
 /// rules and container in ([`KEYED`] bytes before the container), the encoded
-/// translation out. `ran` tells a miss from a hit.
+/// translation out. `made` has the translation where one was made: a miss.
 struct Translate<F> {
     /// The converter's name: the translation or its quad mask variant.
     id: &'static str,
     translate: F,
-    ran: AtomicBool,
+    made: Mutex<Option<HostShader>>,
 }
+
+/// The version of the entries: raised, every player builds every shader again.
+/// Version 1 did not distinguish translations made for 32-lane hosts.
+const ENTRY: u32 = 2;
 
 impl<F: Fn(&[u8]) -> Result<HostShader, String> + Send + Sync> Converter for Translate<F> {
     fn id(&self) -> &'static str {
         self.id
     }
     fn version(&self) -> u32 {
-        // Version 1 did not distinguish translations made for 32-lane hosts.
-        2
+        ENTRY
     }
     fn convert(&self, input: &[u8]) -> anyhow::Result<Vec<u8>> {
-        self.ran.store(true, Ordering::Relaxed);
         let shader = (self.translate)(&input[KEYED..]).map_err(anyhow::Error::msg)?;
         let _zone = larp_tracy::zone!("shader cache: encode");
-        Ok(encode(&shader))
+        let entry = encode(&shader);
+        *self.made.lock().unwrap_or_else(PoisonError::into_inner) = Some(shader);
+        Ok(entry)
     }
 }
 
@@ -421,24 +458,27 @@ fn cached(
     let converter = Translate {
         id,
         translate,
-        ran: AtomicBool::new(false),
+        made: Mutex::new(None),
     };
     for _ in 0..2 {
-        let path = cache
-            .get_or_convert(&converter, &input)
-            .map_err(|e| format!("{e:#}"))?;
+        let entry = cache.get_or_convert(&converter, &input);
+        let made = converter.made.lock().unwrap_or_else(PoisonError::into_inner).take();
+        if let Some(shader) = made {
+            MISSES.fetch_add(1, Ordering::Relaxed);
+            match entry {
+                Ok(path) => tracing::trace!(path = %path.display(), "shader cache: translated and cached"),
+                Err(e) => not_kept(&e),
+            }
+            return Ok(shader);
+        }
+        let path = entry.map_err(|e| format!("{e:#}"))?;
         let read = {
             let _zone = larp_tracy::zone!("shader cache: read");
             std::fs::read(&path).ok().and_then(|b| decode(&b))
         };
         if let Some(shader) = read {
-            let (counter, what) = if converter.ran.load(Ordering::Relaxed) {
-                (&MISSES, "translated and cached")
-            } else {
-                (&HITS, "from the cache")
-            };
-            counter.fetch_add(1, Ordering::Relaxed);
-            tracing::trace!(path = %path.display(), "shader cache: {what}");
+            HITS.fetch_add(1, Ordering::Relaxed);
+            tracing::trace!(path = %path.display(), "shader cache: from the cache");
             return Ok(shader);
         }
         tracing::debug!(path = %path.display(), "shader cache: entry unreadable, translated again");
@@ -446,6 +486,14 @@ fn cached(
     }
     MISSES.fetch_add(1, Ordering::Relaxed);
     (converter.translate)(container)
+}
+
+/// Said once: the game goes on, and the next start translates again what could not be written.
+fn not_kept(why: &anyhow::Error) {
+    static SAID: AtomicBool = AtomicBool::new(false);
+    if !SAID.swap(true, Ordering::Relaxed) {
+        tracing::warn!("shader cache: a translated shader could not be kept, so the next start makes it again: {why:#}");
+    }
 }
 
 const MAGIC: &[u8; 4] = b"VSH1";
@@ -660,4 +708,132 @@ fn decode(bytes: &[u8]) -> Option<HostShader> {
         constant_reads,
         slot_views,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A shader with something in every list.
+    fn shader() -> HostShader {
+        HostShader {
+            stage: HwStage::Ps,
+            dxil: vec![1, 2, 3, 4, 5],
+            user_data: vec![UserData { index: 1, slot: 2, root: RootType::Table, dword: 3 }],
+            samplers: vec![[1, 2, 3, 4]],
+            static_samplers: vec![StaticSampler {
+                filter: 1,
+                address: [2, 3, 4],
+                mip_lod_bias: -0.5,
+                max_anisotropy: 16,
+                comparison: 5,
+                border: 6,
+                min_lod: 0.25,
+                max_lod: 12.0,
+            }],
+            root_cbvs: vec![1, 2],
+            root_srvs: vec![3],
+            root_uavs: vec![4, 5, 6],
+            root_indexed_views: vec![RootIndexedView {
+                table_slot: 1,
+                constant_slot: 2,
+                constant_dword: 3,
+                byte_offset: 4,
+                shift: 5,
+            }],
+            half_views: vec![(7, 8)],
+            half_accesses: 9,
+            lds_meetings: [10, 11],
+            constant_reads: vec![(1, 2, 3, 4)],
+            slot_views: vec![(5, 6)],
+        }
+    }
+
+    fn cache(name: &str) -> (PathBuf, Cache) {
+        let dir = std::env::temp_dir().join(format!("larp-shader-cache-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        (dir.clone(), Cache::open(dir).unwrap())
+    }
+
+    fn ask(cache: &Cache, translate: impl Fn(&[u8]) -> Result<HostShader, String> + Send + Sync) -> Result<HostShader, String> {
+        cached(cache, "test.dxil", &[1; 32], false, false, &[2; 32], b"container", translate)
+    }
+
+    #[test]
+    fn a_translation_is_kept_and_reads_back_the_same() {
+        let (dir, cache) = cache("kept");
+        assert_eq!(ask(&cache, |_| Ok(shader())).unwrap(), shader());
+        assert_eq!(ask(&cache, |_| Err("translated again".into())).unwrap(), shader());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A full disk, or a folder that takes no files: the game goes on without the cache.
+    #[test]
+    fn a_translation_that_cannot_be_kept_is_used_all_the_same() {
+        let (dir, cache) = cache("unwritable");
+        // A file where each of the cache's folders would go.
+        for n in 0..=255u8 {
+            std::fs::write(dir.join(format!("{n:02x}")), b"in the way").unwrap();
+        }
+        let times = AtomicU64::new(0);
+        let shader_of = |_: &[u8]| {
+            times.fetch_add(1, Ordering::Relaxed);
+            Ok(shader())
+        };
+        assert_eq!(ask(&cache, shader_of).unwrap(), shader());
+        assert_eq!(times.load(Ordering::Relaxed), 1, "translated once, not again for the cache's sake");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Another encoding under the same version would be read as this one from a player's cache.
+    #[test]
+    fn the_entries_are_encoded_as_their_version_says() {
+        assert_eq!(
+            (ENTRY, blake3::hash(&encode(&shader())).to_hex().as_str()),
+            (2, "75c051790c6bca392f361529e1ced666a8982e89aff4be0dc5b704ad05004009"),
+            "the encoding changed: raise ENTRY, and put both here"
+        );
+    }
+
+    fn translator(sources: &[&str]) -> String {
+        let mut hash = blake3::Hasher::new();
+        add_translator(&mut hash, sources);
+        hash.finalize().to_hex().to_string()
+    }
+
+    /// The key the releases made, by which their players' shaders are found.
+    #[test]
+    fn a_translator_as_released_has_the_key_of_the_releases() {
+        let sources = larp_shader::sources();
+        let windows: Vec<String> = sources.iter().map(|s| s.replace("\r\n", "\n").replace('\n', "\r\n")).collect();
+        let windows: Vec<&str> = windows.iter().map(String::as_str).collect();
+        assert_eq!(translator(sources), translator(&windows), "line ends are no change");
+        let mut all = blake3::Hasher::new();
+        for text in sources {
+            let text = text.replace("\r\n", "\n");
+            all.update(&(text.len() as u64).to_le_bytes());
+            all.update(text.as_bytes());
+        }
+        // After a change to the translator there is no such key to keep.
+        if all.finalize().to_hex().as_str() == RELEASED {
+            assert_eq!(translator(sources), "dcc9693289fc652f2860b80552d0a63ee8dd6ef47ca7c5c0ed76307e486a0509");
+        }
+    }
+
+    #[test]
+    fn a_comment_in_a_changed_translator_is_no_other_translator() {
+        let changed = ["fn a() -> u32 {\n    1\n}\n", "fn b() {}\n"];
+        let said = ["/// One.\nfn a() -> u32 {\n    1 // why\n}\n", "\nfn b() {}\n"];
+        let other = ["fn a() -> u32 {\n    2\n}\n", "fn b() {}\n"];
+        assert_eq!(translator(&changed), translator(&said));
+        assert_ne!(translator(&changed), translator(&other));
+    }
+
+    #[test]
+    fn a_shader_that_does_not_translate_says_why() {
+        let (dir, cache) = cache("fails");
+        let e = ask(&cache, |_| Err("no such opcode".into())).unwrap_err();
+        assert!(e.contains("no such opcode"), "{e}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

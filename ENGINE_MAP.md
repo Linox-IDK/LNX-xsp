@@ -12,7 +12,7 @@ For whoever works on this next, the session on the main PC included: what each p
 - **Unpushed work on the main PC:** commit it to its own branch before updating `main`.
 - **`docs/` is the live website.** GitHub Pages publishes it from the branch picked in Settings > Pages (being moved to `main`), so treat any push of `docs/` as publishing it.
 - **Game build supported:** 1.0.2.1 (BLAKE3 starts `b99f876b74d4a77f`). Patches of the game's code check the hash and the bytes first. Keep it that way.
-- **Shader rebuilds:** the translator's sources and `crates/larp-gpu/src/shader_cache.rs` are part of the shader cache's key. Any edit there, a comment included, makes every player build shaders again (about half an hour). Gather such changes and ship them together.
+- **Shader rebuilds:** the translator's sources (`larp_shader::sources`) are part of the shader cache's key. The first edit to any of them, a comment included, makes every player build shaders again (about half an hour): until then the key is the one releases 2.1.0 to 2.2.0-pre1 made. After that first edit only code counts, not comments or empty lines. `crates/larp-gpu/src/shader_cache.rs` can be edited freely; raise its `ENTRY` when a kept shader is stored or made differently. Gather translator changes and ship them together.
 - **No game files, keys or private paths in the repository.**
 - Many files use CRLF line endings. Keep what a file has.
 
@@ -145,7 +145,9 @@ One part at a time, the game still running after each. Small parts that tests ca
 
 For each part: write tests against the old code until they pass, rewrite, run the same tests, then play.
 
-Waiting for the next change that rebuilds shaders anyway: in `shader_cache.rs`, use the translated bytes directly, so a cache that cannot be written (disk full) no longer fails the shader.
+Once the translator has changed and its release is out, `crates/larp-gpu/src/shader_cache/released.txt` and the branch that reads it can go.
+
+To end the process on purpose, call `larp_loader::stop("why")`, never `abort` alone: it writes why to both logs, and the launcher then does not blame the player's driver.
 
 ## To check in the game
 

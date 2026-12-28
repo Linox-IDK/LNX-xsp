@@ -27,7 +27,7 @@ The launcher is a workspace of its own:
     cargo test
 
 - The program is built for x86-64-v3 (AVX2). A `RUSTFLAGS` variable replaces the flags in the `.cargo` folders, so clear it.
-- Changes to the shader translator (`crates/larp-shader`) or to `crates/larp-gpu/src/shader_cache.rs` make every player build the shaders again. Say so in the pull request. Data-only entries under `emit/by_hash` do not.
+- Changes to the shader translator (`crates/larp-shader`) make every player build the shaders again. So does raising `ENTRY` in `crates/larp-gpu/src/shader_cache.rs`, which a change to what is kept there needs. Say so in the pull request. Data-only entries under `emit/by_hash` do not.
 
 ## Log lines
 
