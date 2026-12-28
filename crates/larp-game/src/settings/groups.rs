@@ -239,6 +239,12 @@ mod tests {
     }
 
     #[test]
+    fn a_new_settings_file_caps_at_60() {
+        let text = super::super::file::default_text();
+        assert!(text.contains("\nframe_rate = 60\n"), "a new file does not say 60");
+    }
+
+    #[test]
     fn options_kept_in_mixed_sections_of_the_file_go_where_a_player_looks() {
         let of = |key: &str| Group::of(SETTINGS.iter().find(|s| s.key == key).unwrap());
         assert_eq!(of("reflex"), Group::Frames);
