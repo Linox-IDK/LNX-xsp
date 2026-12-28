@@ -154,6 +154,11 @@ pub fn run(
     // `LNX_AUDIO_UNLOCK`: a playback device the game cannot set up costs the sound, not the game.
     // SAFETY: as above.
     unsafe { larp_hle::audiolock::install(&hash, image.base()) };
+    // `LNX_POOL_WAIT`: a memory pool asked before it is made is waited for, not a crash.
+    // SAFETY: as above.
+    if unsafe { larp_loader::enable_pool_wait(&hash, image.base()) } {
+        tracing::info!("pool wait: a memory pool asked too early is waited for (LNX_POOL_WAIT=0: off)");
+    }
     larp_hle::hookguard::start();
     larp_loader::crash_lines_from(larp_hle::hookguard::crash_lines);
     larp_loader::crash_lines_from(larp_hle::childguard::crash_lines);

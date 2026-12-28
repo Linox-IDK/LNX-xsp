@@ -34,6 +34,8 @@ mod hooks;
 pub mod ps5_rumble;
 pub mod vehicle_notch;
 pub mod prepare;
+mod pool_wait;
+pub use pool_wait::enable as enable_pool_wait;
 mod after;
 mod relocate;
 mod replay;
