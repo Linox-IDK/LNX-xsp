@@ -261,7 +261,7 @@ fn ours(target: Target, value: Option<f64>) {
             }
         }
         Target::VehicleCamera => crate::vehicle::set_auto_center_mode(crate::vehicle::AutoCenterMode::from_u8(value.map_or(1, |v| v as u8))),
-        Target::FirstPerson => crate::firstperson::set(value == Some(1.0)),
+        Target::FirstPerson => crate::firstperson::set(value.map_or(crate::firstperson::OFF, |v| v as u8)),
         Target::Fov => crate::fov::set(value.unwrap_or(1.0) as f32),
         Target::Speckle => larp_gpu::planes::ask_speckle(value.unwrap_or(1.0) >= 0.5),
         Target::Theme(which) => {

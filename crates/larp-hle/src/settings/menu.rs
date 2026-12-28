@@ -501,8 +501,8 @@ pub fn input(held: u32, anything: bool) -> bool {
     if pressed & FIRST_PERSON != 0
         && let Some(o) = s.opts.iter().position(|o| o.def.target == larp_game::settings::Target::FirstPerson)
     {
-        // Its choices are off, on.
-        change(s, o, Some(usize::from(!crate::firstperson::on())));
+        // Its choices are off, on, vehicles.
+        change(s, o, Some(usize::from(crate::firstperson::toggled())));
         if s.menu.open {
             show(s);
         }
