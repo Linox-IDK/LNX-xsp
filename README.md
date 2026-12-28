@@ -244,6 +244,6 @@ Every source of the newer parts, feature by feature, with licences and what is n
 
 ## License
 
-GPL-3.0-or-later. See [LICENSE](LICENSE), the [Gimzzy copyright notice](docs/COPYRIGHT-GIMZZY.txt) and the [third-party notices](docs/THIRD-PARTY-NOTICES.txt). The frame warp is under GPL version 3 only, and so is a build that contains it.
+GPL-3.0-or-later. See [LICENSE](LICENSE), the [Gimzzy copyright notice](docs/COPYRIGHT-GIMZZY.txt) and the [third-party notices](docs/THIRD-PARTY-NOTICES.txt). The frame warp (experimental) is under GPL version 3 only, and so is a build that contains it.
 
 This project does not distribute game files or assets. It is not affiliated with or endorsed by the game's publisher, Microsoft, NVIDIA, AMD or Intel.
