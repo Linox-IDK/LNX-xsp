@@ -76,6 +76,7 @@ source; our working notes, written before that work, do.
 | Hair shadow in the sun (`LNX_HAIR_SHADOWS`) | larp-more-better (`hair.rs`, its issue 12) | the finding of the draw flag the shadow hangs on; patched another way here |
 | Textures discarded read zero (`LNX_ALIAS_ZERO`, `LNX_ALIAS_ZERO_MIPS`) | larp-more-better and VIctory Bogdy; Bogdy's notice credits larp #6026 and #6271 (aptenstudio, yahiake, mihalij and another) | that such textures must read zero, and mip by mip |
 | Which of them need it | PengVIn | its measurements of each class of texture |
+| A memory pool asked too early is waited for (`LNX_POOL_WAIT`) | paales (Darner `94172d25ee`, reported by trustno1-coder), by way of Vodka Continued 1.1.3 | the fault, the place and that waiting gets past it; our own code |
 | Cap on the particle sprites' dispatches (`LNX_PARTICLE_CAP`) | Vodka Continued (its issue 17, the fix by samblian) | which program ends in a driver crash during explosions, and that it must be held whether run directly or indirectly; our own code |
 | No Sticky Keys question over the game (`LNX_STICKY_KEYS`) | Coroq, by way of Suspect | to turn the three shortcuts off while the game is in front, leave features in use alone, and repair what a killed game left; our own code, watching the window in front |
 | A save tried again while another program holds its folder (`LNX_SAVE_RETRY`) | Suspect | that antivirus makes the rename fail, and waiting about a second; our own code |

@@ -85,6 +85,16 @@ Same branch. Unit tested only.
 - F10 > First-person view > vehicles: first person on getting in, third on getting out, no flicker behind the pause menu. F6 off and back.
 - With `frame_generation = 3x` on a 60 Hz screen the launcher warns before the start.
 
+## Not on `main` yet: pool crash, driver 621, custom FPS mode, two frame warp fixes
+
+Same branch. Unit tested only; the crash fix also against a real breakpoint under Wine.
+
+- Log at the start has `pool wait: a memory pool asked too early is waited for`. A later `pool wait:` line means the crash was met and passed: say so if the game then runs on.
+- F10 > Extras > FPS mode > custom, move the four sliders, restart: the streets and the draw distance follow. 100 % on all four should look like the game's own, apart from shadows, reflections and small objects.
+- With driver 621 or newer and DLSS frame generation on, the launcher warns before the start.
+- Frame warp with `nvngx_latewarp.dll` missing: `play.log` says so.
+- Not done, needs the game: frame warp is not told when a cutscene or minigame locks the camera (`framewarp::set_look_locked` has no caller). Vodka reads the lock from the look block in `mouselook.rs`.
+
 ## Else worth a look
 
 From Vodka Continued 1.1.2. Seen in their notes; none of these was checked against our code.

@@ -7,12 +7,20 @@ Not tried on Windows or in the game.
 ### Changed
 - A new settings file caps the frame rate at 60, not 30. A file that exists keeps what it says.
 - FPS mode reworked. It now shortens the draw distance (objects and grass): 80 % when on, 65 % at max, as a share of your own setting. Cars are split in two: on keeps 55 % of the traffic and 40 % of the parked cars (both 60 % before), max 35 % and 20 % (40 %). Max also lowers fog and light shafts and tessellation, to take work off the graphics card, and hides more small objects. People are as before. FPS mode is on by default, so this changes how a new start looks.
+- The warning that Windows is running out of memory now says the limit is RAM plus page file, and what to do.
 
 ### Added
 - `play.log` says how the run went: average FPS, the 1% low, shown FPS with frame generation and the most video memory used, at the end and every ten minutes.
 - First-person view has a `vehicles` choice: first person only while in a vehicle (build 1.0.2.1).
 - Launcher: a warning before a start when frame generation is 3x or more on a 60 Hz screen.
+- Launcher: a warning before a start when the NVIDIA driver is 621 or newer and DLSS generates frames (RTX 40 and 50). The crash figures behind it are Vodka Continued's. On those cards a 617 driver is no longer called old.
+- FPS mode has a `custom` choice (`LNX_FPS_MODE=3`): your own draw distance (50 to 100 %), traffic, parked cars and people (10 to 100 %), with four sliders in F10 > Extras or the launcher. Shadows, reflections and small objects are at their lowest, as with `on`.
 - `LNX_DLSS_NR_LAYERS=2` (experimental, off by default; F10 "DLSS 5 layers"): DLSS 5 runs a second time over its own result, for a stronger change at a much higher FPS and video memory cost. Meant for 12 GB or more. If the second layer cannot be made or run, one layer stays. The idea of stacking layers is from OptiScaler; written our own way.
+
+### Fixed
+- A crash some seconds after starting (`0x80000003`), when the game asks one of its memory pools before the pool is there: the game now waits for it (`LNX_POOL_WAIT=0` leaves it as it was; build 1.0.2.1 only). The finding is paales' (Darner), by way of Vodka Continued; not confirmed here in the game.
+- Frame warp: after DLSS 5 had given up, frame warp stayed off and the frame's depth and motion were still copied every frame.
+- Frame warp: a missing `nvngx_latewarp.dll` is now said in `play.log`; before, the switch did nothing without a word.
 
 ## 2.2.0 pre-release 1 (27 Dec 2026)
 
