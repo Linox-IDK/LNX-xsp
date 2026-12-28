@@ -13402,6 +13402,7 @@ impl Meter {
         self.plots.frame();
         crate::list::thin_frame(now);
         crate::overlay::perf::frame();
+        crate::fpsrun::frame(); // LNX-xsp: the run's FPS, for `play.log`
         crate::cardzones::frame();
         // `LARP_TITLE_WRITES`, `LARP_BUCKET_CANARY`, `LARP_ALIAS_SHARE=report|verify|textures`.
         crate::titlewatch::frame();
@@ -14501,6 +14502,7 @@ impl Host {
             self.log_video_memory("right after that change");
         }
         crate::stutters::memory(own.Budget, own.CurrentUsage, shared.CurrentUsage);
+        crate::fpsrun::memory(own.CurrentUsage, own.Budget);
         Some([own.Budget, own.CurrentUsage, shared.Budget, shared.CurrentUsage])
     }
 

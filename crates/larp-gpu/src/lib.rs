@@ -78,6 +78,7 @@ pub mod dlssfg;
 pub mod fartrees;
 pub mod framewarp;
 mod dlssnr;
+mod fpsrun;
 mod gbuffer;
 mod rrdecode;
 pub mod ffx;
