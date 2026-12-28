@@ -86,6 +86,12 @@ pub(crate) fn warning(what: &str, then: &str) -> Panel {
     p
 }
 
+/// The width a notice's line has.
+#[cfg(test)]
+pub(crate) fn room() -> f32 {
+    RIGHT - TEXT
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -134,7 +140,7 @@ mod tests {
             ("progress", progress(94_261, 95_391, Some(Duration::from_secs(20)), true)),
             ("progress-early", progress(12_400, 95_391, left, true)),
             ("progress-in-play", progress(8, 24, None, false)),
-            ("warning", warning("PC memory nearly full: 812 MB left.", "Close browsers and other programs, or the game may crash.")),
+            ("warning", warning("Windows is almost out of memory: 812 MB left.", "The limit is RAM plus page file: close programs or enlarge it.")),
         ] {
             crate::overlay::save_bitmap(&p, 0.75, &to.join(format!("{name}.bmp")));
         }

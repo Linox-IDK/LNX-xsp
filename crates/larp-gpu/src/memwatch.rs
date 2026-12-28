@@ -61,8 +61,17 @@ fn warns(commit_free: u64, ran: bool, since: Option<Duration>) -> bool {
 }
 
 fn warning(commit_free: u64) -> crate::overlay::Panel {
-    let what = format!("PC memory nearly full: {commit_free} MB left.");
-    crate::overlay::notice::warning(&what, "Close browsers and other programs, or the game may crash.")
+    let (what, then) = words(commit_free);
+    crate::overlay::notice::warning(&what, &then)
+}
+
+/// The warning's two lines. What runs out is Windows' commit limit, not the
+/// RAM, which may well be free.
+fn words(commit_free: u64) -> (String, String) {
+    (
+        format!("Windows is almost out of memory: {commit_free} MB left."),
+        "The limit is RAM plus page file: close programs or enlarge it.".to_owned(),
+    )
 }
 
 /// This process's memory: working set and private bytes in MB, page faults so far.
@@ -165,5 +174,16 @@ mod tests {
     fn the_system_answers() {
         assert!(process().is_some_and(|p| p.0 > 0 && p.1 > 0));
         assert!(system().is_some_and(|m| m[1] > 0 && m[3] >= m[2]));
+    }
+
+    #[test]
+    fn the_warning_names_the_limit_that_ran_out_and_fits() {
+        use crate::overlay::{Face, measure};
+        let (what, then) = words(2047);
+        assert!(what.contains("2047 MB"), "{what}");
+        assert!(then.contains("page file"), "{then}");
+        let room = crate::overlay::notice::room();
+        assert!(measure(&what, Face::Strong, 20.0, 0.0) <= room, "{what}");
+        assert!(measure(&then, Face::Body, 17.0, 0.0) <= room, "{then}");
     }
 }
