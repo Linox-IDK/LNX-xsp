@@ -69,6 +69,12 @@ pub fn nvidia_number(version: &str) -> Option<String> {
     (digits && last.len() == 4 && !before.is_empty()).then(|| format!("{}{}.{}", &before[before.len() - 1..], &last[..2], &last[2..]))
 }
 
+/// The series the crash figures favour where DLSS generates frames ([`crate::warn`]): on those
+/// cards its age alone is no reason to leave it for a newer one.
+pub fn kept_on_purpose(card: &str, number: &str) -> bool {
+    number.starts_with("617.") && (card.contains("RTX 50") || card.contains("RTX 40"))
+}
+
 /// Why another NVIDIA driver would be better, if so.
 pub fn driver_advice(all: &[Driver]) -> Option<String> {
     let d = all.iter().find(|d| d.card.contains("NVIDIA"))?;
@@ -76,7 +82,7 @@ pub fn driver_advice(all: &[Driver]) -> Option<String> {
     if number.starts_with("616.") && d.card.contains("RTX 50") {
         return Some(format!("NVIDIA driver {number} can crash RTX 50 cards while shaders are built. Another version is safer."));
     }
-    d.age.filter(|a| *a > 90).map(|_| format!("NVIDIA driver {number} is more than 3 months old. A newer one may run better."))
+    d.age.filter(|&a| a > 90 && !kept_on_purpose(&d.card, &number)).map(|_| format!("NVIDIA driver {number} is more than 3 months old. A newer one may run better."))
 }
 
 fn walk(dir: &Path, all: &mut Vec<PathBuf>) {
@@ -265,6 +271,7 @@ mod tests {
         assert!(driver_advice(&d("NVIDIA GeForce RTX 5070", "32.0.16.1664", 3)).unwrap().contains("616.64"));
         assert_eq!(driver_advice(&d("NVIDIA GeForce RTX 4070", "32.0.16.1664", 3)), None);
         assert!(driver_advice(&d("NVIDIA GeForce RTX 4070", "32.0.15.6603", 91)).is_some());
+        assert_eq!(driver_advice(&d("NVIDIA GeForce RTX 4070", "32.0.16.1742", 400)), None, "617.42 is kept on purpose");
         assert_eq!(driver_advice(&d("AMD Radeon", "1.2.3.4", 900)), None);
         assert_eq!(made("1-2-1970"), Some(1));
         assert_eq!(made("3-1-2024").unwrap() - made("2-28-2024").unwrap(), 2);

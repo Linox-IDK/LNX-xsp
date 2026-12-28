@@ -146,6 +146,13 @@ pub fn frame_gen(text: &str) -> u32 {
     chosen.and_then(|e| e.value.trim().strip_suffix('x')?.parse().ok()).unwrap_or(0)
 }
 
+/// Whether settings.ini's `text` has frames generated, and by DLSS.
+pub fn dlss_frame_gen(text: &str) -> bool {
+    let file = File::parse(text);
+    let generator = file.entries().filter(|e| e.key == "frame_generator").last();
+    frame_gen(text) >= 2 && !generator.is_some_and(|e| matches!(e.value.trim(), "fsr" | "skodar" | "mvfg"))
+}
+
 /// What an option left at default does.
 fn default_of(s: &Setting, env: &str) -> String {
     if let Target::Switch(var, values, _) = s.target
@@ -409,5 +416,13 @@ mod tests {
         for (text, times) in [("frame_generation = 3x\n", 3), ("frame_generation=4x\r\n", 4), ("frame_generation = off\n", 0), ("frame_generation = default\n", 0), ("; frame_generation = 4x\n", 0), ("", 0)] {
             assert_eq!(frame_gen(text), times, "{text:?}");
         }
+    }
+
+    #[test]
+    fn dlss_generates_unless_another_generator_is_chosen() {
+        assert!(dlss_frame_gen("frame_generation = 2x\n"));
+        assert!(dlss_frame_gen("frame_generation = 3x\nframe_generator = dlss\n"));
+        assert!(!dlss_frame_gen("frame_generation = 2x\nframe_generator = fsr\n"));
+        assert!(!dlss_frame_gen("frame_generation = off\n"));
     }
 }

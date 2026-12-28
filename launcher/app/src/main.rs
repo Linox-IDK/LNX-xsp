@@ -938,8 +938,9 @@ fn fix(what: String) -> Result<String, String> {
 fn warnings() -> Vec<Warning> {
     let installed = install().ok();
     let missing = installed.as_ref().is_some_and(|i| nvidia::status(i).state == nvidia::State::Missing);
+    // Before the first start there is no settings.ini: the game then writes and uses the defaults.
     let settings = installed.and_then(|i| i.settings_file()).and_then(|f| fs::read_to_string(f).ok());
-    warn::here(card(), missing, settings.map_or(0, |text| model::frame_gen(&text)))
+    warn::here(card(), missing, &settings.unwrap_or_else(larp_game::settings::file::default_text))
 }
 
 #[tauri::command(async)]
