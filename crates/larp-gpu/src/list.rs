@@ -432,6 +432,12 @@ pub(crate) struct Detached {
 }
 
 impl Detached {
+    /// For tests of a submission: a host list no title list is behind.
+    #[cfg(test)]
+    pub(crate) fn alone(host: crate::host::HostList) -> Detached {
+        Detached { host, _uploads: Vec::new(), _state: None }
+    }
+
     pub(crate) fn host(&self) -> &crate::host::HostList {
         &self.host
     }

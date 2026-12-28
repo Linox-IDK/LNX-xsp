@@ -109,17 +109,19 @@ The package is made with `launcher/package.ps1` after the build.
 
 In a Linux cloud session: `cargo xwin test --target x86_64-pc-windows-msvc -p <crate>` with Wine as the runner. `larp-loader` needs `-- --test-threads=1`; the window test in `larp-core` needs a virtual screen (`xvfb-run`).
 
+Tests that need a card run in the cloud too, on Mesa's software one: put `d3d12.dll` and `d3d12core.dll` of `vkd3d-proton` (3.2 used) beside the test program and start it in Wine with a virtual screen, `WINEDLLOVERRIDES=d3d12,d3d12core=n`, `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json` and `VKD3D_FEATURE_LEVEL=12_0`. `--include-ignored a_submission` sends 120 submissions, both ways, on both queues, each reading what the one before it hands back; run it after a change under `host/`. Shaders that ask for 32 lanes do not run there.
+
 ### What passes today (under Wine, not on Windows)
 
 | Part | Pass | Fail | Skipped |
 |---|---:|---:|---:|
-| `larp-gpu` | 403 | 9 | 15 |
-| `larp-hle` | 157 | 2 | 3 |
-| `larp-shader` | 131 | 0 | 4 |
-| `larp-game` | 70 | 1 | 0 |
+| `larp-gpu` | 429 | 9 | 16 |
+| `larp-hle` | 194 | 2 | 3 |
+| `larp-shader` | 138 | 0 | 4 |
+| `larp-game` | 76 | 1 | 0 |
 | `larp-formats` | 34 | 0 | 3 |
-| `larp (app)` | 26 | 0 | 0 |
-| `larp-loader` | 19 | 0 | 0 |
+| `larp (app)` | 27 | 0 | 0 |
+| `larp-loader` | 27 | 0 | 1 |
 | `larp-core` | 12 | 0 | 0 |
 | `larp-simd` | 9 | 0 | 0 |
 | `larp-deflate` | 1 | 0 | 0 |

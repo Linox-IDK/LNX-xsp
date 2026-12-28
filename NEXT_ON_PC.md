@@ -132,6 +132,14 @@ Same branch. **The first start builds every shader again**; let it finish before
 - The rest of the lighting, reflections and glass once at night and once by day: 66 replacement shaders were touched, all to give the same picture as before.
 - A tester with an RX 9000 and one with an RX 6000: does it start and stay up with ray tracing on?
 
+## Not on `main` yet: `host.rs`, `lower.rs` and `submit()` in parts
+
+Same branch. The two 15,000-line files are now one file per job (`crates/larp-gpu/src/host/`, `crates/larp-shader/src/emit/lower/`), the code itself moved word for word. `submit()`, 689 lines, is a short list of named steps. If your own work touches those files, commit it before merging: git cannot follow code into other files, so your edits have to be put in by hand.
+
+- One normal drive of ten minutes with nothing new to see: no flicker, no freeze, no black textures. It was tested on a software card with made-up work, never with the game.
+- The first line of the frame summary should not show more `preparing` time than before (a little less if anything).
+- Every log line of the graphics part now names the file it comes from (`larp_gpu::host::trail:`). Only the FPS line keeps `larp_gpu::host:`, because the launcher looks for it.
+
 ## Else worth a look
 
 From Vodka Continued 1.1.2. Seen in their notes; none of these was checked against our code.
