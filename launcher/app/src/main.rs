@@ -936,8 +936,10 @@ fn fix(what: String) -> Result<String, String> {
 /// What to say before the game is started on this PC.
 #[tauri::command(async)]
 fn warnings() -> Vec<Warning> {
-    let missing = install().is_ok_and(|i| nvidia::status(&i).state == nvidia::State::Missing);
-    warn::here(card(), missing)
+    let installed = install().ok();
+    let missing = installed.as_ref().is_some_and(|i| nvidia::status(i).state == nvidia::State::Missing);
+    let settings = installed.and_then(|i| i.settings_file()).and_then(|f| fs::read_to_string(f).ok());
+    warn::here(card(), missing, settings.map_or(0, |text| model::frame_gen(&text)))
 }
 
 #[tauri::command(async)]

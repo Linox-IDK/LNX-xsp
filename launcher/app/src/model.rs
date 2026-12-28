@@ -138,6 +138,14 @@ fn read(file: &File, s: &Setting) -> (String, Option<String>) {
     (value, unknown)
 }
 
+/// Frame generation's multiplier in settings.ini's `text`: 0 while it is off
+/// or left to the game.
+pub fn frame_gen(text: &str) -> u32 {
+    let file = File::parse(text);
+    let chosen = file.entries().filter(|e| e.key == "frame_generation").last();
+    chosen.and_then(|e| e.value.trim().strip_suffix('x')?.parse().ok()).unwrap_or(0)
+}
+
 /// What an option left at default does.
 fn default_of(s: &Setting, env: &str) -> String {
     if let Target::Switch(var, values, _) = s.target
@@ -394,5 +402,12 @@ mod tests {
         let new = apply(&files, &[], &[off], &script(false)).unwrap();
         assert_eq!(new.env, "# note\n#LNX_VRAM=1\n");
         assert_eq!(new.settings, "", "nothing written for no change");
+    }
+
+    #[test]
+    fn frame_generation_is_read_as_its_multiplier() {
+        for (text, times) in [("frame_generation = 3x\n", 3), ("frame_generation=4x\r\n", 4), ("frame_generation = off\n", 0), ("frame_generation = default\n", 0), ("; frame_generation = 4x\n", 0), ("", 0)] {
+            assert_eq!(frame_gen(text), times, "{text:?}");
+        }
     }
 }

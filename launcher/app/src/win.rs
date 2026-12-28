@@ -25,6 +25,16 @@ mod windows_side {
     use windows::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
     use windows::core::{HSTRING, PCWSTR, w};
 
+    /// The main screen's refresh rate in Hz, 0 where it is not known.
+    pub fn refresh_rate() -> u32 {
+        use windows::Win32::Graphics::Gdi::{DEVMODEW, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW};
+        let mut mode = DEVMODEW { dmSize: std::mem::size_of::<DEVMODEW>() as u16, ..Default::default() };
+        // SAFETY: the main screen, and a mode of ours with its size set.
+        let found = unsafe { EnumDisplaySettingsW(PCWSTR::null(), ENUM_CURRENT_SETTINGS, &mut mode) }.as_bool();
+        // 0 and 1 stand for the hardware's own rate.
+        if found && mode.dmDisplayFrequency > 1 { mode.dmDisplayFrequency } else { 0 }
+    }
+
     pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
     /// A program of Windows' own, by its whole path: no other of that name is run.
@@ -153,6 +163,10 @@ mod linux_side {
     use std::io;
     use std::path::{Path, PathBuf};
     use std::process::Command;
+
+    pub fn refresh_rate() -> u32 {
+        0
+    }
 
     /// The system's program of this name, found on the PATH. Its `tar` cannot
     /// write a zip, so libarchive's does.

@@ -38,6 +38,10 @@ pub struct Pc<'a> {
     pub one_stick: bool,
     /// The driver of the card the game takes.
     pub driver: Option<&'a Driver>,
+    /// Frame generation's multiplier as chosen (0: off, or left to the game),
+    /// and the screen's refresh rate (0: not known).
+    pub frame_gen: u32,
+    pub refresh: u32,
 }
 
 /// Whether the card can have Resizable BAR: GeForce 30 and newer, and the
@@ -134,16 +138,23 @@ pub fn warnings(pc: &Pc) -> Vec<Warning> {
         let text = "The NVIDIA driver setting the game needs is not applied, so the game will not start.";
         all.push(Warning { level: Level::High, text: text.into(), fix: Some("nvidia") });
     }
+    // Screens say 59 for 59.94.
+    if pc.frame_gen >= 3 && (1..=61).contains(&pc.refresh) {
+        let (times, hz) = (pc.frame_gen, pc.refresh);
+        let own = hz.div_ceil(times);
+        let text = format!("Frame generation is set to {times}x and the screen runs at {hz} Hz: only about {own} of the frames it shows each second can be the game's own, so controls feel slow. Set frame generation to 2x or off.");
+        all.push(Warning { level: Level::Medium, text, fix: None });
+    }
     all.sort_by_key(|w| w.level);
     all
 }
 
 /// What there is to say about this PC, with `card` the one the game takes.
-pub fn here(card: &Card, nvidia_missing: bool) -> Vec<Warning> {
+pub fn here(card: &Card, nvidia_missing: bool, frame_gen: u32) -> Vec<Warning> {
     let (ram, commit) = win::memory();
     let drivers = check::drivers();
     let driver = drivers.iter().find(|d| d.card == card.name);
-    warnings(&Pc { card, ram, commit, rebar_off: check::rebar_off() == Some(true), old_cpu: old_cpu(), nvidia_missing, one_stick: win::sticks().is_some_and(crate::sticks::Sticks::alone), driver })
+    warnings(&Pc { card, ram, commit, rebar_off: check::rebar_off() == Some(true), old_cpu: old_cpu(), nvidia_missing, one_stick: win::sticks().is_some_and(crate::sticks::Sticks::alone), driver, frame_gen, refresh: win::refresh_rate() })
 }
 
 #[cfg(test)]
@@ -162,7 +173,7 @@ mod tests {
 
     /// The levels of what is said of a PC, and all of it in one text.
     fn said(card: &Card, ram: u64, commit: u64, rebar_off: bool, driver: Option<&Driver>) -> (Vec<Level>, String) {
-        let all = warnings(&Pc { card, ram, commit, rebar_off, old_cpu: false, nvidia_missing: false, one_stick: false, driver });
+        let all = warnings(&Pc { card, ram, commit, rebar_off, old_cpu: false, nvidia_missing: false, one_stick: false, driver, frame_gen: 0, refresh: 0 });
         (all.iter().map(|w| w.level).collect(), all.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join("\n"))
     }
 
@@ -206,7 +217,7 @@ mod tests {
     #[test]
     fn a_single_stick_of_ram_is_extreme_and_listed_last() {
         let weak = card("NVIDIA GeForce GTX 1660", 6144);
-        let pc = |one_stick| warnings(&Pc { card: &weak, ram: 16 * GB, commit: 40 * GB, rebar_off: false, old_cpu: false, nvidia_missing: true, one_stick, driver: None });
+        let pc = |one_stick| warnings(&Pc { card: &weak, ram: 16 * GB, commit: 40 * GB, rebar_off: false, old_cpu: false, nvidia_missing: true, one_stick, driver: None, frame_gen: 0, refresh: 0 });
         let all = pc(true);
         assert_eq!(all.len(), pc(false).len() + 1);
         assert_eq!(all.last().map(|w| w.level), Some(Level::Extreme));
@@ -256,7 +267,7 @@ mod tests {
     #[test]
     fn a_processor_the_program_cannot_run_on_is_high() {
         let card = fine();
-        let all = warnings(&Pc { card: &card, ram: 0, commit: 0, rebar_off: false, old_cpu: true, nvidia_missing: false, one_stick: false, driver: None });
+        let all = warnings(&Pc { card: &card, ram: 0, commit: 0, rebar_off: false, old_cpu: true, nvidia_missing: false, one_stick: false, driver: None, frame_gen: 0, refresh: 0 });
         assert_eq!(all.iter().map(|w| w.level).collect::<Vec<_>>(), [Level::High]);
         assert!(all[0].text.contains("AVX2"), "{}", all[0].text);
     }
@@ -264,7 +275,7 @@ mod tests {
     #[test]
     fn a_missing_nvidia_setting_is_high_and_can_be_fixed() {
         let card = fine();
-        let all = warnings(&Pc { card: &card, ram: 0, commit: 0, rebar_off: false, old_cpu: false, nvidia_missing: true, one_stick: false, driver: None });
+        let all = warnings(&Pc { card: &card, ram: 0, commit: 0, rebar_off: false, old_cpu: false, nvidia_missing: true, one_stick: false, driver: None, frame_gen: 0, refresh: 0 });
         assert_eq!(all.len(), 1);
         assert_eq!((all[0].level, all[0].fix), (Level::High, Some("nvidia")));
         assert!(all[0].text.contains("will not start"), "{}", all[0].text);
@@ -275,5 +286,18 @@ mod tests {
         let d = driver("NVIDIA GeForce GTX 1650", "32.0.15.7242", 200);
         let (levels, _) = said(&card("NVIDIA GeForce GTX 1650", 4096), 12 * GB, 30 * GB, false, Some(&d));
         assert_eq!(levels, [Level::Low, Level::Medium, Level::High, Level::High]);
+    }
+
+    #[test]
+    fn three_times_or_more_frame_generation_on_a_60_hz_screen_is_said() {
+        let card = fine();
+        let of = |frame_gen, refresh| warnings(&Pc { card: &card, ram: 0, commit: 0, rebar_off: false, old_cpu: false, nvidia_missing: false, one_stick: false, driver: None, frame_gen, refresh });
+        for (times, hz) in [(3, 60), (4, 59), (6, 60)] {
+            assert_eq!(of(times, hz).iter().map(|w| w.level).collect::<Vec<_>>(), [Level::Medium], "{times}x at {hz}");
+        }
+        assert!(of(3, 60)[0].text.contains("20"), "{}", of(3, 60)[0].text);
+        for (times, hz) in [(2, 60), (3, 144), (3, 0), (0, 60)] {
+            assert!(of(times, hz).is_empty(), "{times}x at {hz}");
+        }
     }
 }
