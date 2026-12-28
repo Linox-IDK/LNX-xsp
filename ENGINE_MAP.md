@@ -1,15 +1,16 @@
 # LNX-xsp engine map
 
-For whoever works on this next, a Claude on the main PC included: what each part is, how big it is, what passes today and in which order to rewrite. Read it before changing anything. Line counts are of `.rs` and `.hlsl` files, tests included.
+For whoever works on this next, the session on the main PC included: what each part is, how big it is, what passes today and in which order to rewrite. Read it before changing anything. Line counts are of `.rs` and `.hlsl` files, tests included.
 
 ## Read this first
 
 - **What to do next** is in `NEXT_ON_PC.md`, beside this file.
 
-- **Branches.** Work is on `claude/zen-dirac-4fik2d`. `main` is release 2.1.1. Do not push to `main`, open a pull request or make a release unless asked.
-- **Not in any release, not run in the game yet:** the branch's six engine fixes (particle sprite limits, Sticky Keys, save retry, no input method box, missing-part crash, audio device stall) and its RAM changes and launcher features. `git log origin/main..HEAD` lists them.
-- **Unpushed work on the main PC:** commit it to its own branch before pulling this one.
-- **`docs/` on this branch is the live website.** Anything pushed there is published.
+- **Branches.** Everything is on `main`. It is ahead of release 2.1.1 (tag `v2.1.1`) by what went into the pre-release 2.2.0-pre1. Do not push to `main`, open a pull request or make a release unless asked.
+- **Commits** are under the owner's name, `Linox-IDK <236849285+Linox-IDK@users.noreply.github.com>`, with no `Co-Authored-By` or `Claude-Session` lines.
+- **In 2.2.0-pre1, not run in the game yet:** six engine fixes (particle sprite limits, Sticky Keys, save retry, no input method box, missing-part crash, audio device stall), the RAM changes and the launcher features. `git log v2.1.1..main` lists them.
+- **Unpushed work on the main PC:** commit it to its own branch before updating `main`.
+- **`docs/` is the live website.** GitHub Pages publishes it from the branch picked in Settings > Pages (being moved to `main`), so treat any push of `docs/` as publishing it.
 - **Game build supported:** 1.0.2.1 (BLAKE3 starts `b99f876b74d4a77f`). Patches of the game's code check the hash and the bytes first. Keep it that way.
 - **Shader rebuilds:** the translator's sources and `crates/larp-gpu/src/shader_cache.rs` are part of the shader cache's key. Any edit there, a comment included, makes every player build shaders again (about half an hour). Gather such changes and ship them together.
 - **No game files, keys or private paths in the repository.**
@@ -22,7 +23,7 @@ For whoever works on this next, a Claude on the main PC included: what each part
 3. Improve what you find wrong on the way, and say what you changed.
 4. Test first: write the test, watch it fail, then make it pass.
 5. A change in behaviour gets its own `LNX_` switch, so `LNX_X=0` turns it off (`CONTRIBUTING.md` still says `LARP_`).
-6. Credit the source in `docs/CREDITS.md`; add a line under "Not released yet" in `docs/CHANGELOG.md`.
+6. Credit the source in `docs/CREDITS.md`; add a line at the top of `docs/CHANGELOG.md`, under "Not released yet".
 
 The code is GPL-3.0-or-later (frame warp: GPL-3.0-only). Rewriting a file after reading it does not remove its authors: keep the existing notices.
 
@@ -155,6 +156,6 @@ Waiting for the next change that rebuilds shaders anyway: in `shader_cache.rs`, 
 
 ## Seen elsewhere, not done
 
-- Launcher warnings (risky NVIDIA driver with frame generation, single-channel or low RAM).
+- Launcher warnings are done (`launcher/app/src/warn.rs`), except that none of them looks at frame generation.
 - Suspect 3.0.0: a mods folder for any mod; two small memory fixes (their notes: not measured in game); its second engine is Darner, renamed.
 - Darner: not yet read for fixes we lack.

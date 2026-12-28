@@ -1,16 +1,18 @@
 # What to do next, on the PC
 
-For the Claude session on the main PC. Written 27 Dec 2026 from a cloud session, which could build and test under Wine but never ran the game. Read `ENGINE_MAP.md` too.
+For the session on the main PC. Written 27 Dec 2026 from a cloud session, which could build and test under Wine but never ran the game. Read `ENGINE_MAP.md` too.
 
 ## Before anything
 
 1. Unpushed work on the PC goes to its own branch first.
-2. Then `git fetch origin claude/zen-dirac-4fik2d`. The work below is on `main` too (the 2.2.0 pre-release); release 2.1.1 is the tag `v2.1.1`.
-3. Do not push to `main`, open a pull request or release unless asked. `docs/` on the branch is the live website.
+2. Then `git fetch origin` and work from `main`: everything below is on it. The pre-release is `v2.2.0-pre1`, release 2.1.1 is `v2.1.1`.
+3. Do not push to `main`, open a pull request or release unless asked. `docs/` is the live website.
+4. Commit under the owner's name, `Linox-IDK <236849285+Linox-IDK@users.noreply.github.com>`, with no `Co-Authored-By` or `Claude-Session` lines.
+5. The owner wants this file and `ENGINE_MAP.md` deleted once you are done with them.
 
-## Waiting on the branch, not in any release
+## In 2.2.0-pre1, not run in the game yet
 
-`git log origin/main..HEAD` has each one.
+`git log v2.1.1..main` has each one.
 
 - Crashes and annoyances: particle sprites at explosions, a missing part of a thing in the world, a playback device that cannot be set up, a save while another program holds the folder, the Sticky Keys question, the input method box, a shader failing over its cache file.
 - DLSS model chosen by the card (new).
@@ -52,7 +54,7 @@ Ask for the FPS in the same place before and after, the processor, the card, and
 
 ## Step 4: release
 
-After the tests. Add AVX2 to the website's requirements (`docs/tutorial.html`; it is live and still describes 2.1.1). Raise `LNX_VERSION` in `crates/larp-gpu/src/overlay.rs`, move "Not released yet" in the changelog under the number, build, package, publish.
+After the tests. Add AVX2 to the website's requirements (`docs/tutorial.html`; it is live and still describes 2.1.1). Raise `LNX_VERSION` in `crates/larp-gpu/src/overlay.rs`, give the changelog's 2.2.0 pre-release entry its final heading, build, package, publish.
 
 ## Later, bigger
 
