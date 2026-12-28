@@ -107,6 +107,9 @@ No crash happened in any of these sessions.
 | The title's graphics heap (about 174 MB, read every frame) kept in video memory (2.2.0 pre-release) | Vodka's finding, this fork | `LNX_TITLE_HEAP_HIGH=0` turns it off | on |
 | Particle sprite dispatches capped: a driver crash at explosions (2.2.0 pre-release) | Vodka Continued's finding, this fork | `LNX_PARTICLE_CAP=0` turns it off | on |
 | A part of something that is already gone is passed over, not a crash (2.2.0 pre-release) | larp-more-better's finding, this fork | `LNX_CHILD_GUARD=0` turns it off | on |
+| Crashes of the game's own: very busy scenes, an overloaded processor, too many objects, the title screen, a broken vehicle list, unloaded interiors, missing body parts (not released yet) | larp-more-better, VODKA, PengVIn, tequila and others ([credits](docs/CREDITS.md)), this fork | F10 or launcher > Fixes, one switch each | on |
+| A crashed game closes by itself instead of staying open (not released yet) | DropItLikeItsHot's idea, this fork | `LNX_CRASH_CLOSE=0` turns it off | on |
+| Phone photos without a white veil, steady brightness with the phone, clear glass under water, mission waits without a frame limit (not released yet) | PengVIn, Coroq, Kelvaroq-Resurrectum, this fork | F10 or launcher > Picture effects, Water, Fixes | on |
 | A playback device that cannot be set up: the game runs on without sound (2.2.0 pre-release) | larp-more-better's finding and fix, this fork | `LNX_AUDIO_UNLOCK=0` turns it off | on |
 | Saving is tried again while another program holds the folder (2.2.0 pre-release) | this fork | `LNX_SAVE_RETRY=0` turns it off | on |
 | No Sticky Keys question and no input method box over the game (2.2.0 pre-release) | this fork | `LNX_STICKY_KEYS=0`, `LNX_IME_BLOCK=0` | on |

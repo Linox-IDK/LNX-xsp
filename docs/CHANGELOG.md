@@ -20,7 +20,21 @@ Not tried on Windows or in the game.
 - FPS mode has a `custom` choice (`LNX_FPS_MODE=3`): your own draw distance (50 to 100 %), traffic, parked cars and people (10 to 100 %), with four sliders in F10 > Extras or the launcher. Shadows, reflections and small objects are at their lowest, as with `on`.
 - `LNX_DLSS_NR_LAYERS=2` (experimental, off by default; F10 "DLSS 5 layers"): DLSS 5 runs a second time over its own result, for a stronger change at a much higher FPS and video memory cost. Meant for 12 GB or more. If the second layer cannot be made or run, one layer stays. The idea of stacking layers is from OptiScaler; written our own way.
 
+- Every fix of the list below has its own row in the settings (F10 and the launcher), on unless you turn it off.
+
 ### Fixed
+- Faults of the game's own that end it on a PC (build 1.0.2.1 only; none of them confirmed here in the game):
+  - Very busy scenes: room for 40,000 draw records, not 20,000, and no crash when those are all in use (`LNX_BUSY_SCENES`).
+  - An overloaded processor: four times the slots for the game's work, at least 16, and a wait instead of a crash when all are taken (`LNX_JOB_SLOTS`).
+  - Too many visible objects: what the game has no room for is left out of that frame (`LNX_OBJECT_LIST`).
+  - The title screen: a file the game does not find in its tables is no crash (`LNX_TITLE_SEARCH`).
+  - Vehicles: a broken memory list is not walked for ever (`LNX_VEHICLE_LIST`). What breaks it was already fixed; this is for any other way.
+  - Interiors that are not loaded yet (`LNX_INTERIOR_GUARD`) and missing body parts (`LNX_PART_GUARD`) are passed over.
+- A game that has crashed closes by itself, at the latest 15 seconds after its report. Before, it could stay open, not responding (`LNX_CRASH_CLOSE`: seconds, `0` leaves it as it was).
+- The phone: photos have no white veil above 30 FPS (`LNX_PHONE_PHOTO`), and the picture does not jump brighter or darker as the phone comes up or goes away (`LNX_PHONE_LIGHT`).
+- Glass seen with the camera under water shows what is behind it, not black (`LNX_WATER_GLASS`).
+- Without a frame limit the game told its missions it runs at 1,000 FPS, and some waited far too long. They now hear 60 (`LNX_MISSION_WAITS`).
+- The crash report called a jump to address 0 a place in our own program. It now says `0x0`.
 - A crash some seconds after starting (`0x80000003`), when the game asks one of its memory pools before the pool is there: the game now waits for it (`LNX_POOL_WAIT=0` leaves it as it was; build 1.0.2.1 only). The finding is paales' (Darner), by way of Vodka Continued; not confirmed here in the game.
 - A shader that cannot be written to the shader cache (a full disk) is used all the same. Before, it failed.
 - The shader cache is kept through edits to its own code, and after the translator's next change also through edits to comments. Nobody has to build shaders again for this version.

@@ -112,6 +112,17 @@ Same branch. The cache is unit tested. The card's work was compared byte for byt
 - `LNX_CARD_DETILE=1` (Fixes > Switches): `play.log` must say "the card puts the first ... levels in rows now". Only "ready" means none of the game's textures qualified. Look for scrambled or blocky textures, above all just after they sharpen. Then the same drive with it off and on: 1% low, processor and card use. On by default only if it is better.
 - `carddetile::tests::the_card_and_the_cpu_agree` on the real card: `cargo test -p larp-gpu --lib carddetile -- --nocapture` must say "compared 64 levels", not "NOT RUN".
 
+## Not on `main` yet: crashes of the game's own, phone, water glass
+
+Same branch. Every fix was run on stand-in code under Wine, with the game's own bytes where it patches; none in the game.
+
+- `play.log` at the start: one line `game fix: ...: on` for each of the 11, and none that says `not put in`. A `not put in` means the bytes differ: that fix does nothing, the game is as before.
+- Also there: `busy scenes: 40000 draw records in place of 20000` and `job slots: ... in place of ...`. If the first is missing the regions did not grow. **Watch the start and the first loading most of all: this one changes the game's memory layout.** If the game does not start, try `LNX_BUSY_SCENES=0` first.
+- At the end and in a crash report: `game fix: <n> ...` lines count what was caught. Any number above 0 is a crash that did not happen: note where.
+- Take a phone photo at 60 FPS and more (day and night), with and without flash of the shutter: no white veil, and the photo comes at once. Phone up and away against a dark and a bright scene: no jump.
+- Camera under water looking at a window or a boat's glass. A mission with a timed wait, without a frame limit.
+- Crash on purpose only if it happens anyway: the game must be gone 15 seconds after the report, with `crashes.log` and the dump complete.
+
 ## Else worth a look
 
 From Vodka Continued 1.1.2. Seen in their notes; none of these was checked against our code.

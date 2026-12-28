@@ -21,13 +21,15 @@ What could not be established is [listed at the end](#not-established), not gues
 | larp / LarpCity | larpcity and contributors | GPL-3.0-or-later | `larpcity/larp` |
 | VODKA | skuza-oss and contributors | GPL-3.0-or-later | `skuza-oss/vodka` |
 | Vodka Continued | ClemEsBot1 and contributors | GPL-3.0-or-later | `codefloe.com/ClemEsBot1/vodka-continued` |
-| Suspect | DKSus17 and contributors; the part used here comes from Coroq | GPL-3.0-or-later | `DKSus17/suspect` |
+| Suspect | DKSus17 and contributors; the parts used here come from Coroq and others, named below | GPL-3.0-or-later | `DKSus17/suspect` |
 | larp-more-better (LMB, LarpMoreBetter) | larp-more-better, on larp-frontier by CuddlyBlanket | GPL-3.0-or-later | `larp-more-better/larp-more-better` |
 | VIctory Bogdy | victory-bogdy | **GPL-3.0-only** | `victory-bogdy/victory-bogdy` |
 | PengVIn | PengVIn project (`joshdude/PengVIn`, `lobomfz/pengvin`) | GPL-3.0-or-later | as named |
 | vodka-fw, a frame warp patch for VODKA | tomk134 | GPL-3.0-or-later | `tomk134/vodka-fw` |
 | reflex2-framewarp-reshade | chasmlol | MIT, copyright (c) 2026 chasmlol | `chasmlol/reflex2-framewarp-reshade` |
 | SHADDER | shadder6 | GPL-3.0-or-later | `shadder6/SHADDER` |
+| tequila | recompdev | GPL-3.0-or-later | `recompdev/tequila` |
+| Clancy, Polka, Coroq, Kelvaroq-Resurrectum, DropItLikeItsHot, mythical-larp, VIne-xmem | ka1qux, tomk134, ParkerMcI (DropItLikeItsHot) and others | GPL-3.0-or-later, as Suspect and PengVIn name them | findings only, read in Suspect and PengVIn |
 
 VIctory Bogdy is offered under version 3 of the GPL only. Code taken from it (the frame warp) is therefore under
 version 3 only here too, and so is a program built with it, whatever "or later" other files say.
@@ -82,6 +84,16 @@ source; our working notes, written before that work, do.
 | A save tried again while another program holds its folder (`LNX_SAVE_RETRY`) | Suspect | that antivirus makes the rename fail, and waiting about a second; our own code |
 | No input method box over the game (`LNX_IME_BLOCK`) | larp-more-better | that the box of a Chinese input method takes the game's keys, and that the window needs none; our own code |
 | A part that is gone is passed over (`LNX_CHILD_GUARD`) | larp-more-better (`crashguard.rs`) | the fault, the two places and the way past them; our own code, with a count of how often it happens |
+| Very busy scenes (`LNX_BUSY_SCENES`) | larp-more-better (`poolfix.rs`); sanleesam, VODKA pull request 3802, by way of Suspect | the larger pools and their limit; what to do when they are full; our own code |
+| An overloaded processor (`LNX_JOB_SLOTS`) | larp-more-better (`jobpool.rs`); mythical-larp, by way of PengVIn; tequila and VODKA (`frame_batch_take.rs`) | the larger pool, 16 as its least, and that waiting gets past an empty one; our own code |
+| Too many visible objects (`LNX_OBJECT_LIST`) | grosterr and sanleesam, VODKA pull requests 96 and 3217 (reported by 0-afk620), by way of Suspect | the two functions and the lists' sizes; our own code, which also counts what other threads are about to add |
+| The title screen (`LNX_TITLE_SEARCH`) | tomk134 (Polka) and ka1qux (Clancy), by way of Suspect | the search, its second reader, and the caller to leave alone; our own code |
+| A broken vehicle list (`LNX_VEHICLE_LIST`) | larp-more-better (`vehfree.rs`) | how the game walks the list; our own code, without its repairs |
+| Interiors and body parts (`LNX_INTERIOR_GUARD`, `LNX_PART_GUARD`) | PengVIn (`x3d_fixes.rs`), the interiors after mythical-larp and VIne-xmem | the places and what to answer; our own code, with a count |
+| A crashed game closes (`LNX_CRASH_CLOSE`) | ParkerMcI (DropItLikeItsHot), by way of Suspect | to end the process from a thread made beforehand; our own code |
+| The phone (`LNX_PHONE_PHOTO`, `LNX_PHONE_LIGHT`) | PengVIn (`photo_flash.rs`, `phone_exposure.rs`) | both faults and their places; our own code, with a longer wait for the flash above 225 FPS |
+| Glass under water (`LNX_WATER_GLASS`) | Kelvaroq-Resurrectum, after Coroq, by way of Suspect | the test and the eight bytes in its place |
+| Mission waits (`LNX_MISSION_WAITS`) | Coroq, by way of Suspect | the question scripts ask and that 60 is the answer; our own code |
 | No stall without a usable playback device (`LNX_AUDIO_UNLOCK`) | larp-more-better (`hooks.rs`, `audio_mix_unlock`) | the leaked lock, the offsets and the way out that gives it back; our own code, and what the log advises |
 | Exact multiply for reflection filters (`LNX_REFLECT_EXACT`) | larp-more-better | which 57 programs these are |
 | Values taken out of a loop (`LNX_UNIFORM_LOOPS`) | VODKA and larp-more-better | comparing with their analysis showed the fault |

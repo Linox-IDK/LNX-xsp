@@ -29,6 +29,7 @@ pub mod rangelock;
 pub mod recguard;
 pub mod rawreflect;
 pub mod childguard;
+pub mod gamefix;
 pub mod audiolock;
 pub mod recset;
 pub mod runtime;

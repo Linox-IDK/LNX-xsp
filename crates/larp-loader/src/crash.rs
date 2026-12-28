@@ -78,14 +78,17 @@ pub fn stop(what: &str) -> ! {
     std::process::abort()
 }
 
+/// The crash log, to add to.
+pub(crate) fn open_log() -> Option<std::fs::File> {
+    std::fs::OpenOptions::new().create(true).append(true).open(LOG.get()?).ok()
+}
+
 fn append_to_log(text: &str) {
     use std::io::Write;
-    let Some(file) = LOG.get() else { return };
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
-    let opened = std::fs::OpenOptions::new().create(true).append(true).open(file);
-    if let Ok(mut f) = opened {
+    if let Some(mut f) = open_log() {
         let _ = write!(f, "unix time {now}, process {}\n{text}\n", std::process::id());
     }
 }
@@ -136,12 +139,12 @@ pub fn crash_lines_from(f: fn(&mut dyn FnMut(String))) {
 pub fn report_crashes() {
     unsafe extern "system" fn filter(info: *const EXCEPTION_POINTERS) -> i32 {
         // SAFETY: the system passes the exception being dispatched.
-        unsafe { report_unhandled(info) };
-        EXCEPTION_CONTINUE_SEARCH
+        unsafe { crate::crash_end::report_and_end(info, None) }
     }
+    crate::crash_end::start();
     // SAFETY: registers handlers that only read the exception they are
     // given; the title's own filter, once it sets one, takes the place of
-    // ours and calls `report_unhandled` first.
+    // ours and goes through `report_and_end` too.
     unsafe {
         AddVectoredExceptionHandler(0, Some(handler));
         SetUnhandledExceptionFilter(Some(filter));
@@ -408,6 +411,11 @@ unsafe extern "system" fn handler(info: *mut EXCEPTION_POINTERS) -> i32 {
     // LNX-xsp: a memory pool asked before it was made: waited for, the title goes on.
     // SAFETY: as above.
     if unsafe { crate::pool_wait::resume(info) } {
+        return -1; // EXCEPTION_CONTINUE_EXECUTION
+    }
+    // LNX-xsp: a batch of jobs without a slot: waited for, too.
+    // SAFETY: as above.
+    if unsafe { crate::job_wait::resume(info) } {
         return -1; // EXCEPTION_CONTINUE_EXECUTION
     }
     // SAFETY: as above.
@@ -773,6 +781,10 @@ pub fn locate(address: usize) -> String {
 }
 
 fn module_of(address: usize) -> Option<String> {
+    // To the system no address at all means our own program; a call through an empty pointer is in none.
+    if address == 0 {
+        return None;
+    }
     let mut module: HMODULE = std::ptr::null_mut();
     // SAFETY: looks up the module containing `address`; no reference taken.
     let found = unsafe {
@@ -994,6 +1006,12 @@ mod clwb_loop_tests {
 
     #[repr(align(16))]
     struct AlignedContext(CONTEXT);
+
+    #[test]
+    fn a_call_through_an_empty_pointer_is_in_no_module() {
+        assert_eq!(locate(0), "0x0");
+        assert!(locate(locate as *const () as usize).contains(".exe+0x"));
+    }
 
     #[test]
     fn clwb_loop_does_not_overflow_near_u64_max() {

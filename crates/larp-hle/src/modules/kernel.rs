@@ -308,16 +308,8 @@ pub extern "system" fn SetUnhandledExceptionFilter(filter: usize) -> usize {
 }
 
 extern "system" fn report_unhandled(info: *const c_void) -> i32 {
-    host::report_unhandled(info);
-    match TITLE_FILTER.load(std::sync::atomic::Ordering::Acquire) {
-        0 => 0, // EXCEPTION_CONTINUE_SEARCH
-        filter => {
-            type Filter = extern "system" fn(*const c_void) -> i32;
-            // SAFETY: the title registered this filter.
-            let filter: Filter = unsafe { std::mem::transmute(filter) };
-            filter(info)
-        }
-    }
+    // The title's own runs for a limited time (`LNX_CRASH_CLOSE`).
+    host::report_unhandled(info, TITLE_FILTER.load(std::sync::atomic::Ordering::Acquire))
 }
 
 /// See [`exit`]; only the current process is logged.
@@ -652,9 +644,12 @@ mod host {
         };
     }
 
-    pub(super) fn report_unhandled(info: *const c_void) {
-        // SAFETY: the system's exception pointers, passed to the filter.
-        unsafe { larp_loader::report_unhandled(info.cast()) };
+    pub(super) fn report_unhandled(info: *const c_void, title: usize) -> i32 {
+        // SAFETY: the title registered this filter (0: none); `info` is the system's, passed to ours.
+        unsafe {
+            let title = std::mem::transmute::<usize, Option<larp_loader::CrashHandler>>(title);
+            larp_loader::report_and_end(info.cast(), title)
+        }
     }
 
     pub(super) fn note_title_output(line: &str) {

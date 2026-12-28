@@ -103,12 +103,13 @@ const MOVED: &[(Group, &[&str])] = &[
         Group::Effects,
         &[
             "lens_flare", "less_bloom", "aim_vignette", "no_vignette", "depth_of_field", "dark_edges", "heat_haze", "luma_sharpen",
-            "vibrance", "motion_blur", "motion_blur_limit", "motion_blur_scale", "sharpen_intensity",
+            "vibrance", "motion_blur", "motion_blur_limit", "motion_blur_scale", "sharpen_intensity", "fix_phone_photo", "fix_phone_light",
         ],
     ),
     (Group::RayTracing, &["ray_tracing", "raw_reflections", "rt_fast_trace", "rt_struct_cache"]),
     (Group::Textures, &["anisotropic_filtering"]),
     (Group::Interface, &["key_icons", "intro_video"]),
+    (Group::Water, &["fix_water_glass"]),
     (Group::Fixes, &["weather_fix"]),
 ];
 
@@ -259,6 +260,9 @@ mod tests {
         assert_eq!(of("compile_threads"), Group::Performance);
         assert_eq!(of("menu_language"), Group::Interface);
         assert_eq!(of("fix_save_newest"), Group::Fixes);
+        assert_eq!(of("fix_busy_scenes"), Group::Fixes);
+        assert_eq!(of("fix_water_glass"), Group::Water);
+        assert_eq!(of("fix_phone_photo"), Group::Effects);
     }
 
     #[test]

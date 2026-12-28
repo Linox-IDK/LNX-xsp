@@ -29,6 +29,8 @@ const OUT_OF_MEMORY: [&str; 5] = ["paging file is too small", "LLVM ERROR: out o
 /// The pager's words (crates/larp-gpu/src/pager.rs).
 const POOL_FULL: &str = "waits for streaming with its pool full";
 const PAUSE_OVER: &str = "the streaming pause is over";
+/// Where the game stops when none of its slots for a batch of work is free (build 1.0.2.1, `LNX_JOB_SLOTS`).
+const NO_JOB_SLOT: &str = "+0x8f67e7";
 
 /// `code`: the exit code, where it is known (else the log's own line of the
 /// exception is read). `log`: the end of play.log. `said`: what the start
@@ -55,6 +57,11 @@ pub fn explain(code: Option<i32>, log: &str, said: &str) -> Option<Reason> {
         0x8000_0003 if pool_was_full(log) => reason(
             "The game ran out of room for textures while loading an area.",
             "Pick a lighter preset. If you lowered the texture budget, set it back to default.",
+            Some("presets"),
+        ),
+        0x8000_0003 if log.split(NO_JOB_SLOT).skip(1).any(|rest| !rest.starts_with(|c: char| c.is_ascii_hexdigit())) => reason(
+            "Your processor could not keep up with the game.",
+            "Close other programs, pick a lighter preset, and leave \"Overloaded processor\" in Fixes on.",
             Some("presets"),
         ),
         0x8000_0003 => reason("The game stopped itself on an internal check.", "Turn the ultrawide mod off, then try Series X.", Some("check")),
@@ -151,6 +158,13 @@ mod tests {
 
     fn fix(code: Option<i32>, log: &str, said: &str) -> Option<&'static str> {
         explain(code, log, said).and_then(|r| r.fix)
+    }
+
+    #[test]
+    fn a_processor_that_fell_behind_is_named() {
+        let log = "larp: unhandled exception: 0x80000003 at xsp.exe+0x8f67e7";
+        assert_eq!(title(Some(STOPPED), log, ""), Some("Your processor could not keep up with the game."));
+        assert_ne!(title(Some(STOPPED), "0x80000003 at xsp.exe+0x8f67e70", ""), Some("Your processor could not keep up with the game."));
     }
 
     #[test]

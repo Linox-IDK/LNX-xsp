@@ -84,7 +84,7 @@ Comments mention numbered "decisions" (0003, 0007). Those documents are not in t
 - `modules/` (32,515): one file per system area. The big ones: `xasync`, `audio`, `dstorage`, `gameinput`, `xmem`, `files`, `xgamesave`.
 - `dstorage/store`: the unpacked textures kept on the drive, 16 GB unless `LARP_DSTORAGE_CACHE_GB` says otherwise.
 - `settings` (2,753): the in-game settings menu.
-- Game patches and guards: `mouselook`, `vehicle`, `firstperson`, `fov`, `childguard`, `audiolock`, `rawreflect`, `rainrange`, `recguard`, `joinwake`, `rangelock`.
+- Game patches and guards: `mouselook`, `vehicle`, `firstperson`, `fov`, `childguard`, `gamefix` (ten more, one table in `gamefix.rs`, a module for each kind), `audiolock`, `rawreflect`, `rainrange`, `recguard`, `joinwake`, `rangelock`.
 - `plugin`: loads one DLL, `mods\Acheron.dll`, if the user has it (`docs/plugins.md`).
 
 ### apps/larp and the rest

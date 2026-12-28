@@ -162,6 +162,7 @@ pub fn run(
     larp_hle::hookguard::start();
     larp_loader::crash_lines_from(larp_hle::hookguard::crash_lines);
     larp_loader::crash_lines_from(larp_hle::childguard::crash_lines);
+    larp_loader::crash_lines_from(larp_hle::gamefix::crash_lines);
     larp_hle::modules::kernel::report_host_aborts();
     larp_hle::runtime::use_console_timers();
     // Every thread's stack when the title stops for good (the stall observer).
@@ -181,6 +182,9 @@ pub fn run(
     // A full recording queue waits for room (`LNX_RECORD_QUEUE=0`: loses the task).
     // SAFETY: as above.
     unsafe { crate::record_queue::install(image.base(), image.info().size_of_image as usize) };
+    // Faults of the game's own, each with its switch (`larp_hle::gamefix`). After the title's arrays have moved.
+    // SAFETY: as above.
+    unsafe { larp_hle::gamefix::install(&hash, image.base()) };
     bvh_builder(&image, &hash)?;
     crate::hooks::constant_uploads(&hash, image.base());
     crate::hooks::capacities(&hash, image.base());

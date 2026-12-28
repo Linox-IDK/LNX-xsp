@@ -355,6 +355,7 @@ fn end_with(code: u32) {
     // The end-of-run summary lines (TerminateProcess runs no exit functions).
     let _ = std::panic::catch_unwind(crate::hookguard::exit_summary);
     crate::childguard::summary();
+    crate::gamefix::summary();
     // Compiled host pipelines kept for the next run.
     larp_gpu::pipeline::save_pipeline_cache();
     // SAFETY: ends this process, as the console ends a suspended title.
