@@ -121,7 +121,7 @@ void comp_main()
         uint _276 = 1428u + _230;
         uint _278 = _276 + _246;
         uint _282 = min(((_278 < _246) ? _276 : _278), 2147483584u) >> 2u;
-        float4 _295 = asfloat(uint4(heap_ByteAddressBuffer(_236).Load<uint>(_282 * 4 + 0), heap_ByteAddressBuffer(_236).Load<uint>((_282 + 1u) * 4 + 0), heap_ByteAddressBuffer(_236).Load<uint>((_282 + 2u) * 4 + 0), heap_ByteAddressBuffer(_236).Load<uint>((_282 + 3u) * 4 + 0)));
+        float4 _295 = asfloat(heap_ByteAddressBuffer(_236).Load4(_282 * 4u));
         float _298 = _295.z;
         float _300 = _295.w;
         uint _301 = 1520u + _230;

@@ -49,6 +49,7 @@ struct SPIRV_Cross_Input
 groupshared uint _92[640];
 
 #include "trace_shadow_rays.hlsli"
+#include "lamp_shadow_byte.hlsli"
 
 uint spvPackHalf2x16(float2 value)
 {
@@ -1116,12 +1117,12 @@ void comp_main()
                             uint _1345 = min(asuint(asfloat(_54.Load<uint>((min((((_119 + 992u) >> 5u) << 2u), 2147483584u) >> 2u) * 4 + 0))), 999999u);
                             uint _1346 = _1330 * 32u;
                             uint _1349 = min(_1346, 2147483584u) >> 2u;
-                            float3 _1360 = asfloat(uint3(heap_srv_raw(_1345).Load<uint>(shifted(_1345, _1349 * 4 + 0)), heap_srv_raw(_1345).Load<uint>(shifted(_1345, (_1349 + 1u) * 4 + 0)), heap_srv_raw(_1345).Load<uint>(shifted(_1345, (_1349 + 2u) * 4 + 0))));
+                            float3 _1360 = asfloat(heap_srv_raw(_1345).Load3(shifted(_1345, _1349 * 4u)));
                             float _1361 = _1360.x;
                             float _1362 = _1360.y;
                             float _1363 = _1360.z;
                             uint _1366 = min((_1346 + 12u), 2147483584u) >> 2u;
-                            float3 _1376 = asfloat(uint3(heap_srv_raw(_1345).Load<uint>(shifted(_1345, _1366 * 4 + 0)), heap_srv_raw(_1345).Load<uint>(shifted(_1345, (_1366 + 1u) * 4 + 0)), heap_srv_raw(_1345).Load<uint>(shifted(_1345, (_1366 + 2u) * 4 + 0))));
+                            float3 _1376 = asfloat(heap_srv_raw(_1345).Load3(shifted(_1345, _1366 * 4u)));
                             float _1377 = _1376.x;
                             uint _1378 = asuint(_1377);
                             float _1379 = _1376.y;
@@ -3031,11 +3032,11 @@ void comp_main()
                                             {
                                                 uint _15036 = min(min((_15029 >> 5u), 606782u), 999999u);
                                                 uint _15039 = min(0u, 2147483584u) >> 2u;
-                                                float2 _15046 = asfloat(uint2(heap_srv_raw(NonUniformResourceIndex(_15036)).Load<uint>(shifted(_15036, _15039 * 4 + 0)), heap_srv_raw(NonUniformResourceIndex(_15036)).Load<uint>(shifted(_15036, (_15039 + 1u) * 4 + 0))));
+                                                float2 _15046 = asfloat(heap_srv_raw(NonUniformResourceIndex(_15036)).Load2(shifted(_15036, _15039 * 4u)));
                                                 uint _15053 = ((asuint(_15046.x) << 4u) & 2097136u) | 12u;
                                                 uint _15061 = asuint(asfloat(heap_srv_raw(NonUniformResourceIndex(_15036)).Load<uint>(shifted(_15036, (min(((_15006 << 2u) + _15053), 2147483584u) >> 2u) * 4 + 0))));
                                                 uint _15066 = min((12u + (32752u & (_15061 >> 17u))), 2147483584u) >> 2u;
-                                                float2 _15073 = asfloat(uint2(heap_srv_raw(NonUniformResourceIndex(_15036)).Load<uint>(shifted(_15036, _15066 * 4 + 0)), heap_srv_raw(NonUniformResourceIndex(_15036)).Load<uint>(shifted(_15036, (_15066 + 1u) * 4 + 0))));
+                                                float2 _15073 = asfloat(heap_srv_raw(NonUniformResourceIndex(_15036)).Load2(shifted(_15036, _15066 * 4u)));
                                                 uint _15086 = (_15053 + (asuint(_15046.y) << 2u)) + ((((asuint(_15073.x) << 2u) & 65536u) | (65535u & asuint(_15073.y))) << 1u);
                                                 uint _15088 = _15086 + (254u & (_15061 << 1u));
                                                 uint _15095 = asuint(asfloat(heap_srv_raw(NonUniformResourceIndex(_15036)).Load<uint>(shifted(_15036, (min((2147483644u & _15088), 2147483584u) >> 2u) * 4 + 0))));
@@ -3071,7 +3072,7 @@ void comp_main()
                                             }
                                             uint _15190 = min(asuint(asfloat(_54.Load<uint>((_2964 >> 2u) * 4 + 0))), 999999u);
                                             uint _15193 = min((_14770 + 28u), 2147483584u) >> 2u;
-                                            float2 _15200 = asfloat(uint2(heap_srv_raw(_15190).Load<uint>(shifted(_15190, _15193 * 4 + 0)), heap_srv_raw(_15190).Load<uint>(shifted(_15190, (_15193 + 1u) * 4 + 0))));
+                                            float2 _15200 = asfloat(heap_srv_raw(_15190).Load2(shifted(_15190, _15193 * 4u)));
                                             uint _15202 = asuint(_15200.x);
                                             uint _15204 = asuint(_15200.y);
                                             uint _15211 = min(min(((_14869 << 5u) >> 5u), 606782u), 999999u);
@@ -3377,7 +3378,7 @@ void comp_main()
                         // translation clamps view slots) is not traced: the ray misses.
                         uint _rsH = asuint(asfloat(heap_srv_raw(_2009).Load<uint>(shifted(_2009, (min((_209 + 96u), 2147483584u) >> 2u) * 4 + 0)))) & 16777215u;
                         ShadowRaysHit _rhH = shadow_rays_miss(asfloat(_2990));
-                        if (_rsH < 606782u)
+                        if (shows_structure(_rsH))
                         {
                             RaytracingAccelerationStructure _rsS = ResourceDescriptorHeap[_rsH];
                             _rhH = shadow_rays_trace(_rsS, float3(asfloat(_2926), asfloat(_2927), asfloat(_2928)), _2968, float3(_2814, _2816, _2818), asfloat(_2990), _rpH, _74);
@@ -3788,11 +3789,11 @@ void comp_main()
                                             {
                                                 uint _8889 = min(min((_8882 >> 5u), 606782u), 999999u);
                                                 uint _8892 = min(0u, 2147483584u) >> 2u;
-                                                float2 _8899 = asfloat(uint2(heap_srv_raw(NonUniformResourceIndex(_8889)).Load<uint>(shifted(_8889, _8892 * 4 + 0)), heap_srv_raw(NonUniformResourceIndex(_8889)).Load<uint>(shifted(_8889, (_8892 + 1u) * 4 + 0))));
+                                                float2 _8899 = asfloat(heap_srv_raw(NonUniformResourceIndex(_8889)).Load2(shifted(_8889, _8892 * 4u)));
                                                 uint _8906 = ((asuint(_8899.x) << 4u) & 2097136u) | 12u;
                                                 uint _8914 = asuint(asfloat(heap_srv_raw(NonUniformResourceIndex(_8889)).Load<uint>(shifted(_8889, (min(((_8859 << 2u) + _8906), 2147483584u) >> 2u) * 4 + 0))));
                                                 uint _8919 = min((12u + (32752u & (_8914 >> 17u))), 2147483584u) >> 2u;
-                                                float2 _8926 = asfloat(uint2(heap_srv_raw(NonUniformResourceIndex(_8889)).Load<uint>(shifted(_8889, _8919 * 4 + 0)), heap_srv_raw(NonUniformResourceIndex(_8889)).Load<uint>(shifted(_8889, (_8919 + 1u) * 4 + 0))));
+                                                float2 _8926 = asfloat(heap_srv_raw(NonUniformResourceIndex(_8889)).Load2(shifted(_8889, _8919 * 4u)));
                                                 uint _8939 = (_8906 + (asuint(_8899.y) << 2u)) + ((((asuint(_8926.x) << 2u) & 65536u) | (65535u & asuint(_8926.y))) << 1u);
                                                 uint _8941 = _8939 + (254u & (_8914 << 1u));
                                                 uint _8948 = asuint(asfloat(heap_srv_raw(NonUniformResourceIndex(_8889)).Load<uint>(shifted(_8889, (min((2147483644u & _8941), 2147483584u) >> 2u) * 4 + 0))));
@@ -3828,7 +3829,7 @@ void comp_main()
                                             }
                                             uint _9043 = min(asuint(asfloat(_54.Load<uint>((_2964 >> 2u) * 4 + 0))), 999999u);
                                             uint _9046 = min((_8621 + 28u), 2147483584u) >> 2u;
-                                            float2 _9053 = asfloat(uint2(heap_srv_raw(_9043).Load<uint>(shifted(_9043, _9046 * 4 + 0)), heap_srv_raw(_9043).Load<uint>(shifted(_9043, (_9046 + 1u) * 4 + 0))));
+                                            float2 _9053 = asfloat(heap_srv_raw(_9043).Load2(shifted(_9043, _9046 * 4u)));
                                             uint _9055 = asuint(_9053.x);
                                             uint _9057 = asuint(_9053.y);
                                             uint _9064 = min(min(((_8722 << 5u) >> 5u), 606782u), 999999u);
@@ -4892,8 +4893,8 @@ void comp_main()
                         precise float _16123 = 0.01587301678955554962158203125f * _16122;
                         float _16126 = (_16122 == 0.0f) ? 0.0f : _16123;
                         precise float _16130 = _16126 * _16126;
-                        _24239 = asuint(0.0039215688593685626983642578125f * float(_16117 & 255u)); // larp: plain visibility round(255 v)
-                        _24240 = asuint(3.0f); // larp: the atlas the light draws read holds plain visibility, no class: a settled history
+                        _24239 = asuint(((_141 & 1u) != 0u) ? 0.0039215688593685626983642578125f * float(_16117 & 255u) : lamp_history(_16117 & 255u));
+                        _24240 = asuint(((_141 & 1u) != 0u) ? 3.0f : lamp_history_age(_16117 & 255u));
                     }
                     else
                     {
@@ -5178,8 +5179,8 @@ void comp_main()
                         precise float _16869 = 0.01587301678955554962158203125f * _16868;
                         float _16871 = (_16868 == 0.0f) ? 0.0f : _16869;
                         precise float _16875 = _16871 * _16871;
-                        _24237 = asuint(0.0039215688593685626983642578125f * float(_16863 & 255u)); // larp: plain visibility round(255 v)
-                        _24238 = asuint(3.0f); // larp: the atlas the light draws read holds plain visibility, no class: a settled history
+                        _24237 = asuint(((_141 & 1u) != 0u) ? 0.0039215688593685626983642578125f * float(_16863 & 255u) : lamp_history(_16863 & 255u));
+                        _24238 = asuint(((_141 & 1u) != 0u) ? 3.0f : lamp_history_age(_16863 & 255u));
                     }
                     else
                     {
@@ -5461,8 +5462,8 @@ void comp_main()
                         precise float _17606 = 0.01587301678955554962158203125f * _17605;
                         float _17608 = (_17605 == 0.0f) ? 0.0f : _17606;
                         precise float _17612 = _17608 * _17608;
-                        _24235 = asuint(0.0039215688593685626983642578125f * float(_17600 & 255u)); // larp: plain visibility round(255 v)
-                        _24236 = asuint(3.0f); // larp: the atlas the light draws read holds plain visibility, no class: a settled history
+                        _24235 = asuint(((_141 & 1u) != 0u) ? 0.0039215688593685626983642578125f * float(_17600 & 255u) : lamp_history(_17600 & 255u));
+                        _24236 = asuint(((_141 & 1u) != 0u) ? 3.0f : lamp_history_age(_17600 & 255u));
                     }
                     else
                     {
@@ -5746,8 +5747,8 @@ void comp_main()
                         precise float _18344 = 0.01587301678955554962158203125f * _18343;
                         float _18346 = (_18343 == 0.0f) ? 0.0f : _18344;
                         precise float _18350 = _18346 * _18346;
-                        _24233 = asuint(0.0039215688593685626983642578125f * float(_18338 & 255u)); // larp: plain visibility round(255 v)
-                        _24234 = asuint(3.0f); // larp: the atlas the light draws read holds plain visibility, no class: a settled history
+                        _24233 = asuint(((_141 & 1u) != 0u) ? 0.0039215688593685626983642578125f * float(_18338 & 255u) : lamp_history(_18338 & 255u));
+                        _24234 = asuint(((_141 & 1u) != 0u) ? 3.0f : lamp_history_age(_18338 & 255u));
                     }
                     else
                     {
@@ -6030,8 +6031,8 @@ void comp_main()
                         precise float _19081 = 0.01587301678955554962158203125f * _19080;
                         float _19083 = (_19080 == 0.0f) ? 0.0f : _19081;
                         precise float _19087 = _19083 * _19083;
-                        _24231 = asuint(0.0039215688593685626983642578125f * float(_19075 & 255u)); // larp: plain visibility round(255 v)
-                        _24232 = asuint(3.0f); // larp: the atlas the light draws read holds plain visibility, no class: a settled history
+                        _24231 = asuint(((_141 & 1u) != 0u) ? 0.0039215688593685626983642578125f * float(_19075 & 255u) : lamp_history(_19075 & 255u));
+                        _24232 = asuint(((_141 & 1u) != 0u) ? 3.0f : lamp_history_age(_19075 & 255u));
                     }
                     else
                     {
@@ -6310,8 +6311,8 @@ void comp_main()
                         precise float _19813 = 0.01587301678955554962158203125f * _19812;
                         float _19815 = (_19812 == 0.0f) ? 0.0f : _19813;
                         precise float _19819 = _19815 * _19815;
-                        _24229 = asuint(0.0039215688593685626983642578125f * float(_19807 & 255u)); // larp: plain visibility round(255 v)
-                        _24230 = asuint(3.0f); // larp: the atlas the light draws read holds plain visibility, no class: a settled history
+                        _24229 = asuint(((_141 & 1u) != 0u) ? 0.0039215688593685626983642578125f * float(_19807 & 255u) : lamp_history(_19807 & 255u));
+                        _24230 = asuint(((_141 & 1u) != 0u) ? 3.0f : lamp_history_age(_19807 & 255u));
                     }
                     else
                     {
@@ -6592,8 +6593,8 @@ void comp_main()
                         precise float _20546 = 0.01587301678955554962158203125f * _20545;
                         float _20548 = (_20545 == 0.0f) ? 0.0f : _20546;
                         precise float _20552 = _20548 * _20548;
-                        _24227 = asuint(0.0039215688593685626983642578125f * float(_20540 & 255u)); // larp: plain visibility round(255 v)
-                        _24228 = asuint(3.0f); // larp: the atlas the light draws read holds plain visibility, no class: a settled history
+                        _24227 = asuint(((_141 & 1u) != 0u) ? 0.0039215688593685626983642578125f * float(_20540 & 255u) : lamp_history(_20540 & 255u));
+                        _24228 = asuint(((_141 & 1u) != 0u) ? 3.0f : lamp_history_age(_20540 & 255u));
                     }
                     else
                     {
@@ -6880,8 +6881,8 @@ void comp_main()
                         precise float _21280 = 0.01587301678955554962158203125f * _21279;
                         float _21282 = (_21279 == 0.0f) ? 0.0f : _21280;
                         precise float _21286 = _21282 * _21282;
-                        _24225 = asuint(3.0f); // larp: the atlas the light draws read holds plain visibility, no class: a settled history
-                        _24226 = asuint(0.0039215688593685626983642578125f * float(_21274 & 255u)); // larp: plain visibility round(255 v)
+                        _24225 = asuint(((_141 & 1u) != 0u) ? 3.0f : lamp_history_age(_21274 & 255u));
+                        _24226 = asuint(((_141 & 1u) != 0u) ? 0.0039215688593685626983642578125f * float(_21274 & 255u) : lamp_history(_21274 & 255u));
                     }
                     else
                     {
@@ -7324,7 +7325,7 @@ void comp_main()
             precise float _22680 = 0.0039215688593685626983642578125f * _22678;
             precise float _22685 = 0.5f + float(_22673 ? _22179 : (_22670 ? _22195 : (_22666 ? _22194 : (_22662 ? _22192 : (_22660 ? _22191 : (_22658 ? _22190 : _22182))))));
             uint _22686 = uint(_22685);
-            _22692 = (((3u < _22686) ? 3u : _22686) << 6u) | uint(mad(63.0f, sqrt((_22678 == 0.0f) ? 0.0f : _22680), 0.5f));
+            _22692 = lamp_pack((_22678 == 0.0f) ? 0.0f : _22680, _22686);
             _22694 = _22663 ? (!_22667) : true;
             if (!_22694)
             {
@@ -7342,7 +7343,7 @@ void comp_main()
                 uint _22751 = (((4u & (~(_141 << 2u))) + 4u) * (_22659 - (_22745 * _22708))) + _423;
                 float _22752 = asfloat(_22692);
                 heap_rwtex2d(min(asuint(asfloat(_54.Load<uint>((_22644 >> 2u) * 4 + 0))), 999999u))[uint2(_22751, _22749)] = _22752.xxxx;
-                heap_rwtex2d(min(asuint(asfloat(_54.Load<uint>((_22649 >> 2u) * 4 + 0))), 999999u))[uint2(_22751, _22749)] = asfloat(uint(mad(255.0f, ((float(asuint(_22752) & 63u) * 0.015873016f) * (float(asuint(_22752) & 63u) * 0.015873016f)), 0.5f))).xxxx; // larp: the light draws' copy as plain visibility round(255 v), as they read it (and as flat tiles are)
+                heap_rwtex2d(min(asuint(asfloat(_54.Load<uint>((_22649 >> 2u) * 4 + 0))), 999999u))[uint2(_22751, _22749)] = asfloat(((_141 & 1u) != 0u) ? uint(mad(255.0f, saturate((_22678 == 0.0f) ? 0.0f : _22680), 0.5f)) : lamp_lit((_22678 == 0.0f) ? 0.0f : _22680, _22686)).xxxx;
             }
             uint _22773 = _22656 + 1u;
             bool _22774 = _22773 == 2u;
@@ -7369,9 +7370,9 @@ void comp_main()
                 uint _22856 = (_22663 && (_22667 && (_22819 <= (_22848 ? (_22845 - _22819) : _22845)))) ? (1u + _22849) : _22849;
                 uint _22860 = (_22856 << 3u) + ((_22656 >> 2u) + _429);
                 uint _22863 = ((((4u & (~(_141 << 2u))) + 4u) * (_22659 - (_22856 * _22819))) + _423) + 1u;
-                float _22864 = asfloat((((3u < _22799) ? 3u : _22799) << 6u) | uint(mad(63.0f, sqrt((_22791 == 0.0f) ? 0.0f : _22793), 0.5f)));
+                float _22864 = asfloat(lamp_pack((_22791 == 0.0f) ? 0.0f : _22793, _22799));
                 heap_rwtex2d(min(asuint(asfloat(_54.Load<uint>((_22644 >> 2u) * 4 + 0))), 999999u))[uint2(_22863, _22860)] = _22864.xxxx;
-                heap_rwtex2d(min(asuint(asfloat(_54.Load<uint>((_22649 >> 2u) * 4 + 0))), 999999u))[uint2(_22863, _22860)] = asfloat(uint(mad(255.0f, ((float(asuint(_22864) & 63u) * 0.015873016f) * (float(asuint(_22864) & 63u) * 0.015873016f)), 0.5f))).xxxx; // larp: the light draws' copy as plain visibility round(255 v), as they read it (and as flat tiles are)
+                heap_rwtex2d(min(asuint(asfloat(_54.Load<uint>((_22649 >> 2u) * 4 + 0))), 999999u))[uint2(_22863, _22860)] = asfloat(((_141 & 1u) != 0u) ? uint(mad(255.0f, saturate((_22791 == 0.0f) ? 0.0f : _22793), 0.5f)) : lamp_lit((_22791 == 0.0f) ? 0.0f : _22793, _22799)).xxxx;
             }
             uint _22885 = _22773 + 1u;
             bool _22886 = _22885 == 3u;
@@ -7397,9 +7398,9 @@ void comp_main()
                 uint _22965 = (_22663 && (_22667 && (_22928 <= (_22957 ? (_22954 - _22928) : _22954)))) ? (1u + _22958) : _22958;
                 uint _22969 = (_22965 << 3u) + ((_22656 >> 2u) + _429);
                 uint _22972 = ((((4u & (~(_141 << 2u))) + 4u) * (_22659 - (_22965 * _22928))) + _423) + 2u;
-                float _22973 = asfloat((((3u < _22908) ? 3u : _22908) << 6u) | uint(mad(63.0f, sqrt((_22901 == 0.0f) ? 0.0f : _22903), 0.5f)));
+                float _22973 = asfloat(lamp_pack((_22901 == 0.0f) ? 0.0f : _22903, _22908));
                 heap_rwtex2d(min(asuint(asfloat(_54.Load<uint>((_22644 >> 2u) * 4 + 0))), 999999u))[uint2(_22972, _22969)] = _22973.xxxx;
-                heap_rwtex2d(min(asuint(asfloat(_54.Load<uint>((_22649 >> 2u) * 4 + 0))), 999999u))[uint2(_22972, _22969)] = asfloat(uint(mad(255.0f, ((float(asuint(_22973) & 63u) * 0.015873016f) * (float(asuint(_22973) & 63u) * 0.015873016f)), 0.5f))).xxxx; // larp: the light draws' copy as plain visibility round(255 v), as they read it (and as flat tiles are)
+                heap_rwtex2d(min(asuint(asfloat(_54.Load<uint>((_22649 >> 2u) * 4 + 0))), 999999u))[uint2(_22972, _22969)] = asfloat(((_141 & 1u) != 0u) ? uint(mad(255.0f, saturate((_22901 == 0.0f) ? 0.0f : _22903), 0.5f)) : lamp_lit((_22901 == 0.0f) ? 0.0f : _22903, _22908)).xxxx;
             }
             _22994 = _22885 + 1u;
             bool _22995 = _22994 == 3u;
@@ -7425,9 +7426,9 @@ void comp_main()
                 uint _23074 = (_22663 && (_22667 && (_23037 <= (_23066 ? (_23063 - _23037) : _23063)))) ? (1u + _23067) : _23067;
                 uint _23078 = (_23074 << 3u) + ((_22656 >> 2u) + _429);
                 uint _23081 = ((((4u & (~(_141 << 2u))) + 4u) * (_22659 - (_23074 * _23037))) + _423) + 3u;
-                float _23082 = asfloat((((3u < _23017) ? 3u : _23017) << 6u) | uint(mad(63.0f, sqrt((_23010 == 0.0f) ? 0.0f : _23012), 0.5f)));
+                float _23082 = asfloat(lamp_pack((_23010 == 0.0f) ? 0.0f : _23012, _23017));
                 heap_rwtex2d(min(asuint(asfloat(_54.Load<uint>((_22644 >> 2u) * 4 + 0))), 999999u))[uint2(_23081, _23078)] = _23082.xxxx;
-                heap_rwtex2d(min(asuint(asfloat(_54.Load<uint>((_22649 >> 2u) * 4 + 0))), 999999u))[uint2(_23081, _23078)] = asfloat(uint(mad(255.0f, ((float(asuint(_23082) & 63u) * 0.015873016f) * (float(asuint(_23082) & 63u) * 0.015873016f)), 0.5f))).xxxx; // larp: the light draws' copy as plain visibility round(255 v), as they read it (and as flat tiles are)
+                heap_rwtex2d(min(asuint(asfloat(_54.Load<uint>((_22649 >> 2u) * 4 + 0))), 999999u))[uint2(_23081, _23078)] = asfloat(((_141 & 1u) != 0u) ? uint(mad(255.0f, saturate((_23010 == 0.0f) ? 0.0f : _23012), 0.5f)) : lamp_lit((_23010 == 0.0f) ? 0.0f : _23012, _23017)).xxxx;
             }
             uint _22657 = _22994 + 1u;
             uint _22655 = _22654 + 1u;

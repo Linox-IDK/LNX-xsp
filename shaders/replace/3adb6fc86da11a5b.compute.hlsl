@@ -153,7 +153,7 @@ void comp_main()
         uint _187 = _144 * 12u;
         uint _189 = _187 + _179;
         uint _193 = min(((_189 < _179) ? _187 : _189), 2147483584u) >> 2u;
-        float3 _204 = asfloat(uint3(heap_ByteAddressBuffer(_168).Load<uint>(_193 * 4 + 0), heap_ByteAddressBuffer(_168).Load<uint>((_193 + 1u) * 4 + 0), heap_ByteAddressBuffer(_168).Load<uint>((_193 + 2u) * 4 + 0)));
+        float3 _204 = asfloat(heap_ByteAddressBuffer(_168).Load3(_193 * 4u));
         uint _206 = asuint(_204.x);
         float _207 = _204.y;
         uint _208 = asuint(_207);
@@ -281,7 +281,7 @@ void comp_main()
                 bool _516 = (_513 >> 31u) != 0u;
                 uint _521 = min((_516 ? 606783u : _513), 999999u);
                 uint _526 = min(((_516 ? (_513 << 4u) : 0u) + 272u), 2147483584u) >> 2u;
-                float4 _539 = asfloat(uint4(heap_ByteAddressBuffer(_521).Load<uint>(_526 * 4 + 0), heap_ByteAddressBuffer(_521).Load<uint>((_526 + 1u) * 4 + 0), heap_ByteAddressBuffer(_521).Load<uint>((_526 + 2u) * 4 + 0), heap_ByteAddressBuffer(_521).Load<uint>((_526 + 3u) * 4 + 0)));
+                float4 _539 = asfloat(heap_ByteAddressBuffer(_521).Load4(_526 * 4u));
                 float _540 = _539.x;
                 precise float _544 = _539.y - _540;
                 float _547 = mad(_544, clamp(mad(_502, _539.z, _539.w), 0.0f, 1.0f), _540);
@@ -870,13 +870,16 @@ void comp_main()
                                         if (_q1_traced)
                                         {
                                             _q1_hit = _q1.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
-                                            _q1_t = _q1.CommittedRayT();
-                                            _q1_front = _q1.CommittedTriangleFrontFace();
-                                            _q1_bary = _q1.CommittedTriangleBarycentrics();
-                                            _q1_contribution = _q1_hit ? _q1.CommittedInstanceContributionToHitGroupIndex() : 0u;
-                                            _q1_instance_index = _q1_hit ? _q1.CommittedInstanceIndex() : 0u;
-                                            _q1_geometry = _q1_hit ? (_q1.CommittedGeometryIndex() << 8u) : 0u;
-                                            _q1_primitive = _q1_hit ? _q1.CommittedPrimitiveIndex() : 0u;
+                                            if (_q1_hit)
+                                            {
+                                                _q1_t = _q1.CommittedRayT();
+                                                _q1_front = _q1.CommittedTriangleFrontFace();
+                                                _q1_bary = _q1.CommittedTriangleBarycentrics();
+                                                _q1_contribution = _q1_hit ? _q1.CommittedInstanceContributionToHitGroupIndex() : 0u;
+                                                _q1_instance_index = _q1_hit ? _q1.CommittedInstanceIndex() : 0u;
+                                                _q1_geometry = _q1_hit ? (_q1.CommittedGeometryIndex() << 8u) : 0u;
+                                                _q1_primitive = _q1_hit ? _q1.CommittedPrimitiveIndex() : 0u;
+                                            }
                                         }
                                         _4505 = _2730;
                                         _4506 = _q1_count;
@@ -1343,7 +1346,10 @@ void comp_main()
                                     if (_q2_traced)
                                     {
                                         _q2_hit = _q2.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
-                                        _q2_t = _q2.CommittedRayT();
+                                        if (_q2_hit)
+                                        {
+                                            _q2_t = _q2.CommittedRayT();
+                                        }
                                     }
                                     _7758 = _q2_hit ? asuint(_q2_t) : 1176256512u;
                                     _7759 = _6529;
@@ -1535,7 +1541,10 @@ void comp_main()
                                         if (_q3_traced)
                                         {
                                             _q3_hit = _q3.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
-                                            _q3_t = _q3.CommittedRayT();
+                                            if (_q3_hit)
+                                            {
+                                                _q3_t = _q3.CommittedRayT();
+                                            }
                                         }
                                         _10619 = _q3_hit ? asuint(_q3_t) : 1176256512u;
                                         _10620 = _9390;

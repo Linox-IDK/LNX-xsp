@@ -109,7 +109,7 @@ void comp_main()
     bool _104 = (_100 >> 31u) != 0u;
     uint _109 = min((_104 ? 606783u : _100), 999999u);
     uint _114 = min((_104 ? (_100 << 4u) : 0u), 2147483584u) >> 2u;
-    float4 _127 = asfloat(uint4(heap_ByteAddressBuffer(_109).Load<uint>(_114 * 4 + 0), heap_ByteAddressBuffer(_109).Load<uint>((_114 + 1u) * 4 + 0), heap_ByteAddressBuffer(_109).Load<uint>((_114 + 2u) * 4 + 0), heap_ByteAddressBuffer(_109).Load<uint>((_114 + 3u) * 4 + 0)));
+    float4 _127 = asfloat(heap_ByteAddressBuffer(_109).Load4(_114 * 4u));
     float _128 = _127.x;
     uint _135 = _78.x;
     uint4 _138 = asuint(_46_m0[2u]);

@@ -261,6 +261,16 @@ translation over the wave's textures (the console compiler's loop that serves on
 Others started from the translation without an entry, its walks left in: the starting point of a replacement
 converted by hand, as `6d7fe7745ab9c6d8`'s was.
 
+## Rules that tests hold
+
+`replacement_guards` in `crates/larp-gpu/src/shader_replace.rs` reads every file here:
+
+- What a ray query says of its committed triangle (`CommittedRayT`, `CommittedInstanceIndex`, ...) is read inside a test
+  of `CommittedStatus() == COMMITTED_TRIANGLE_HIT`. Read of a miss it is undefined, and AMD's RDNA 4 driver crashes.
+- A structure picked from the view heap is traced only `if (shows_structure(slot))` (`trace_shadow_rays.hlsli`).
+- Dwords that lie together are read together: `Load3(at)`, not three `Load<uint>`. The SPIRV-Cross text has them apart.
+- The two lamp shadow atlases have their bytes from `lamp_shadow_byte.hlsli` alone, writers and readers alike.
+
 ## Compiling
 
 The program's build compiles this folder into `target/shader-replace/` and copies the `.views` declarations

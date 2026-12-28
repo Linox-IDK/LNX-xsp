@@ -79,6 +79,12 @@ source; our working notes, written before that work, do.
 | Textures discarded read zero (`LNX_ALIAS_ZERO`, `LNX_ALIAS_ZERO_MIPS`) | larp-more-better and VIctory Bogdy; Bogdy's notice credits larp #6026 and #6271 (aptenstudio, yahiake, mihalij and another) | that such textures must read zero, and mip by mip |
 | Which of them need it | PengVIn | its measurements of each class of texture |
 | A memory pool asked too early is waited for (`LNX_POOL_WAIT`) | paales (Darner `94172d25ee`, reported by trustno1-coder), by way of Vodka Continued 1.1.3 | the fault, the place and that waiting gets past it; our own code |
+| Fewer stops where two halves of a console wave swap values (`LARP_SWAP_STOPS`) | larp-more-better and Vodka | that the stops around these swaps can be left out in part; here a pass of our own that proves it for each one |
+| Lamp shadows whose age is kept in the lighting's own picture | DexterZoo (JaxeMaster/Jaxe pull 364) | that the readers need the age; the byte's layout is ours |
+| No question about the triangle of a ray that missed (AMD RDNA 4) | slashkeyvalue (vodka-rdna), ddxsuperman, FrancescoGrazioso and Vados2343, by way of Vodka Continued | the crash and its cause |
+| Only slots marked as structures are traced (AMD RDNA 2) | larp-amd, by way of Vodka Continued | the mark and the check |
+| Lamp shadow rays: reads joined, one look-up a view | ZerefDragnee1l (larpcity/larp pull 3765), by way of Vodka Continued | that it is worth doing there; written anew, and done in the other replacements too |
+| Differences between neighbouring pixels stay in their loop | Nik1313132 (Vodka pull 4695) | the fault |
 | Cap on the particle sprites' dispatches (`LNX_PARTICLE_CAP`) | Vodka Continued (its issue 17, the fix by samblian) | which program ends in a driver crash during explosions, and that it must be held whether run directly or indirectly; our own code |
 | No Sticky Keys question over the game (`LNX_STICKY_KEYS`) | Coroq, by way of Suspect | to turn the three shortcuts off while the game is in front, leave features in use alone, and repair what a killed game left; our own code, watching the window in front |
 | A save tried again while another program holds its folder (`LNX_SAVE_RETRY`) | Suspect | that antivirus makes the rename fail, and waiting about a second; our own code |

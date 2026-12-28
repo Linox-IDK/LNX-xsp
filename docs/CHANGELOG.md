@@ -5,6 +5,9 @@
 Not tried on Windows or in the game.
 
 ### Changed
+- **Shaders are built again once after this update.** The first start takes as long as the very first one did. The old shaders are not used any more.
+- Shaders, NVIDIA cards: a thread group waits for itself less often. The console runs 64 lanes at once and NVIDIA 32, so the two halves swap values, with three waits each time where often one is enough. How many FPS it gives is not measured. `LARP_SWAP_STOPS=0` turns it off (that builds shaders again).
+- Shaders, all cards: 63 of our replacement shaders read values that lie together in one go, not one by one (2,560 places). In the ray-traced lamp shadows, each see-through leaf, fence or hair card a ray meets costs about a third of the reads it did. The results are the same; the FPS gain is not measured.
 - A new settings file caps the frame rate at 60, not 30. A file that exists keeps what it says.
 - FPS mode reworked. It now shortens the draw distance (objects and grass): 80 % when on, 65 % at max, as a share of your own setting. Cars are split in two: on keeps 55 % of the traffic and 40 % of the parked cars (both 60 % before), max 35 % and 20 % (40 %). Max also lowers fog and light shafts and tessellation, to take work off the graphics card, and hides more small objects. People are as before. FPS mode is on by default, so this changes how a new start looks.
 - Launcher: the warnings claim less. The one about driver 621 is only for 621, not for every later driver, says it comes from crash reports, and no longer names a version to go back to. The processor warning names what is missing instead of always AVX2. One stick of RAM is still Extreme, with calmer words. The frame generation one says it looks at the main screen.
@@ -23,6 +26,9 @@ Not tried on Windows or in the game.
 - Every fix of the list below has its own row in the settings (F10 and the launcher), on unless you turn it off.
 
 ### Fixed
+- Ray-traced lamp shadows (Medium and higher): dark patches stayed behind moving people and cars, and half lit places could turn into black blocks. The shaders that write and read these shadows disagreed on what one byte means. Not seen in the game yet.
+- AMD RX 9000: a ray that hits nothing is no longer asked which triangle it hit, which that driver answers with a crash. AMD RX 6000: a lamp's shadow ray is not traced through something that is no ray tracing structure, which could hang the card in the first frames. Neither tried on such a card.
+- Shaders: the difference between neighbouring pixels could be worked out in the wrong place when a loop asked for it, which can show as wrong texture detail.
 - Faults of the game's own that end it on a PC (build 1.0.2.1 only; none of them confirmed here in the game):
   - Very busy scenes: room for 40,000 draw records, not 20,000, and no crash when those are all in use (`LNX_BUSY_SCENES`).
   - An overloaded processor: four times the slots for the game's work, at least 16, and a wait instead of a crash when all are taken (`LNX_JOB_SLOTS`).
@@ -37,7 +43,7 @@ Not tried on Windows or in the game.
 - The crash report called a jump to address 0 a place in our own program. It now says `0x0`.
 - A crash some seconds after starting (`0x80000003`), when the game asks one of its memory pools before the pool is there: the game now waits for it (`LNX_POOL_WAIT=0` leaves it as it was; build 1.0.2.1 only). The finding is paales' (Darner), by way of Vodka Continued; not confirmed here in the game.
 - A shader that cannot be written to the shader cache (a full disk) is used all the same. Before, it failed.
-- The shader cache is kept through edits to its own code, and after the translator's next change also through edits to comments. Nobody has to build shaders again for this version.
+- The shader cache is kept through edits to its own code and to the translator's comments, so later versions make you build shaders less often. This version still does, once (see Changed).
 - The launcher and the log's last block blamed the graphics driver whenever something ended the game at once (`0xC0000409`), and said the card was reset whenever any step on it failed (`0x887A0005`). They now read the log: an error of the program's own, video memory that ran out and a real reset are told apart, and where nothing says what it was, nobody is blamed.
 - Five places ended the game without a word when a hook lost its way back. They now write why to the log and the crash log, and give Windows' Sticky Keys shortcuts back first.
 - The `memory:` line in the log: a look that Windows did not answer counted as 0 and showed billions of page faults. It is now `unknown`, as is any other figure that is not known.

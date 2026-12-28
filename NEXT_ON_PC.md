@@ -99,7 +99,7 @@ Same branch. Unit tested only; the crash fix also against a real breakpoint unde
 
 Same branch. Unit tested only (under Wine), the start script's words with PowerShell on Linux.
 
-- Shaders must NOT build again when coming from 2.1.0, 2.1.1 or 2.2.0-pre1. If they do, the key changed: say so before a release.
+- Shaders build again once now (the shader changes below). From then on an edit to the cache's own code, or to a comment, must not start another build.
 - Check this PC: your card is listed once with the right driver, and no note about several versions. If a driver was updated over an old one, look whether the note shows up for no reason.
 - Check this PC still says "No file is marked as downloaded" on a clean folder, and finds the mark on an unzipped download.
 - `memory:` lines in `play.log` have numbers, not `unknown`.
@@ -122,6 +122,15 @@ Same branch. Every fix was run on stand-in code under Wine, with the game's own 
 - Take a phone photo at 60 FPS and more (day and night), with and without flash of the shutter: no white veil, and the photo comes at once. Phone up and away against a dark and a bright scene: no jump.
 - Camera under water looking at a window or a boat's glass. A mission with a timed wait, without a frame limit.
 - Crash on purpose only if it happens anyway: the game must be gone 15 seconds after the report, with `crashes.log` and the dump complete.
+
+## Not on `main` yet: the shader changes
+
+Same branch. **The first start builds every shader again**; let it finish before judging FPS. Tested under Wine and on random data, never on a card.
+
+- NVIDIA, the main one: the same drive with `LARP_SWAP_STOPS=1` (as it is) and `0`. Each change builds shaders again. Compare average and 1% low, and card use. At the end `play.log` says `fewer stops in compute shaders ... programs=.. written=.. left=..`. If the picture breaks (blocks, flicker, noise in lighting) and `0` cures it, turn it off by default (`swap_stops` in `emit/mod.rs`) and note the scene.
+- Ray-traced local shadows at Medium and High, at night under street lamps: people and cars walk and drive through the light. No dark patch may stay behind them, no black blocks at the soft edges. Also a lamp behind leaves and a fence.
+- The rest of the lighting, reflections and glass once at night and once by day: 66 replacement shaders were touched, all to give the same picture as before.
+- A tester with an RX 9000 and one with an RX 6000: does it start and stay up with ray tracing on?
 
 ## Else worth a look
 

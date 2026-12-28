@@ -12,7 +12,7 @@ For whoever works on this next, the session on the main PC included: what each p
 - **Unpushed work on the main PC:** commit it to its own branch before updating `main`.
 - **`docs/` is the live website.** GitHub Pages publishes it from the branch picked in Settings > Pages (being moved to `main`), so treat any push of `docs/` as publishing it.
 - **Game build supported:** 1.0.2.1 (BLAKE3 starts `b99f876b74d4a77f`). Patches of the game's code check the hash and the bytes first. Keep it that way.
-- **Shader rebuilds:** the translator's sources (`larp_shader::sources`) are part of the shader cache's key. The first edit to any of them, a comment included, makes every player build shaders again (about half an hour): until then the key is the one releases 2.1.0 to 2.2.0-pre1 made. After that first edit only code counts, not comments or empty lines. `crates/larp-gpu/src/shader_cache.rs` can be edited freely; raise its `ENTRY` when a kept shader is stored or made differently. Gather translator changes and ship them together.
+- **Shader rebuilds:** the translator's sources (`larp_shader::sources`) are part of the shader cache's key. An edit to their code makes every player build shaders again (about half an hour); comments and empty lines do not count. The next version does so once: its key is not the one releases 2.1.0 to 2.2.0-pre1 made. `crates/larp-gpu/src/shader_cache.rs` can be edited freely; raise its `ENTRY` when a kept shader is stored or made differently. Gather translator changes and ship them together.
 - **No game files, keys or private paths in the repository.**
 - Many files use CRLF line endings. Keep what a file has.
 
@@ -77,7 +77,7 @@ Comments mention numbered "decisions" (0003, 0007). Those documents are not in t
 
 ### larp-shader
 
-`emit` (53,025) writes the PC shaders, with per-shader fixes under `emit/by_hash`. Before it: `gfx10` (the console's machine code), `ir`, `resource`, `structure`, `fold`, `native`. Replacement shaders are in `shaders/`. A change here makes every player build shaders again, except data-only entries under `emit/by_hash`.
+`emit` (53,025) writes the PC shaders, with per-shader fixes under `emit/by_hash`. Before it: `gfx10` (the console's machine code), `ir`, `resource`, `structure`, `fold`, `native`. `emit/bitcode` is the shader's output and its optimiser: `opt` (clean-up), `loops`, `pairs` (two 32-lane halves of a console wave) and `swaps` (fewer stops between them). Replacement shaders are in `shaders/`. A change here makes every player build shaders again, except data-only entries under `emit/by_hash`.
 
 ### larp-hle
 

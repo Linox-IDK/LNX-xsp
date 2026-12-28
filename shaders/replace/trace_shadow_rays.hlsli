@@ -47,6 +47,13 @@ float4 table_cbv(uint e, uint row)
 // view from the heap, except where the sum passes 2^32, as the translation does.
 ByteAddressBuffer view_shifts : register(t253, space1);
 uint shifted(uint slot, uint off) { uint s = view_shifts.Load<uint>(min(slot, 2097151u) * 4); uint b = off + s; return b < s ? off : b; }
+// Whether view heap slot `slot` shows a host ray-tracing structure: the layer writes this mark as such a
+// slot's dword of the table, and no other (larp_shader::emit::SHIFT_STRUCTURE). A light record may name a
+// slot that shows something else or nothing yet; tracing its bytes as a structure is undefined, and AMD's
+// RDNA 2 follows them as addresses: the card faults or hangs. The ray then finds nothing.
+static const uint TITLE_SLOTS = 606782u;
+static const uint SHIFT_STRUCTURE = 0x80u;
+bool shows_structure(uint slot) { return slot < TITLE_SLOTS && view_shifts.Load<uint>(slot * 4u) == SHIFT_STRUCTURE; }
 ByteAddressBuffer heap_srv_raw(uint i) { ByteAddressBuffer r = ResourceDescriptorHeap[i]; return r; }
 RWByteAddressBuffer heap_uav_raw(uint i) { RWByteAddressBuffer r = ResourceDescriptorHeap[i]; return r; }
 Texture2D<float4> heap_tex2d(uint i) { Texture2D<float4> r = ResourceDescriptorHeap[i]; return r; }
@@ -62,6 +69,31 @@ uint2 spvTextureSize(Texture2D<float4> Tex, uint Level, out uint Param)
     Tex.GetDimensions(Level, ret.x, ret.y, Param);
     return ret;
 }
+
+// A raw view from the heap with the bytes it begins early by, looked up once for all the reads through it.
+// `raw_dword`s take byte offsets the caller keeps below 2^32 - 256 (every one here is capped at 2^31), so the
+// sum never wraps and needs no test. Dwords that lie together are read together: the card fetches up to four
+// at the price of one.
+struct RawView
+{
+    ByteAddressBuffer bytes;
+    uint start;
+};
+RawView raw_view(uint slot)
+{
+    RawView v = { ResourceDescriptorHeap[slot], view_shifts.Load<uint>(min(slot, 2097151u) * 4u) };
+    return v;
+}
+// (a slot that differs from lane to lane)
+RawView raw_view_each(uint slot)
+{
+    RawView v = { ResourceDescriptorHeap[NonUniformResourceIndex(slot)], view_shifts.Load<uint>(min(slot, 2097151u) * 4u) };
+    return v;
+}
+uint raw_dword(RawView v, uint at) { return v.bytes.Load(v.start + at); }
+uint2 raw_dword2(RawView v, uint at) { return v.bytes.Load2(v.start + at); }
+uint3 raw_dword3(RawView v, uint at) { return v.bytes.Load3(v.start + at); }
+uint4 raw_dword4(RawView v, uint at) { return v.bytes.Load4(v.start + at); }
 
 // What the pass gives every candidate of one lane's ray (the program's registers, set before the walk).
 struct ShadowRaysPass
@@ -116,7 +148,8 @@ uint shadow_rays_body_at(ShadowRaysCandidate c, ShadowRaysPass p, SamplerState s
     uint _10278 = _10272 + _10176; // r (0x250C)
     uint _10280 = ((16777215u & _10174) >> 20u) & 15u;
     uint _10316 = _10278 * 116u;
-    uint _10329 = asuint(asfloat(heap_srv_raw(p.records).Load<uint>(shifted(p.records, (min(_10316, 2147483584u) >> 2u) * 4 + 0)))); // R[r] +0 (0x2524)
+    RawView records = raw_view(p.records);
+    uint _10329 = asuint(asfloat(raw_dword(records, _10316))); // R[r] +0 (0x2524)
     uint _10331 = 16777215u & c.instance_id; // instance +48 & 0xFFFFFF (0x2518)
     uint _10336 = (((_10331 >> 7u) & 131071u) << 4u) | _10280;
     // The owner match (0x2510-0x2574).
@@ -132,7 +165,6 @@ uint shadow_rays_body_at(ShadowRaysCandidate c, ShadowRaysPass p, SamplerState s
         return 0u;
     }
     uint _11554 = _10176;
-    uint _11555 = _10278;
     uint _11558 = _10329;
     // Registers the body writes and the walk carries between candidates; nothing reads them after it.
     uint _11559 = 0u;
@@ -144,44 +176,46 @@ uint shadow_rays_body_at(ShadowRaysCandidate c, ShadowRaysPass p, SamplerState s
     uint _16156;
     if (0u == (245760u & _11558))
     {
-        uint _11569 = p.records;
         uint _12612;
         uint _12613;
         uint _12614;
-        if (0.0f < asfloat(heap_srv_raw(_11569).Load<uint>(shifted(_11569, (min(((_11555 * 116u) + 84u), 2147483584u) >> 2u) * 4 + 0))))
+        float alpha_least = asfloat(raw_dword(records, _10316 + 84u));
+        if (0.0f < alpha_least)
         {
             uint _11674 = c.geometry; // triangle +48 >> 8, through instance +60: CandidateGeometryIndex
             uint _11680 = p.records;
             uint _11682 = (_11674 + _11554) * 116u;
-            uint _11689 = asuint(asfloat(heap_srv_raw(_11680).Load<uint>(shifted(_11680, (min(_11682, 2147483584u) >> 2u) * 4 + 0))));
+            uint _11689 = _11558; // (the same dword: _11682 is _10316)
             uint _12607;
             uint _12608;
             uint _12609;
             if (0u == (245760u & _11689))
             {
                 uint _11798 = c.primitive; // triangle +52 / +56 by the pointer's kind (0x3538): CandidatePrimitiveIndex
-                uint _11804 = p.records;
+                uint4 r4 = raw_dword4(records, _11682 + 4u); // R[r] +4, +8, +12, +16
                 precise float _11805 = 1.0f - c.i;
                 precise float _11829 = _11805 - c.j;
-                uint _11832 = min(min(((asuint(asfloat(heap_srv_raw(_11804).Load<uint>(shifted(_11804, (min((_11682 + 12u), 2147483584u) >> 2u) * 4 + 0)))) << 5u) >> 5u), 606782u), 999999u);
-                uint _11835 = min(0u, 2147483584u) >> 2u;
-                float2 _11842 = asfloat(uint2(heap_srv_raw(NonUniformResourceIndex(_11832)).Load<uint>(shifted(_11832, _11835 * 4 + 0)), heap_srv_raw(NonUniformResourceIndex(_11832)).Load<uint>(shifted(_11832, (_11835 + 1u) * 4 + 0))));
+                uint _11832 = min(min(((r4.z << 5u) >> 5u), 606782u), 999999u);
+                RawView indices = raw_view_each(_11832);
+                float2 _11842 = asfloat(raw_dword2(indices, 0u));
                 uint _11849 = ((asuint(_11842.x) << 4u) & 2097136u) | 12u;
-                uint _11857 = asuint(asfloat(heap_srv_raw(NonUniformResourceIndex(_11832)).Load<uint>(shifted(_11832, (min(((_11798 << 2u) + _11849), 2147483584u) >> 2u) * 4 + 0))));
+                uint _11857 = raw_dword(indices, (min(((_11798 << 2u) + _11849), 2147483584u) >> 2u) * 4u);
                 uint _11862 = min((12u + (32752u & (_11857 >> 17u))), 2147483584u) >> 2u;
-                float2 _11869 = asfloat(uint2(heap_srv_raw(NonUniformResourceIndex(_11832)).Load<uint>(shifted(_11832, _11862 * 4 + 0)), heap_srv_raw(NonUniformResourceIndex(_11832)).Load<uint>(shifted(_11832, (_11862 + 1u) * 4 + 0))));
+                float2 _11869 = asfloat(raw_dword2(indices, _11862 * 4u));
                 uint _11882 = (_11849 + (asuint(_11842.y) << 2u)) + ((((asuint(_11869.x) << 2u) & 65536u) | (65535u & asuint(_11869.y))) << 1u);
                 uint _11884 = _11882 + (254u & (_11857 << 1u));
-                uint _11891 = asuint(asfloat(heap_srv_raw(NonUniformResourceIndex(_11832)).Load<uint>(shifted(_11832, (min((2147483644u & _11884), 2147483584u) >> 2u) * 4 + 0))));
+                uint _11891 = raw_dword(indices, (min((2147483644u & _11884), 2147483584u) >> 2u) * 4u);
                 uint _11898 = _11882 + (254u & (_11857 >> 6u));
                 uint _11900 = (1u == (1u & (_11884 >> 1u))) ? (_11891 >> 16u) : (65535u & _11891);
-                uint _11907 = asuint(asfloat(heap_srv_raw(NonUniformResourceIndex(_11832)).Load<uint>(shifted(_11832, (min((2147483644u & _11898), 2147483584u) >> 2u) * 4 + 0))));
+                uint _11907 = raw_dword(indices, (min((2147483644u & _11898), 2147483584u) >> 2u) * 4u);
                 uint _11914 = _11882 + (254u & (_11857 >> 13u));
-                uint _11923 = asuint(asfloat(heap_srv_raw(NonUniformResourceIndex(_11832)).Load<uint>(shifted(_11832, (min((2147483644u & _11914), 2147483584u) >> 2u) * 4 + 0))));
+                uint _11923 = raw_dword(indices, (min((2147483644u & _11914), 2147483584u) >> 2u) * 4u);
                 uint _11932 = (1u == (1u & (_11914 >> 1u))) ? (_11923 >> 16u) : (65535u & _11923);
-                bool _11933 = 1u == (1u & (asuint(asfloat(heap_srv_raw(_11804).Load<uint>(shifted(_11804, (min((_11682 + 4u), 2147483584u) >> 2u) * 4 + 0)))) >> 6u));
-                uint _11938 = min(min(((asuint(asfloat(heap_srv_raw(_11804).Load<uint>(shifted(_11804, (min((_11682 + 16u), 2147483584u) >> 2u) * 4 + 0)))) << 5u) >> 5u), 606782u), 999999u);
-                uint _11944 = asuint(asfloat(heap_srv_raw(NonUniformResourceIndex(_11938)).Load<uint>(shifted(_11938, (12u >> 2u) * 4 + 0))));
+                bool _11933 = 1u == (1u & (r4.x >> 6u));
+                uint _11938 = min(min(((r4.w << 5u) >> 5u), 606782u), 999999u);
+                RawView vertices = raw_view_each(_11938);
+                uint4 v4 = raw_dword4(vertices, 4u); // the header: +4, +8, +12, +16
+                uint _11944 = v4.z;
                 uint _11946 = _11944 >> 3u;
                 uint _11947 = 15u & _11944;
                 uint _11948 = 33554428u & (_11944 >> 7u);
@@ -194,7 +228,7 @@ uint shadow_rays_body_at(ShadowRaysCandidate c, ShadowRaysPass p, SamplerState s
                 if (_11950)
                 {
                     uint _11958 = min(_11956, 2147483584u) >> 2u;
-                    float2 _11965 = asfloat(uint2(heap_srv_raw(NonUniformResourceIndex(_11938)).Load<uint>(shifted(_11938, _11958 * 4 + 0)), heap_srv_raw(NonUniformResourceIndex(_11938)).Load<uint>(shifted(_11938, (_11958 + 1u) * 4 + 0))));
+                    float2 _11965 = asfloat(raw_dword2(vertices, _11958 * 4u));
                     _11970 = asuint(_11965.x);
                     _11971 = asuint(_11965.y);
                 }
@@ -214,8 +248,8 @@ uint shadow_rays_body_at(ShadowRaysCandidate c, ShadowRaysPass p, SamplerState s
                 }
                 else
                 {
-                    float _11976 = asfloat(heap_srv_raw(NonUniformResourceIndex(_11938)).Load<uint>(shifted(_11938, (min(124u, 2147483584u) >> 2u) * 4 + 0)));
-                    uint _11982 = asuint(asfloat(heap_srv_raw(NonUniformResourceIndex(_11938)).Load<uint>(shifted(_11938, (min(_11956, 2147483584u) >> 2u) * 4 + 0))));
+                    float _11976 = asfloat(raw_dword(vertices, 124u));
+                    uint _11982 = raw_dword(vertices, (min(_11956, 2147483584u) >> 2u) * 4u);
                     precise float _11987 = float(int(uint(int((_11982 & 65535u) << 16u) >> int(16u)))) / 32767.0f;
                     float _11988 = max(_11987, -1.0f);
                     precise float _11995 = float(int(uint(int(((_11982 >> 16u) & 65535u) << 16u) >> int(16u)))) / 32767.0f;
@@ -232,7 +266,7 @@ uint shadow_rays_body_at(ShadowRaysCandidate c, ShadowRaysPass p, SamplerState s
                 if (_11950)
                 {
                     uint _12009 = min(_12007, 2147483584u) >> 2u;
-                    float2 _12016 = asfloat(uint2(heap_srv_raw(NonUniformResourceIndex(_11938)).Load<uint>(shifted(_11938, _12009 * 4 + 0)), heap_srv_raw(NonUniformResourceIndex(_11938)).Load<uint>(shifted(_11938, (_12009 + 1u) * 4 + 0))));
+                    float2 _12016 = asfloat(raw_dword2(vertices, _12009 * 4u));
                     _12021 = asuint(_12016.x);
                     _12022 = asuint(_12016.y);
                 }
@@ -252,8 +286,8 @@ uint shadow_rays_body_at(ShadowRaysCandidate c, ShadowRaysPass p, SamplerState s
                 }
                 else
                 {
-                    float _12027 = asfloat(heap_srv_raw(NonUniformResourceIndex(_11938)).Load<uint>(shifted(_11938, (min(124u, 2147483584u) >> 2u) * 4 + 0)));
-                    uint _12033 = asuint(asfloat(heap_srv_raw(NonUniformResourceIndex(_11938)).Load<uint>(shifted(_11938, (min(_12007, 2147483584u) >> 2u) * 4 + 0))));
+                    float _12027 = asfloat(raw_dword(vertices, 124u));
+                    uint _12033 = raw_dword(vertices, (min(_12007, 2147483584u) >> 2u) * 4u);
                     precise float _12038 = float(int(uint(int((_12033 & 65535u) << 16u) >> int(16u)))) / 32767.0f;
                     float _12039 = max(_12038, -1.0f);
                     precise float _12046 = float(int(uint(int(((_12033 >> 16u) & 65535u) << 16u) >> int(16u)))) / 32767.0f;
@@ -270,7 +304,7 @@ uint shadow_rays_body_at(ShadowRaysCandidate c, ShadowRaysPass p, SamplerState s
                 if (_11950)
                 {
                     uint _12060 = min(_12058, 2147483584u) >> 2u;
-                    float2 _12067 = asfloat(uint2(heap_srv_raw(NonUniformResourceIndex(_11938)).Load<uint>(shifted(_11938, _12060 * 4 + 0)), heap_srv_raw(NonUniformResourceIndex(_11938)).Load<uint>(shifted(_11938, (_12060 + 1u) * 4 + 0))));
+                    float2 _12067 = asfloat(raw_dword2(vertices, _12060 * 4u));
                     _12072 = asuint(_12067.x);
                     _12073 = asuint(_12067.y);
                 }
@@ -288,8 +322,8 @@ uint shadow_rays_body_at(ShadowRaysCandidate c, ShadowRaysPass p, SamplerState s
                 }
                 else
                 {
-                    float _12078 = asfloat(heap_srv_raw(NonUniformResourceIndex(_11938)).Load<uint>(shifted(_11938, (min(124u, 2147483584u) >> 2u) * 4 + 0)));
-                    uint _12084 = asuint(asfloat(heap_srv_raw(NonUniformResourceIndex(_11938)).Load<uint>(shifted(_11938, (min(_12058, 2147483584u) >> 2u) * 4 + 0))));
+                    float _12078 = asfloat(raw_dword(vertices, 124u));
+                    uint _12084 = raw_dword(vertices, (min(_12058, 2147483584u) >> 2u) * 4u);
                     precise float _12089 = float(int(uint(int((_12084 & 65535u) << 16u) >> int(16u)))) / 32767.0f;
                     precise float _12096 = float(int(uint(int(((_12084 >> 16u) & 65535u) << 16u) >> int(16u)))) / 32767.0f;
                     precise float _12098 = _12078 * max(_12089, -1.0f);
@@ -297,7 +331,6 @@ uint shadow_rays_body_at(ShadowRaysCandidate c, ShadowRaysPass p, SamplerState s
                     _12102 = asuint(_12098);
                     _12103 = asuint(_12100);
                 }
-                uint _12109 = p.records;
                 float _12110 = p.zero_term.y;
                 precise float _12111 = _12110 * _12110;
                 precise float _12113 = c.i * asfloat(_12052);
@@ -319,9 +352,10 @@ uint shadow_rays_body_at(ShadowRaysCandidate c, ShadowRaysPass p, SamplerState s
                 uint _12134 = asuint(_12133);
                 precise float _12135 = 0.0f + p.lod_scale;
                 uint _12140 = min((_11682 + 68u), 2147483584u) >> 2u;
-                float4 _12153 = asfloat(uint4(heap_srv_raw(_12109).Load<uint>(shifted(_12109, _12140 * 4 + 0)), heap_srv_raw(_12109).Load<uint>(shifted(_12109, (_12140 + 1u) * 4 + 0)), heap_srv_raw(_12109).Load<uint>(shifted(_12109, (_12140 + 2u) * 4 + 0)), heap_srv_raw(_12109).Load<uint>(shifted(_12109, (_12140 + 3u) * 4 + 0))));
+                float4 _12153 = asfloat(raw_dword4(records, _12140 * 4u));
                 float _12157 = _12153.w;
-                uint _12165 = asuint(asfloat(heap_srv_raw(_12109).Load<uint>(shifted(_12109, (min((_11682 + 52u), 2147483584u) >> 2u) * 4 + 0))));
+                uint2 r52 = raw_dword2(records, _11682 + 52u); // R[r] +52, +56
+                uint _12165 = r52.x;
                 precise float _12172 = sqrt(_12127) * 0.0f;
                 precise float _12173 = _12172 + 0.0f;
                 precise float _12174 = _12135 * c.t;
@@ -353,7 +387,7 @@ uint shadow_rays_body_at(ShadowRaysCandidate c, ShadowRaysPass p, SamplerState s
                 float _12286 = ((_12282 & 2147483647u) == 0u) ? asfloat(_12282) : min(_12271, _12279);
                 float4 _12294 = heap_tex2d(NonUniformResourceIndex(min(min((_12178 >> 5u), 606782u), 999999u))).SampleLevel(s0, float2(_12177, _12180), _12286);
                 float _12296 = _12294.w;
-                bool _12299 = _12296 >= asfloat(heap_srv_raw(_12109).Load<uint>(shifted(_12109, (min((_11682 + 84u), 2147483584u) >> 2u) * 4 + 0)));
+                bool _12299 = _12296 >= alpha_least;
                 bool _12301 = 1u == (1u & (_11689 >> 18u));
                 uint _12602;
                 uint _12603;
@@ -366,32 +400,31 @@ uint shadow_rays_body_at(ShadowRaysCandidate c, ShadowRaysPass p, SamplerState s
                 }
                 else
                 {
-                    uint _12310 = asuint(asfloat(heap_srv_raw(NonUniformResourceIndex(_11938)).Load<uint>(shifted(_11938, (min(4u, 2147483584u) >> 2u) * 4 + 0))));
-                    uint _12315 = asuint(asfloat(heap_srv_raw(NonUniformResourceIndex(_11938)).Load<uint>(shifted(_11938, (16u >> 2u) * 4 + 0))));
-                                    uint _12339 = p.palette;
-                    uint _12346 = p.records;
+                    uint _12310 = v4.x;
+                    uint _12315 = v4.w;
+                    RawView palette = raw_view(p.palette);
                     uint _12348 = _12315 >> 3u;
                     uint _12350 = 33554428u & (_12315 >> 7u);
                     uint _12351 = 60u & _12348;
                     bool _12352 = 2u == (15u & _12315);
                     uint _12354 = (_12351 << 8u) >> 8u;
                     uint _12356 = (_12354 * _11952) + _12350;
-                    uint _12364 = asuint(asfloat(heap_srv_raw(_12346).Load<uint>(shifted(_12346, (min((_11682 + 56u), 2147483584u) >> 2u) * 4 + 0))));
-                    precise float _12368 = 0.0039215688593685626983642578125f * float((asuint(asfloat(heap_srv_raw(NonUniformResourceIndex(_11938)).Load<uint>(shifted(_11938, (min((((((60u & (_12310 >> 3u)) << 8u) >> 8u) * _11952) + (33554428u & (_12310 >> 7u))), 2147483584u) >> 2u) * 4 + 0)))) >> 8u) & 255u);
+                    uint _12364 = r52.y;
+                    precise float _12368 = 0.0039215688593685626983642578125f * float((raw_dword(vertices, (min((((((60u & (_12310 >> 3u)) << 8u) >> 8u) * _11952) + (33554428u & (_12310 >> 7u))), 2147483584u) >> 2u) * 4u) >> 8u) & 255u);
                     precise float _12369 = 63.0f * _12368;
                     uint _12371 = uint(_12369) << 4u;
                     uint _12372 = _12364 + _12371;
                     uint _12376 = min((656u + _12372), 2147483584u) >> 2u;
-                    float3 _12386 = asfloat(uint3(heap_srv_raw(_12339).Load<uint>(shifted(_12339, _12376 * 4 + 0)), heap_srv_raw(_12339).Load<uint>(shifted(_12339, (_12376 + 1u) * 4 + 0)), heap_srv_raw(_12339).Load<uint>(shifted(_12339, (_12376 + 2u) * 4 + 0))));
+                    float3 _12386 = asfloat(raw_dword3(palette, _12376 * 4u));
                     uint _12392 = min((528u + _12372), 2147483584u) >> 2u;
-                    float3 _12402 = asfloat(uint3(heap_srv_raw(_12339).Load<uint>(shifted(_12339, _12392 * 4 + 0)), heap_srv_raw(_12339).Load<uint>(shifted(_12339, (_12392 + 1u) * 4 + 0)), heap_srv_raw(_12339).Load<uint>(shifted(_12339, (_12392 + 2u) * 4 + 0))));
+                    float3 _12402 = asfloat(raw_dword3(palette, _12392 * 4u));
                     float _12404 = _12402.y;
                     uint _12420;
                     uint _12421;
                     if (_12352)
                     {
                         uint _12408 = min(_12356, 2147483584u) >> 2u;
-                        float2 _12415 = asfloat(uint2(heap_srv_raw(NonUniformResourceIndex(_11938)).Load<uint>(shifted(_11938, _12408 * 4 + 0)), heap_srv_raw(NonUniformResourceIndex(_11938)).Load<uint>(shifted(_11938, (_12408 + 1u) * 4 + 0))));
+                        float2 _12415 = asfloat(raw_dword2(vertices, _12408 * 4u));
                         _12420 = asuint(_12415.x);
                         _12421 = asuint(_12415.y);
                     }
@@ -413,8 +446,8 @@ uint shadow_rays_body_at(ShadowRaysCandidate c, ShadowRaysPass p, SamplerState s
                     }
                     else
                     {
-                        float _12426 = asfloat(heap_srv_raw(NonUniformResourceIndex(_11938)).Load<uint>(shifted(_11938, (min(124u, 2147483584u) >> 2u) * 4 + 0)));
-                        uint _12432 = asuint(asfloat(heap_srv_raw(NonUniformResourceIndex(_11938)).Load<uint>(shifted(_11938, (min(_12356, 2147483584u) >> 2u) * 4 + 0))));
+                        float _12426 = asfloat(raw_dword(vertices, 124u));
+                        uint _12432 = raw_dword(vertices, (min(_12356, 2147483584u) >> 2u) * 4u);
                         precise float _12437 = float(int(uint(int((_12432 & 65535u) << 16u) >> int(16u)))) / 32767.0f;
                         float _12438 = max(_12437, -1.0f);
                         precise float _12445 = float(int(uint(int(((_12432 >> 16u) & 65535u) << 16u) >> int(16u)))) / 32767.0f;
@@ -432,7 +465,7 @@ uint shadow_rays_body_at(ShadowRaysCandidate c, ShadowRaysPass p, SamplerState s
                     if (_12352)
                     {
                         uint _12459 = min(_12457, 2147483584u) >> 2u;
-                        float2 _12466 = asfloat(uint2(heap_srv_raw(NonUniformResourceIndex(_11938)).Load<uint>(shifted(_11938, _12459 * 4 + 0)), heap_srv_raw(NonUniformResourceIndex(_11938)).Load<uint>(shifted(_11938, (_12459 + 1u) * 4 + 0))));
+                        float2 _12466 = asfloat(raw_dword2(vertices, _12459 * 4u));
                         _12471 = asuint(_12466.x);
                         _12472 = asuint(_12466.y);
                     }
@@ -450,8 +483,8 @@ uint shadow_rays_body_at(ShadowRaysCandidate c, ShadowRaysPass p, SamplerState s
                     }
                     else
                     {
-                        float _12477 = asfloat(heap_srv_raw(NonUniformResourceIndex(_11938)).Load<uint>(shifted(_11938, (min(124u, 2147483584u) >> 2u) * 4 + 0)));
-                        uint _12483 = asuint(asfloat(heap_srv_raw(NonUniformResourceIndex(_11938)).Load<uint>(shifted(_11938, (min(_12457, 2147483584u) >> 2u) * 4 + 0))));
+                        float _12477 = asfloat(raw_dword(vertices, 124u));
+                        uint _12483 = raw_dword(vertices, (min(_12457, 2147483584u) >> 2u) * 4u);
                         precise float _12488 = float(int(uint(int((_12483 & 65535u) << 16u) >> int(16u)))) / 32767.0f;
                         precise float _12495 = float(int(uint(int(((_12483 >> 16u) & 65535u) << 16u) >> int(16u)))) / 32767.0f;
                         precise float _12497 = _12477 * max(_12488, -1.0f);
@@ -465,7 +498,7 @@ uint shadow_rays_body_at(ShadowRaysCandidate c, ShadowRaysPass p, SamplerState s
                     if (_12352)
                     {
                         uint _12506 = min(_12504, 2147483584u) >> 2u;
-                        float2 _12513 = asfloat(uint2(heap_srv_raw(NonUniformResourceIndex(_11938)).Load<uint>(shifted(_11938, _12506 * 4 + 0)), heap_srv_raw(NonUniformResourceIndex(_11938)).Load<uint>(shifted(_11938, (_12506 + 1u) * 4 + 0))));
+                        float2 _12513 = asfloat(raw_dword2(vertices, _12506 * 4u));
                         _12518 = asuint(_12513.x);
                         _12519 = asuint(_12513.y);
                     }
@@ -483,8 +516,8 @@ uint shadow_rays_body_at(ShadowRaysCandidate c, ShadowRaysPass p, SamplerState s
                     }
                     else
                     {
-                        float _12524 = asfloat(heap_srv_raw(NonUniformResourceIndex(_11938)).Load<uint>(shifted(_11938, (min(124u, 2147483584u) >> 2u) * 4 + 0)));
-                        uint _12530 = asuint(asfloat(heap_srv_raw(NonUniformResourceIndex(_11938)).Load<uint>(shifted(_11938, (min(_12504, 2147483584u) >> 2u) * 4 + 0))));
+                        float _12524 = asfloat(raw_dword(vertices, 124u));
+                        uint _12530 = raw_dword(vertices, (min(_12504, 2147483584u) >> 2u) * 4u);
                         precise float _12535 = float(int(uint(int((_12530 & 65535u) << 16u) >> int(16u)))) / 32767.0f;
                         precise float _12542 = float(int(uint(int(((_12530 >> 16u) & 65535u) << 16u) >> int(16u)))) / 32767.0f;
                         precise float _12544 = _12524 * max(_12535, -1.0f);
@@ -492,7 +525,6 @@ uint shadow_rays_body_at(ShadowRaysCandidate c, ShadowRaysPass p, SamplerState s
                         _12548 = asuint(_12544);
                         _12549 = asuint(_12546);
                     }
-                    uint _12555 = p.palette;
                     precise float _12559 = c.i * asfloat(_12502);
                     precise float _12561 = _11829 * asfloat(_12453);
                     precise float _12562 = _12561 + _12559;
@@ -511,7 +543,7 @@ uint shadow_rays_body_at(ShadowRaysCandidate c, ShadowRaysPass p, SamplerState s
                     precise float _12585 = _12584 + _12581;
                     precise float _12586 = _12402.z + _12583;
                     precise float _12587 = _12386.z + _12585;
-                    _12602 = uint(_12299 && (_12301 && (0.125f <= heap_tex2d(NonUniformResourceIndex(min(min(((asuint(asfloat(heap_srv_raw(_12555).Load<uint>(shifted(_12555, (min(((1936u + _12364) + _12371), 2147483584u) >> 2u) * 4 + 0)))) << 5u) >> 5u), 606782u), 999999u))).SampleLevel(s0, float2(_12586, _12587), _12286).w)));
+                    _12602 = uint(_12299 && (_12301 && (0.125f <= heap_tex2d(NonUniformResourceIndex(min(min(((raw_dword(palette, (min(((1936u + _12364) + _12371), 2147483584u) >> 2u) * 4u) << 5u) >> 5u), 606782u), 999999u))).SampleLevel(s0, float2(_12586, _12587), _12286).w)));
                     _12603 = asuint(_12404);
                     _12604 = _12452;
                 }
