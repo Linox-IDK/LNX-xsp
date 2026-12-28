@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+Not tried on Windows or in the game.
+
+### Added
+- `LNX_DLSS_NR_LAYERS=2` (experimental, off by default; F10 "DLSS 5 layers"): DLSS 5 runs a second time over its own result, for a stronger change at a much higher FPS and video memory cost. Meant for 12 GB or more. If the second layer cannot be made or run, one layer stays. The idea of stacking layers is from OptiScaler; written our own way.
+
 ## 2.2.0 pre-release 1 (27 Dec 2026)
 
 Not tried on Windows or in the game: built and tested in the cloud.

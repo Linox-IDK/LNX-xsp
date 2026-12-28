@@ -540,6 +540,16 @@ pub const SETTINGS: &[Setting] = &[
         env: None,
     },
     Setting {
+        key: "dlss_neural_layers",
+        page: Page::Upscaling,
+        label: "DLSS 5 layers",
+        about: "Experimental. 2 runs DLSS 5 again over its own result: a stronger change for much less FPS and more VRAM. Meant for 12 GB or more; on 8 GB expect stutter or a crash. Takes effect at the next start.",
+        target: Target::Switch("LNX_DLSS_NR_LAYERS", &["1", "2"], "extra-env.txt"),
+        choices: &[c("1", 0.0), c("2", 1.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
         key: "exposure",
         page: Page::Picture,
         label: "Exposure (EV)",

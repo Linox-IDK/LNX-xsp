@@ -231,6 +231,14 @@ mod tests {
     }
 
     #[test]
+    fn dlss5_layers_is_an_upscaling_option_that_starts_at_one() {
+        let s = SETTINGS.iter().find(|s| s.key == "dlss_neural_layers").expect("no layers option");
+        assert_eq!(Group::of(s), Group::Upscaling);
+        assert_eq!(s.choices.iter().map(|c| c.text).collect::<Vec<_>>(), ["1", "2"]);
+        assert!(matches!(s.target, super::super::Target::Switch("LNX_DLSS_NR_LAYERS", ["1", "2"], "extra-env.txt")));
+    }
+
+    #[test]
     fn options_kept_in_mixed_sections_of_the_file_go_where_a_player_looks() {
         let of = |key: &str| Group::of(SETTINGS.iter().find(|s| s.key == key).unwrap());
         assert_eq!(of("reflex"), Group::Frames);

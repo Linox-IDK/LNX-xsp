@@ -31,3 +31,5 @@ LARP_DYNAMIC_VRAM=0
 LNX_TEX_BLOCK_MB=32
 # DLSS 5 Neural Rendering (RTX 50, experimental): turn on in F10 > Upscaling, or remove the # below
 #LNX_DLSS_NR=1
+# DLSS 5 a second time over its own result (experimental, much heavier, for 12 GB or more)
+#LNX_DLSS_NR_LAYERS=2

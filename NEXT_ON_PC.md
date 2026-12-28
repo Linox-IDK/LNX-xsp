@@ -62,6 +62,13 @@ After the tests. Add AVX2 to the website's requirements (`docs/tutorial.html`; i
 - **Draw distance setting.** We have FPS mode (fewer people and cars, cheaper shadows and reflections) but no draw distance control. Vodka's presets lower draw distance, crowds and traffic; their own test on 6 cores: 74 FPS in place of about 60.
 - **Crash reports players agree to send.** Vodka collects them through a small relay, so they see crashes from many PCs. Ask first, show what is sent, send nothing without a yes.
 
+## Not on `main` yet: two DLSS 5 layers
+
+On the branch `claude/zen-dirac-4fik2d`, never run in the game. F10 > Upscaling > "DLSS 5 layers", or `LNX_DLSS_NR_LAYERS=2`.
+
+- In `play.log`, "feature made" should say `layers=2`. "one layer only" means NVIDIA's DLL would not make a second one.
+- Compare 1 and 2 at the same spot: picture, FPS, video memory. Merge only if 2 works and is worth offering.
+
 ## Else worth a look
 
 From Vodka Continued 1.1.2. Seen in their notes; none of these was checked against our code.
