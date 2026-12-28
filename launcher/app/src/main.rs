@@ -919,14 +919,14 @@ fn photo_export(photos: Vec<(String, String)>) -> Result<Option<String>, String>
 
 #[tauri::command(async)]
 fn check_pc() -> Result<Vec<Finding>, String> {
-    Ok(check::run(&install()?))
+    Ok(check::run(&install()?, card()))
 }
 
 #[tauri::command(async)]
 fn fix(what: String) -> Result<String, String> {
     let i = install()?;
     match what.as_str() {
-        "unblock" => check::unblock(&i.root.join("bin")).map(|n| format!("{n} files are no longer marked as downloaded.")),
+        "unblock" => check::unblock(&i.root.join("bin")),
         "card" => check::prefer_strong_card(&i).map(|_| "Windows starts the game on the strong card now.".into()),
         "memory" => win::memory_settings().map(|()| "In the window that opened: Performance Settings, Advanced, Virtual memory.".into()),
         _ => Err("there is no such fix".into()),

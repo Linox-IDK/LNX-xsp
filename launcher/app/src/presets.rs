@@ -97,7 +97,7 @@ mod tests {
     use larp_game::settings::{SETTINGS, parse};
 
     fn card(family: Family, vram_mb: u64) -> Card {
-        Card { name: "x".into(), family, vram_mb }
+        Card { name: "x".into(), family, vram_mb, device: None }
     }
 
     fn value(p: &Preset, key: &str) -> String {

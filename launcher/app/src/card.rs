@@ -21,6 +21,8 @@ pub struct Card {
     pub name: String,
     pub family: Family,
     pub vram_mb: u64,
+    /// The maker's and the card's number, which its driver's entry carries too.
+    pub device: Option<(u32, u32)>,
 }
 
 impl Family {
@@ -103,8 +105,8 @@ pub fn detect() -> Card {
     let asked = crate::win::quiet(Path::new("nvidia-smi"), &["--query-gpu=name,memory.total", "--format=csv,noheader,nounits"], None);
     let line = asked.ok().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
     match line.lines().next().and_then(|l| l.rsplit_once(',')) {
-        Some((name, mb)) => Card { family: Family::of(0x10de, name.trim()), name: name.trim().into(), vram_mb: mb.trim().parse().unwrap_or(0) },
-        None => Card { name: String::new(), family: Family::Unknown, vram_mb: 0 },
+        Some((name, mb)) => Card { family: Family::of(0x10de, name.trim()), name: name.trim().into(), vram_mb: mb.trim().parse().unwrap_or(0), device: None },
+        None => Card { name: String::new(), family: Family::Unknown, vram_mb: 0, device: None },
     }
 }
 
@@ -136,7 +138,7 @@ fn version(path: &Path) -> Option<String> {
 #[cfg(windows)]
 pub fn detect() -> Card {
     use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIFactory1};
-    let mut best = Card { name: String::new(), family: Family::Unknown, vram_mb: 0 };
+    let mut best = Card { name: String::new(), family: Family::Unknown, vram_mb: 0, device: None };
     // SAFETY: plain COM calls on objects held here.
     unsafe {
         let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else { return best };
@@ -150,7 +152,7 @@ pub fn detect() -> Card {
             if best.name.is_empty() || vram_mb > best.vram_mb {
                 let end = d.Description.iter().position(|&c| c == 0).unwrap_or(d.Description.len());
                 let name = String::from_utf16_lossy(&d.Description[..end]).trim().to_owned();
-                best = Card { family: Family::of(d.VendorId, &name), name, vram_mb };
+                best = Card { family: Family::of(d.VendorId, &name), name, vram_mb, device: Some((d.VendorId, d.DeviceId)) };
             }
         }
     }

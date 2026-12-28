@@ -91,9 +91,18 @@ Same branch. Unit tested only; the crash fix also against a real breakpoint unde
 
 - Log at the start has `pool wait: a memory pool asked too early is waited for`. A later `pool wait:` line means the crash was met and passed: say so if the game then runs on.
 - F10 > Extras > FPS mode > custom, move the four sliders, restart: the streets and the draw distance follow. 100 % on all four should look like the game's own, apart from shadows, reflections and small objects.
-- With driver 621 or newer and DLSS frame generation on, the launcher warns before the start.
+- With a 621 driver and DLSS frame generation on, the launcher warns before the start.
 - Frame warp with `nvngx_latewarp.dll` missing: `play.log` says so.
 - Not done, needs the game: frame warp is not told when a cutscene or minigame locks the camera (`framewarp::set_look_locked` has no caller). Vodka reads the lock from the look block in `mouselook.rs`.
+
+## Not on `main` yet: outside review, wrong blame, silent stops, shader cache
+
+Same branch. Unit tested only (under Wine), the start script's words with PowerShell on Linux.
+
+- Shaders must NOT build again when coming from 2.1.0, 2.1.1 or 2.2.0-pre1. If they do, the key changed: say so before a release.
+- Check this PC: your card is listed once with the right driver, and no note about several versions. If a driver was updated over an old one, look whether the note shows up for no reason.
+- Check this PC still says "No file is marked as downloaded" on a clean folder, and finds the mark on an unzipped download.
+- `memory:` lines in `play.log` have numbers, not `unknown`.
 
 ## Else worth a look
 
