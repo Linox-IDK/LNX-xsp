@@ -167,7 +167,7 @@ unsafe extern "C" fn look_entered(regs: *mut Regs) {
 
 unsafe extern "C" fn look_returned(_rax: u64, slot: *mut u64) {
     let Some((ret, block)) = LOOK_CALLS.with(|c| c.borrow_mut().pop()) else {
-        std::process::abort();
+        larp_loader::stop("mouse aiming (mouselook.rs): a look returned that was not entered on this thread");
     };
     // SAFETY: the stub's return-address slot.
     unsafe { *slot = ret };
@@ -1096,7 +1096,7 @@ fn drag_pixels_delta(dx: i32, dy: i32, heading_deg: f32, zoom: f32) -> [f32; 2] 
 
 unsafe extern "C" fn map_cam_returned(rax: u64, slot: *mut u64) {
     let Some(ret) = MAP_CAM_CALLS.with(|c| c.borrow_mut().pop()) else {
-        std::process::abort();
+        larp_loader::stop("map camera (mouselook.rs): an update returned that was not entered on this thread");
     };
     // SAFETY: the stub's return-address slot.
     unsafe { *slot = ret };

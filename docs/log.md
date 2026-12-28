@@ -58,6 +58,9 @@ time (UTC)                   level thread part: subject: what happened
 | `paging file is too small`, `out of memory`, `refused to commit` | The PC ran out of memory. |
 | `waits for streaming with its pool full` | No room for textures while loading an area. |
 | `device removed` | The graphics card was reset. |
+| `; ending the process` | The program stopped itself, and why. |
+| `memory:` | Frame rate and memory once a minute, and every 10 seconds while the game is very slow. `unknown` means Windows did not tell. |
+| `shader cache: a translated shader could not be kept` | The disk is full or the folder cannot be written. The game goes on; the next start makes those shaders again. |
 | `unhandled exception 0x` | The crash itself, and where it happened. |
 
 For stutters, the end of a run says what caused most of them: see [the stutter recorder](stutters.md).
@@ -78,11 +81,12 @@ A log with no `how it ended` block means the start script did not finish: the PC
 | `0` | Closed normally. |
 | `0xC000013A` | The window was closed. |
 | `0xC0000005` | Bad memory access. Not the same as running out of RAM. |
-| `0xC000001D` | An instruction the processor does not have (no AVX2). |
+| `0xC000001D` | An instruction the processor does not have (AVX2, BMI2, FMA and the like). |
 | `0xC0000135` | A file the game needs is missing. |
-| `0xC0000409` | The graphics driver stopped the game. |
+| `0xC0000409` | Something ended the game at once. The number does not say what: look for `ending the process` or `panicked at` (an error of the program's own). With neither, it can be the program, the driver or an overlay. |
 | `0x80000003` | The game stopped itself on an internal check. |
-| `0x887A0005`, `0x887A0006` | The graphics card was reset, or stopped answering. |
+| `0x887A0005` | A step on the graphics card failed. The line `host GPU failure:` names it. The card was reset only if that line also says `device removed`. |
+| `0x887A0006` | The graphics card stopped answering. |
 
 ## If you ask an AI to read it
 

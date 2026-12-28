@@ -64,6 +64,20 @@ pub fn log_crash(text: &str) {
     append_to_log(&text);
 }
 
+/// Ends the process where nothing can go on: a function of the title's came back to a stub of ours
+/// with no call noted on its thread, say, so there is no address to return to. `abort` ends it with
+/// a number that names nobody and runs no handler that writes a log: `what` is written first, to
+/// the log and the crash log. The launcher tells a stop of ours by the words after it
+/// (`launcher/app/src/crash.rs`).
+#[cold]
+pub fn stop(what: &str) -> ! {
+    let text = format!("larp: {what}; ending the process");
+    tracing::error!("{text}");
+    log_crash(&text);
+    larp_core::shortcuts::restore();
+    std::process::abort()
+}
+
 fn append_to_log(text: &str) {
     use std::io::Write;
     let Some(file) = LOG.get() else { return };
@@ -940,6 +954,33 @@ mod handler_record_tests {
             unsafe { handler(&mut pointers) },
             EXCEPTION_CONTINUE_SEARCH
         );
+    }
+}
+
+#[cfg(test)]
+mod stop_tests {
+    /// In a process of its own: this test started once more, by its name.
+    #[test]
+    fn a_stop_says_why_in_the_log_and_the_crash_log() {
+        const FILE: &str = "LARP_TEST_STOP_FILE";
+        if let Some(file) = std::env::var_os(FILE) {
+            super::LOG.set(file.into()).unwrap();
+            super::stop("nothing to return to");
+        }
+        let file = std::env::temp_dir().join(format!("larp-stop-{}.log", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        let ended = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "crash::stop_tests::a_stop_says_why_in_the_log_and_the_crash_log", "--nocapture"])
+            .env(FILE, &file)
+            .output()
+            .unwrap();
+        let kept = std::fs::read_to_string(&file).unwrap_or_default();
+        let _ = std::fs::remove_file(&file);
+        assert!(!ended.status.success());
+        let said = String::from_utf8_lossy(&ended.stderr);
+        for text in [&*said, &kept] {
+            assert!(text.contains("larp: nothing to return to; ending the process"), "{text}");
+        }
     }
 }
 

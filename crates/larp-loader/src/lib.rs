@@ -49,7 +49,7 @@ mod tls_watch;
 mod windows;
 
 pub use crash::{
-    crash_lines_from, locate, log_crash, log_crashes_to, note_title_output, report_crashes, report_unhandled,
+    crash_lines_from, locate, log_crash, log_crashes_to, note_title_output, report_crashes, report_unhandled, stop,
 };
 pub use after::{after_routine_panics, after_unpaired, call_after};
 pub use detour::{DetourError, call_site, call_stub, detour, near_data, patch, replace};

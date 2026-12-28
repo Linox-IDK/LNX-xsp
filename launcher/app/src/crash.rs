@@ -14,6 +14,16 @@ pub struct Reason {
 
 /// The exit code of a closed window.
 const CLOSED: u32 = 0xC000_013A;
+/// A program ending itself at once: ours after a fault of its own, or a library in it, a driver
+/// say. No handler runs, so the number alone names nobody.
+const AT_ONCE: u32 = 0xC000_0409;
+/// The number the program ends with whatever failed on the card, a reset or not, and its words then
+/// (`host_gpu_failed`, crates/larp-hle/src/modules/d3d12x.rs).
+const CARD_LOST: u32 = 0x887A_0005;
+const CARD_FAILED: &str = "host GPU failure: ";
+/// What the program writes before it ends itself: a panic, or a stop of its own
+/// (crates/larp-loader/src/crash.rs, `stop`).
+const STOPPED_ITSELF: [&str; 2] = ["; ending the process", "larp: unimplemented import"];
 /// Lines that say memory ran out.
 const OUT_OF_MEMORY: [&str; 5] = ["paging file is too small", "LLVM ERROR: out of memory", "memory allocation of ", "refused to commit pages", "Windows commit limit reached"];
 /// The pager's words (crates/larp-gpu/src/pager.rs).
@@ -24,7 +34,7 @@ const PAUSE_OVER: &str = "the streaming pause is over";
 /// exception is read). `log`: the end of play.log. `said`: what the start
 /// script said. `None`: the run did not end badly, or nothing says it did.
 pub fn explain(code: Option<i32>, log: &str, said: &str) -> Option<Reason> {
-    let code = code.or_else(|| exception(log))? as u32;
+    let code = code.or_else(|| exception(log)).or_else(|| stopped_itself(log).then_some(AT_ONCE as i32))? as u32;
     // The window was closed, or the start was refused (said elsewhere).
     if code == 0 || code == CLOSED || said.contains("NOT STARTED: ") {
         return None;
@@ -48,14 +58,37 @@ pub fn explain(code: Option<i32>, log: &str, said: &str) -> Option<Reason> {
             Some("presets"),
         ),
         0x8000_0003 => reason("The game stopped itself on an internal check.", "Turn the ultrawide mod off, then try Series X.", Some("check")),
-        0x887A_0005 => reset(),
+        CARD_LOST => match log.rsplit_once(CARD_FAILED).map(|(_, what)| what) {
+            Some(what) if was_removed(what) => reset(),
+            // E_OUTOFMEMORY.
+            Some(what) if what.contains("0x8007000E") => reason(
+                "The game ran out of video memory.",
+                "Pick a lighter preset, and close other programs that use the graphics card.",
+                Some("presets"),
+            ),
+            Some(_) => reason(
+                "The program could not finish a step on the graphics card, and stopped.",
+                "This is likely a fault of the program, not of your PC. Make a report and send it to the developer.",
+                Some("report"),
+            ),
+            None => reset(),
+        },
         0x887A_0006 => reason("Your graphics card stopped responding.", "Update the driver, remove any overclock and lower the settings.", Some("driver")),
         0xC000_0005 => reason(
             "The game crashed on a bad memory access. This is not your RAM being full.",
             "Apply the NVIDIA setting, close overlays (Afterburner, ReShade, recorders), turn the ultrawide mod off, then try a safe start.",
             Some("nvidia"),
         ),
-        0xC000_0409 => reason("The graphics driver stopped the game.", "Run Check this PC, and update the driver.", Some("check")),
+        AT_ONCE if stopped_itself(log) || log.contains("panicked at") => reason(
+            "The program hit an error of its own and stopped.",
+            "This is not your PC's fault. Make a report and send it to the developer.",
+            Some("report"),
+        ),
+        AT_ONCE => reason(
+            "Something in the game stopped it at once, without saying what.",
+            "Close overlays (Afterburner, ReShade, recorders) and try again. If it comes back, make a report and send it to the developer.",
+            Some("report"),
+        ),
         0xC000_0135 => reason(
             "A file the game needs is missing.",
             "Unzip the whole download again, and check that your antivirus did not remove files.",
@@ -81,6 +114,16 @@ pub fn code_of_log(name: &str) -> Option<i32> {
 
 fn reset() -> Option<Reason> {
     Some(Reason { title: "Your graphics card was reset.", todo: "Update the driver, and remove any overclock.", fix: Some("driver") })
+}
+
+/// Whether what failed on the card says that the card was lost.
+fn was_removed(what: &str) -> bool {
+    ["device removed", "DEVICE_REMOVED", "0x887A0005", "0x887A0006", "0x887A0007", "0x887A0020"].iter().any(|mark| what.contains(mark))
+}
+
+/// Whether the program says in its log that it ends itself.
+fn stopped_itself(log: &str) -> bool {
+    STOPPED_ITSELF.iter().any(|mark| log.contains(mark))
 }
 
 /// The number of the exception that ended the run, from the program's own line.
@@ -153,7 +196,7 @@ mod tests {
             (0x887A_0005_u32, "Your graphics card was reset.", "driver"),
             (0x887A_0006, "Your graphics card stopped responding.", "driver"),
             (0xC000_0005, "The game crashed on a bad memory access. This is not your RAM being full.", "nvidia"),
-            (0xC000_0409, "The graphics driver stopped the game.", "check"),
+            (0xC000_0409, "Something in the game stopped it at once, without saying what.", "report"),
             (0xC000_0135, "A file the game needs is missing.", "check"),
             (0xC000_001D, "The game used an instruction your processor does not have.", "check"),
         ] {
@@ -185,6 +228,49 @@ mod tests {
         assert_eq!(code_of_log("crashes/crash-20261227-004230-3.log"), Some(3));
         assert_eq!(code_of_log("play.log"), None);
         assert_eq!(code_of_log("previous/play-20261227-004230.log"), None);
+    }
+
+    /// What a program that ends itself at once leaves: ours does it, and so do drivers.
+    const AT_ONCE: i32 = 0xC000_0409_u32 as i32;
+
+    #[test]
+    fn the_driver_is_not_blamed_for_what_the_program_did_itself() {
+        for line in [
+            "ERROR larp: panic: panicked at crates/larp-gpu/src/queue.rs:10:5:",
+            "larp: panic on thread \"larp-main\": panicked at x.rs:1:1",
+            "larp: mouse look: a call returned that was never entered; ending the process",
+            "larp: unimplemented import kernel32.dll!Nothing called",
+        ] {
+            let r = explain(Some(AT_ONCE), line, "").unwrap();
+            assert_eq!(r.fix, Some("report"), "{line}");
+            assert!(!r.title.contains("driver") && !r.todo.contains("driver"), "{line}: {r:?}");
+        }
+    }
+
+    #[test]
+    fn a_stop_nothing_explains_blames_nobody() {
+        let r = explain(Some(AT_ONCE), "INFO x: fine\n", "").unwrap();
+        assert_eq!(r.fix, Some("report"));
+        assert!(!r.title.contains("driver"), "{r:?}");
+    }
+
+    #[test]
+    fn a_stop_of_the_programs_own_is_read_from_a_log_without_a_number() {
+        let log = "larp: mouse look: a call returned that was never entered; ending the process\n";
+        assert_eq!(fix(None, log, ""), Some("report"));
+    }
+
+    /// The program ends with the number of a lost card whatever failed on the card.
+    #[test]
+    fn a_card_that_was_not_reset_is_not_said_to_be() {
+        const LOST: i32 = 0x887A_0005_u32 as i32;
+        let failed = "larp: host GPU failure: creating a root signature: The parameter is incorrect. (0x80070057); no debug layer messages\n";
+        assert_eq!(fix(Some(LOST), failed, ""), Some("report"));
+        let full = "larp: host GPU failure: creating a heap: Not enough memory resources are available. (0x8007000E); no debug layer messages\n";
+        assert_eq!(fix(Some(LOST), full, ""), Some("presets"));
+        let reset = "larp: host GPU failure: presenting: gone; device removed: The GPU will not respond (0x887A0006)\n";
+        assert_eq!(title(Some(LOST), reset, ""), Some("Your graphics card was reset."));
+        assert_eq!(title(Some(LOST), "", ""), Some("Your graphics card was reset."));
     }
 
     #[test]

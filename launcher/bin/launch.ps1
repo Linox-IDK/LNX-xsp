@@ -255,13 +255,27 @@ Write-Host "exit $($p.ExitCode)"
 if ($p.ExitCode -ne 0 -and $p.ExitCode -ne -1073741510) {
     $why = switch ($p.ExitCode) {
         -1073741819 { 'Memory access crash. Try the NVIDIA setting (Help & tools), no ultrawide mod, no overlays (Afterburner, ReShade, recorders), then a safe start.' }
-        -1073740791 { 'The graphics driver stopped the game. See Help & tools, Check this PC.' }
+        -1073740791 { 'Something in the game stopped it at once, without saying what. Close overlays (Afterburner, ReShade, recorders); if it comes back, make a report.' }
         -2147483645 { 'Stopped at start or on an internal check. Turn the ultrawide mod off, and try Series X.' }
         -2005270523 { 'The graphics card was reset (device removed). Update the driver, remove any overclock.' }
         -2005270522 { 'The graphics card hung. Update the driver, remove any overclock, lower the settings.' }
         -1073741795 { 'This processor is too old: the game needs AVX2 (Intel 2013 or newer, any AMD Ryzen). If yours has it, make a report.' }
         -1073741515 { 'A file the game needs is missing. Unzip the whole download again.' }
         default { 'No known explanation for this number.' }
+    }
+    # LNX-xsp: two of these numbers do not say who stopped the game; the log's last lines do. The same
+    # words as in the launcher (app/src/crash.rs).
+    $end = @(Get-Content -LiteralPath $log -Tail 400 -ErrorAction SilentlyContinue)
+    if ($p.ExitCode -eq -1073740791 -and ($end -match '; ending the process|larp: unimplemented import|panicked at')) {
+        $why = 'The program hit an error of its own and stopped. This is not your PC''s fault: make a report.'
+    }
+    # That failure can take several lines.
+    $failed = $end -join "`n"
+    $at = $failed.LastIndexOf('host GPU failure: ')
+    $failed = if ($at -ge 0) { $failed.Substring($at) }
+    if ($p.ExitCode -eq -2005270523 -and $failed -and $failed -cnotmatch 'device removed|DEVICE_REMOVED|0x887A00(05|06|07|20)') {
+        $why = if ($failed -match '0x8007000E') { 'The game ran out of video memory. Pick a lighter preset, and close other programs that use the graphics card.' }
+        else { 'The program could not finish a step on the graphics card, and stopped. This is likely a fault of the program, not of your PC: make a report.' }
     }
     # LNX-xsp: the game's own file check stops it with this number when its files were changed (mods).
     # Archives written after the game was installed, or common mod loaders in its folder, give it away.
@@ -282,7 +296,7 @@ if ($p.ExitCode -ne 0 -and $p.ExitCode -ne -1073741510) {
         catch { }
     }
     # Out of memory ends the game with the same numbers as a driver fault: the log's last lines tell them apart.
-    $oom = Get-Content -LiteralPath $log -Tail 400 -ErrorAction SilentlyContinue |
+    $oom = $end |
         Select-String -Quiet -Pattern 'paging file is too small|LLVM ERROR: out of memory|memory allocation of \d+ bytes failed|refused to commit pages'
     if ($oom) { $why = 'Your PC ran out of memory (not the graphics driver). Close browsers and other big programs, and make the Windows page file bigger (32768 MB), then restart the PC.' }
     Add-Ending $p.ExitCode $ran $why

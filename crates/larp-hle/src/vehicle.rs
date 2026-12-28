@@ -323,7 +323,7 @@ unsafe extern "C" fn ac_entered(regs: *mut Regs) {
 
 unsafe extern "C" fn ac_returned(_rax: u64, slot: *mut u64) {
     let Some((ret, ac, h, p)) = AC_CALLS.with(|c| c.borrow_mut().pop()) else {
-        std::process::abort();
+        larp_loader::stop("vehicle camera (vehicle.rs): an auto-center update returned that was not entered on this thread");
     };
     // SAFETY: the after stub's return-address slot on the stack.
     unsafe { *slot = ret };
