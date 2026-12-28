@@ -93,6 +93,12 @@ const START: &[StartOption] = &[
         choices: &[],
     },
     StartOption {
+        key: "texture_disk_cache",
+        label: "Textures kept on the drive, limit (GB)",
+        about: "Textures the game has unpacked once are kept on the drive with the shader cache, so they load faster next time. Default is 16. A lower limit gives the room back at the next start. Off keeps none. It always leaves 10 GB of the drive free.",
+        choices: &["default", "off", "4", "8", "16", "32", "64", "128", "256"],
+    },
+    StartOption {
         key: "recording_threads",
         label: "Recording threads",
         about: "Threads the game records its drawing on. Default is 8. If the game freezes for seconds in busy places, try 5.",
@@ -368,6 +374,27 @@ mod tests {
         assert!(apply(&Files::default(), &[], &[bad], &script(false)).is_err());
         let line = SwitchChange { name: "LNX_VRAM".into(), value: Some("1\nLARP_X=1".into()) };
         assert!(apply(&Files::default(), &[], &[line], &script(false)).is_err());
+    }
+
+    #[test]
+    fn a_start_option_has_no_name_of_the_menus() {
+        for o in START {
+            assert!(SETTINGS.iter().all(|s| s.key != o.key), "{}", o.key);
+        }
+    }
+
+    /// The shipped start script knows the key, or it would leave the choice alone.
+    #[test]
+    fn the_texture_caches_limit_can_be_chosen() {
+        let script = Script::read(include_str!("../../bin/launch.ps1"), std::path::Path::new("h"));
+        let files = Files { options: include_str!("../../options.ini").into(), ..Files::default() };
+        let r = row(&files, &script, "texture_disk_cache");
+        assert_eq!((r.value.as_str(), r.unknown), ("default", None));
+        for v in ["off", "8", "256"] {
+            let new = apply(&files, &one("texture_disk_cache", v), &[], &script).unwrap();
+            assert_eq!(row(&new, &script, "texture_disk_cache").value, v);
+        }
+        assert!(apply(&files, &one("texture_disk_cache", "7.5"), &[], &script).is_err());
     }
 
     #[test]

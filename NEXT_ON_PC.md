@@ -104,6 +104,14 @@ Same branch. Unit tested only (under Wine), the start script's words with PowerS
 - Check this PC still says "No file is marked as downloaded" on a clean folder, and finds the mark on an unzipped download.
 - `memory:` lines in `play.log` have numbers, not `unknown`.
 
+## Not on `main` yet: texture cache limit, textures rearranged by the card
+
+Same branch. The cache is unit tested. The card's work was compared byte for byte with the processor's on a software card under Wine; neither ran in the game.
+
+- **First start cuts an unpacked-texture cache over 16 GB down to 16 GB.** To keep it, set the launcher's "Textures kept on the drive" higher first. Compare loading and fast driving at 16 and at a higher limit: if 16 is clearly worse, raise `DEFAULT_CAP_GB` in `dstorage/store.rs`.
+- `LNX_CARD_DETILE=1` (Fixes > Switches): `play.log` must say "the card puts the first ... levels in rows now". Only "ready" means none of the game's textures qualified. Look for scrambled or blocky textures, above all just after they sharpen. Then the same drive with it off and on: 1% low, processor and card use. On by default only if it is better.
+- `carddetile::tests::the_card_and_the_cpu_agree` on the real card: `cargo test -p larp-gpu --lib carddetile -- --nocapture` must say "compared 64 levels", not "NOT RUN".
+
 ## Else worth a look
 
 From Vodka Continued 1.1.2. Seen in their notes; none of these was checked against our code.
@@ -111,7 +119,7 @@ From Vodka Continued 1.1.2. Seen in their notes; none of these was checked again
 - Picture: shader data read from the frame's own copy (their pull 262), geometry read as zeros (259), more room for views in busy scenes.
 - Freezes and loading: one second of shader waiting shared by a whole frame; a finished shader shown before it is written to disk; a waiter for upload memory woken at once.
 - A title screen exit over one missing check (their pull 206).
-- Switches on by default there, whose names our code does not have (some may be done otherwise here): `LARP_ALIAS_LET_GO`, `LARP_COALESCE_LIST_BARRIERS`, `LARP_COALESCE_MIXED_BARRIERS`, `LARP_TRANSITION_RUNS`, `LARP_DLSS_MASK_COMBINE`, `LARP_GPU_DETILE`, `LARP_RESET_TARGET_VIEWS`, `LARP_RESIDENCY_ALIAS_POOL`, `LARP_RR_IN_ORDER`, `LARP_RR_PREWARM_SR`, `LARP_RR_SPECULAR_MOTION`, `LARP_UHD_PACK`.
+- Switches on by default there, whose names our code does not have (some may be done otherwise here): `LARP_ALIAS_LET_GO`, `LARP_COALESCE_LIST_BARRIERS`, `LARP_COALESCE_MIXED_BARRIERS`, `LARP_TRANSITION_RUNS`, `LARP_DLSS_MASK_COMBINE`, `LARP_RESET_TARGET_VIEWS`, `LARP_RESIDENCY_ALIAS_POOL`, `LARP_RR_IN_ORDER`, `LARP_RR_PREWARM_SR`, `LARP_RR_SPECULAR_MOTION`, `LARP_UHD_PACK`.
 - Features: deeper raw reflections, full-detail reflections, XeSS frame generation, AMD Anti-Lag 2, the FSR frame generation car smear fix.
 
 ## Small things

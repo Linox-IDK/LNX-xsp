@@ -8,9 +8,11 @@ Not tried on Windows or in the game.
 - A new settings file caps the frame rate at 60, not 30. A file that exists keeps what it says.
 - FPS mode reworked. It now shortens the draw distance (objects and grass): 80 % when on, 65 % at max, as a share of your own setting. Cars are split in two: on keeps 55 % of the traffic and 40 % of the parked cars (both 60 % before), max 35 % and 20 % (40 %). Max also lowers fog and light shafts and tessellation, to take work off the graphics card, and hides more small objects. People are as before. FPS mode is on by default, so this changes how a new start looks.
 - Launcher: the warnings claim less. The one about driver 621 is only for 621, not for every later driver, says it comes from crash reports, and no longer names a version to go back to. The processor warning names what is missing instead of always AVX2. One stick of RAM is still Extreme, with calmer words. The frame generation one says it looks at the main screen.
+- The textures the game has unpacked are kept in at most 16 GB of the drive, not 256, and the cache always leaves 10 GB of the drive free. **A bigger cache is cut to 16 GB at the first start.** To keep more, raise the limit before that start: launcher > Settings, "Textures kept on the drive" (off, 4 to 256 GB; `texture_disk_cache` in options.ini). A full cache that is mostly of replaced game files starts over by itself.
 - The warning that Windows is running out of memory now says the limit is RAM plus page file, and what to do.
 
 ### Added
+- `LNX_CARD_DETILE=1` (experimental, off by default; launcher > Settings > Fixes > Switches): the graphics card rearranges large streamed textures into rows, not the processor. Checked byte for byte against the processor's result on a software graphics card, not in the game. The idea is Vodka's; written anew.
 - `play.log` says how the run went: average FPS, the 1% low, shown FPS with frame generation and the most video memory used, at the end and every ten minutes.
 - First-person view has a `vehicles` choice: first person only while in a vehicle (build 1.0.2.1).
 - Launcher: a warning before a start when frame generation is 3x or more on a 60 Hz screen.

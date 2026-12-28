@@ -66,7 +66,7 @@ apps/larp             loads the game and places hooks in its code
 
 - **The translation itself** (66,482): `host` 18,194, `descriptor` 10,686, `pipeline` 9,684, `draw` 7,951, `list` 5,588, `resource` 3,570, `barriers` 2,658, `queue` 2,158, and 13 more. The game's D3D12.X calls turned into PC D3D12. Start reading at `lib.rs`, then `list`, `draw`, `queue`.
 - **Copies of the game's memory** (19,741): `shadow` 5,876, `copyback` 2,588, `heapfeed` 2,025, `copyslab` 1,978, `watch` 1,830, `pieces` 1,796, `bufobj` 1,765, `wcheap` 1,629, and 1 more. The console has one memory, a PC has two. These keep the card's copies up to date.
-- **Card memory and streaming** (24,541): `texevents` 5,398, `mips` 4,629, `poolheap` 2,304, `cardmem` 1,996, `pager` 1,808, `texheap` 1,666, `memman` 1,458, `cardzones` 1,414, and 4 more. Where textures and buffers live, and what gives way when the card is full.
+- **Card memory and streaming** (24,541): `texevents` 5,398, `mips` 4,629, `poolheap` 2,304, `cardmem` 1,996, `pager` 1,808, `texheap` 1,666, `memman` 1,458, `cardzones` 1,414, and 4 more. Where textures and buffers live, `carddetile` puts streamed textures in rows on the card (`LNX_CARD_DETILE=1`), and what gives way when the card is full.
 - **Ray tracing** (7,302): `rt` 6,973, `bvh` 329.
 - **Upscaling, frame generation, latency** (18,461): `framewarp` 4,325, `reflex` 3,599, `dlssfg` 2,462, `dlss` 1,917, `skodar` 1,690, `mvfg` 1,062, `streamline` 1,050, `xess` 608, and 4 more. Optional NVIDIA and AMD features.
 - **On-screen menus and panels** (4,043): `overlay` 4,043. F9 and F10.
@@ -82,6 +82,7 @@ Comments mention numbered "decisions" (0003, 0007). Those documents are not in t
 ### larp-hle
 
 - `modules/` (32,515): one file per system area. The big ones: `xasync`, `audio`, `dstorage`, `gameinput`, `xmem`, `files`, `xgamesave`.
+- `dstorage/store`: the unpacked textures kept on the drive, 16 GB unless `LARP_DSTORAGE_CACHE_GB` says otherwise.
 - `settings` (2,753): the in-game settings menu.
 - Game patches and guards: `mouselook`, `vehicle`, `firstperson`, `fov`, `childguard`, `audiolock`, `rawreflect`, `rainrange`, `recguard`, `joinwake`, `rangelock`.
 - `plugin`: loads one DLL, `mods\Acheron.dll`, if the user has it (`docs/plugins.md`).
@@ -126,7 +127,7 @@ In a Linux cloud session: `cargo xwin test --target x86_64-pc-windows-msvc -p <c
 
 The failures, to check again on real Windows (Wine may be the cause; not established):
 
-- `larp-gpu`: five shader compile tests (`framewarp` two, `postfx`, `rt` two), `memwatch::the_system_answers`, `ramreport::a_pass_tells_the_heaps_apart`, `stallstacks::sample::a_look_finds`, `texheap::a_texture_that_must_fit`.
+- `larp-gpu`: five shader compile tests (`framewarp` two, `postfx`, `rt` two; only Wine's compiler fails them, with Microsoft's `d3dcompiler_47.dll` they pass), `memwatch::the_system_answers`, `ramreport::a_pass_tells_the_heaps_apart`, `stallstacks::sample::a_look_finds`, `texheap::a_texture_that_must_fit`.
 - `larp-hle`: `jobtime::work_inside_work_counts_once`, `files::unbuffered_opens_for_reading_are_buffered_with_the_switch_only`.
 - `larp-game`: `prompts::font::the_host_font_outlines_every_label_character_within_its_advance`.
 

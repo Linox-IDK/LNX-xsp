@@ -40,7 +40,7 @@ if (-not $title -or -not $titleId) { throw "no game in ${gameDir}: choose its fo
 
 # options.ini: `key = value` lines, `;` starts a comment. A key left out keeps the value below.
 $ini = Join-Path $here 'options.ini'
-$opt = @{ frame_rate = '60'; stream_budget = 'default'; recording_threads = 'default'; keyboard = 'on'; shader_wait = 'full'; ray_tracing = 'full'; graphics = 'default'; detailed_log = 'off' }
+$opt = @{ frame_rate = '60'; stream_budget = 'default'; recording_threads = 'default'; texture_disk_cache = 'default'; keyboard = 'on'; shader_wait = 'full'; ray_tracing = 'full'; graphics = 'default'; detailed_log = 'off' }
 if (Test-Path $ini) {
     foreach ($line in Get-Content $ini) {
         $t = ($line -replace '[;#].*$', '').Trim()
@@ -60,6 +60,9 @@ if ($opt['stream_budget'] -notmatch '^(default|[1-9][0-9]{0,6})$') {
 
 if ($opt['recording_threads'] -notmatch '^(default|[5-8])$') {
     throw "${ini}: recording_threads is default or 5 to 8, not $($opt['recording_threads'])"
+}
+if ($opt['texture_disk_cache'] -notmatch '^(default|off|[1-9][0-9]{0,3})$') {
+    throw "${ini}: texture_disk_cache is default, off or a number of GB (as 32), not $($opt['texture_disk_cache'])"
 }
 
 
@@ -104,6 +107,7 @@ if ($opt['recording_threads'] -ne 'default') { $env:LARP_SUBRENDER_WORKERS = $op
 # Intel Core Ultra (Arrow Lake / Meteor Lake) freeze for seconds with the default 8 recording threads: 5 fixes it
 # (a tester's report). Only when options.ini leaves recording_threads at default.
 if ($opt['recording_threads'] -eq 'default' -and (Get-CimInstance Win32_Processor | Select-Object -First 1 -ExpandProperty Name) -match 'Core\(TM\) Ultra') { if (-not $env:LARP_SUBRENDER_WORKERS) { $env:LARP_SUBRENDER_WORKERS = '5' } }
+if ($opt['texture_disk_cache'] -ne 'default') { $env:LARP_DSTORAGE_CACHE_GB = $opt['texture_disk_cache'] -replace 'off', '0' }
 if ($opt['keyboard'] -eq 'on') { $env:LARP_MNK_BINDINGS = Join-Path $bin 'bindings.ini' }
 if ($opt['shader_wait'] -eq 'skip') { $env:LARP_PIPELINE_WAIT = '0' }
 if ($opt['ray_tracing'] -in 'reduced', 'off') { $env:LARP_RAY_TRACING = $opt['ray_tracing'] }

@@ -7281,6 +7281,10 @@ impl Host {
         let mut seen: Vec<Seen> = Vec::new();
         let mut shows = Vec::new();
         let mut buffers = Vec::new();
+        let mut detiled = crate::carddetile::Work::new(ops.iter().flat_map(|op| match op {
+            Op::Upload { buffer, card, .. } => card.iter().map(|piece| (buffer, piece)).collect(),
+            _ => Vec::new(),
+        }));
         // SAFETY: the list's last submission finished; live textures and
         // upload buffers (retired below, held until then), footprints and
         // subresources inside them.
@@ -7289,14 +7293,24 @@ impl Host {
                 let mut barriers = Vec::new();
                 for op in &ops {
                     match op {
-                        Op::Upload { into, buffer, copies } => {
+                        Op::Upload { into, buffer, copies, card } => {
                             buffers.push(buffer.clone());
-                            let Some(i) = find(&mut seen, into) else { continue };
+                            let Some(i) = find(&mut seen, into) else {
+                                if let Some(d) = &mut detiled {
+                                    d.skip(card.len());
+                                }
+                                continue;
+                            };
                             move_to(&mut seen, i, D3D12_RESOURCE_STATE_COPY_DEST, &mut barriers);
                             if !barriers.is_empty() {
                                 list.ResourceBarrier(&std::mem::take(&mut barriers));
                             }
-                            for &(subresource, footprint) in copies {
+                            // The rows the CPU made, then the card's.
+                            let copies = copies.iter().map(|&(subresource, footprint)| (subresource, Some((buffer, footprint))));
+                            let card = card.iter().map(|p| (p.subresource, None));
+                            for (subresource, rows) in copies.chain(card) {
+                                let rows = rows.or_else(|| detiled.as_mut()?.next(&list));
+                                let Some((buffer, footprint)) = rows else { continue };
                                 let to = D3D12_TEXTURE_COPY_LOCATION {
                                     pResource: std::mem::transmute_copy(&seen[i].texture),
                                     Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
@@ -7340,6 +7354,9 @@ impl Host {
                             shows.push((*handle, hosted.clone()));
                         }
                     }
+                }
+                if let Some(d) = &mut detiled {
+                    d.end(&list);
                 }
                 for i in 0..seen.len() {
                     let rest = seen[i].hosted.rest();

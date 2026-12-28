@@ -53,8 +53,9 @@
 //! (tiled) one, which Direct3D 12 guarantees at this layer's floor only for
 //! a single 2D texture (an array or cube with a full chain needs tier 4, a
 //! volume tier 3; vkd3d-proton refuses the same). One path serves every
-//! kind. The bytes are detiled on the CPU: detiling on the card would save
-//! the CPU's second pass over them, not the buffer.
+//! kind. The bytes are detiled on the CPU, or, with `LNX_CARD_DETILE=1`, the
+//! large block-compressed levels on the card (`crate::carddetile`): that
+//! saves the CPU's second pass over them, not the buffer.
 //!
 //! **Completion.** A buffer's bytes land in pieces (a read is cut into
 //! requests that finish on several workers in any order): each request
@@ -623,8 +624,14 @@ static BUFFERS: AtomicU64 = AtomicU64::new(0);
 /// in the order queued.
 pub(crate) enum Op {
     /// Detiled levels into a change's texture: per subresource, the
-    /// footprint of its bytes in `buffer`.
-    Upload { into: Arc<Hosted>, buffer: ID3D12Resource, copies: Vec<(u32, D3D12_PLACED_SUBRESOURCE_FOOTPRINT)> },
+    /// footprint of its bytes in `buffer`; and the levels that are in it as
+    /// the title has them, for the card to detile.
+    Upload {
+        into: Arc<Hosted>,
+        buffer: ID3D12Resource,
+        copies: Vec<(u32, D3D12_PLACED_SUBRESOURCE_FOOTPRINT)>,
+        card: Vec<crate::carddetile::Piece>,
+    },
     /// Levels a change keeps, from the texture the handle showed into the
     /// change's: (source subresource, destination subresource).
     Copy { from: Arc<Hosted>, into: Arc<Hosted>, subresources: Vec<(u32, u32)> },
@@ -1242,7 +1249,7 @@ pub fn landed(into: Destination, ok: bool) {
     let (id, d, shape, new, origin) = match work {
         Work::Check(check, image) => {
             let image = shifted_image(image);
-            let d = detile(&check.shape, &check.hosted, check.new, b.offset, bytes, false, image.as_ref(), DETILED_BYTES, true);
+            let d = detile(&check.shape, &check.hosted, check.new, b.offset, bytes, false, image.as_ref(), DETILED_BYTES, true, false);
             // (Its upload is not queued: the found texture stays as it is.)
             compare(&check, handle, &d.hashes);
             return;
@@ -1256,7 +1263,10 @@ pub fn landed(into: Destination, ok: bool) {
                 let _ = hosted.texture(crate::texevents::Maker::Thread);
             }
             let image = shifted_image(image);
-            let d = detile(&shape, &hosted, new, b.offset, bytes, cpu, image.as_ref(), DETILED_BYTES, kept_check());
+            // (The CPU's image and the check's hashes are made of rows.)
+            let hashes = kept_check();
+            let card = !cpu && !hashes && crate::carddetile::on();
+            let d = detile(&shape, &hosted, new, b.offset, bytes, cpu, image.as_ref(), DETILED_BYTES, hashes, card);
             (id, d, shape, new, origin)
         }
     };
@@ -1442,7 +1452,8 @@ fn relocated(
 /// `image`: the layout the range's bytes are in and the title level its
 /// level 0 is, where that is not the texture's own ([`Range::shifted`]).
 /// The bytes detiled are counted in `count`. With `hashes`, each piece
-/// detiled is hashed ([`Detiled::hashes`]).
+/// detiled is hashed ([`Detiled::hashes`]). With `card`, the levels
+/// `crate::carddetile` takes are put there as they are.
 #[allow(clippy::too_many_arguments)]
 fn detile(
     shape: &Shape,
@@ -1454,6 +1465,7 @@ fn detile(
     image: Option<&(larp_formats::texture::Layout, u32)>,
     count: usize,
     hashes: bool,
+    card: bool,
 ) -> Detiled {
     let _zone = larp_tracy::zone!("mips: detile a read");
     let mut d = Detiled {
@@ -1499,6 +1511,7 @@ fn detile(
     // Each piece's footprint in the upload memory, from its start.
     let mut parts = Vec::with_capacity(pieces.len());
     let mut total = 0u64;
+    let mut card_pieces = Vec::new();
     for &(level, slice) in &pieces {
         let Some(sub) = subresource(shape, hosted, level, slice) else {
             d.misplaced = true;
@@ -1509,17 +1522,39 @@ fn detile(
             continue;
         };
         total = total.next_multiple_of(PLACEMENT);
+        if card
+            && let Some((mut piece, tiled)) = crate::carddetile::piece(layout, (level - shift, slice), sub, f, (rows, row_bytes, n))
+            && let Some(from) = tiled.start.checked_sub(offset)
+            && let Some(tiled) = bytes.get(from as usize..(tiled.end - offset) as usize)
+        {
+            piece.tiled = total;
+            total += tiled.len() as u64;
+            card_pieces.push((level, slice, piece, tiled));
+            continue;
+        }
         f.Offset = total;
         total += n;
         parts.push((level, slice, sub, f, rows, row_bytes));
     }
-    if parts.is_empty() {
+    if parts.is_empty() && card_pieces.is_empty() {
         return d;
     }
     let Some((buffer, at, data)) = crate::texevents::upload_memory(total) else {
         add(NO_UPLOAD, 1);
         return d;
     };
+    let card = card_pieces
+        .into_iter()
+        .map(|(level, slice, mut piece, tiled)| {
+            // SAFETY: the piece's place in the upload memory, cut for it just
+            // above and nobody else's.
+            unsafe { std::ptr::copy_nonoverlapping(tiled.as_ptr(), data.add(piece.tiled as usize), tiled.len()) };
+            piece.tiled += at;
+            add(CARD_DETILED_BYTES, piece.bytes);
+            d.done.push((level, slice));
+            piece
+        })
+        .collect::<Vec<_>>();
     let mut copies = Vec::with_capacity(parts.len());
     // Reuse per-slice scratch vectors for the whole read.
     let mut these = Vec::new();
@@ -1571,8 +1606,8 @@ fn detile(
             }
         }
     }
-    if !copies.is_empty() {
-        d.upload = Some(Op::Upload { into: hosted.clone(), buffer, copies });
+    if !copies.is_empty() || !card.is_empty() {
+        d.upload = Some(Op::Upload { into: hosted.clone(), buffer, copies, card });
         d.base = data.wrapping_sub(at as usize).cast_const();
     }
     d
@@ -2423,7 +2458,7 @@ pub fn hand_out_loaded(l: &Loaded) -> u64 {
             // by the storage read before the place.
             let bytes = unsafe { std::slice::from_raw_parts(l.memory as *const u8, l.size as usize) };
             let mips = shape.layout().desc.mips;
-            let d = detile(shape, hosted, (0, mips), 0, bytes, false, None, LOADED_BYTES, false);
+            let d = detile(shape, hosted, (0, mips), 0, bytes, false, None, LOADED_BYTES, false, false);
             let layout = shape.layout();
             let slices = if layout.desc.dimension == larp_formats::texture::Dimension::Tex3d { 1 } else { layout.slices };
             let missing = (mips * slices) as usize - d.done.len().min((mips * slices) as usize);
@@ -3316,7 +3351,8 @@ const NOT_INDEXED: usize = 40;
 const CHECK_COMPARED: usize = 41;
 const CHECK_DIFFERENT: usize = 42;
 const CHECK_UNCOMPARED: usize = 43;
-const COUNTS: usize = 44;
+const CARD_DETILED_BYTES: usize = 44;
+const COUNTS: usize = 45;
 
 static FRAME: [AtomicU64; COUNTS] = [const { AtomicU64::new(0) }; COUNTS];
 
@@ -3346,7 +3382,7 @@ pub(crate) fn line(frames: f64) {
             let (live, buffers) = with_mips(|m| (m.slots.iter().filter(|s| s.record.is_some()).count(), m.buffers.len()));
             tracing::debug!(
                 "mip handles per frame: handed out {:.2} whole, {:.2} in place; level sets grown {:.2}, shrunk {:.2}; \
-                 released {:.2}; reads into transient buffers {:.2}, {:.2} MB; detiled {:.2} MB (reads with no upload \
+                 released {:.2}; reads into transient buffers {:.2}, {:.2} MB; detiled {:.2} MB, on the card {:.2} MB (reads with no upload \
                  memory {:.2}, slices not detiled {:.2}); card copies {:.1} subresources, {:.2} MB; views of handles \
                  {:.1}, through device 0x230 {:.2}; textures exchanged {:.2}, slots made again {:.1}; resource \
                  objects asked for at a handle {:.2}; now {live} handles, {buffers} buffers waiting for bytes",
@@ -3358,6 +3394,7 @@ pub(crate) fn line(frames: f64) {
                 c[READS],
                 mb(READ_BYTES),
                 mb(DETILED_BYTES),
+                mb(CARD_DETILED_BYTES),
                 c[NO_UPLOAD],
                 c[NOT_DETILED],
                 c[CARD_COPIES],
