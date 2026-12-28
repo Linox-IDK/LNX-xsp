@@ -66,7 +66,7 @@ pub fn presets(card: &Card) -> Vec<Preset> {
             "balanced",
             "Balanced",
             "均",
-            "Upscaled from two thirds of your resolution, with FPS mode on: fewer people and cars, plain reflections.",
+            "Upscaled from two thirds of your resolution, with FPS mode on: fewer people and cars, shorter draw distance, plain reflections.",
             Some(true),
             ["default", up, "quality", "off", maker, reflex, if eight { "reduced" } else { "full" }, "full", "default", "default"],
         ),

@@ -752,11 +752,8 @@ pub unsafe fn applying(block: *mut u8) {
         // value kept at the first look is the base (a later look reads what was written here).
         let own_value = if first { was } else { o.title.unwrap_or(was) };
         // `LNX_FPS_MODE`'s options, under the player's own.
-        let fps = || {
-            let asked = std::env::var("LNX_FPS_MODE").ok();
-            larp_game::settings::fps_factors(asked.as_deref())?;
-            larp_game::settings::fps_option(o.def.key)
-        };
+        let fps_mode = std::env::var("LNX_FPS_MODE").ok();
+        let fps = || larp_game::settings::fps_option(fps_mode.as_deref(), o.def.key);
         let mut written = ultra(o.def).or_else(|| o.written()).or_else(fps).or_else(|| {
             o.def.page.is_title_quality()
                 .then(|| lower(o.def.key, GFX_LOWER.load(std::sync::atomic::Ordering::Relaxed), own_value))
@@ -764,6 +761,11 @@ pub unsafe fn applying(block: *mut u8) {
         });
         if o.def.key == "taa" {
             written = taa(written, own_value);
+        }
+        // FPS mode's draw distances are a share of what would be there, taken from the choice or
+        // the title's own value, never from `was`: that may be what was written last time.
+        if let Some(v) = larp_game::settings::fps_distance(fps_mode.as_deref(), o.def.key, written.unwrap_or(own_value)) {
+            written = Some(v);
         }
         match floor(o.def.key, written, was) {
             None => o.title = Some(was),
@@ -1277,5 +1279,38 @@ mod upscaler_tests {
                 ("xess", dlss::XESS)
             ]
         );
+    }
+}
+
+#[cfg(test)]
+mod fps_apply_tests {
+    use larp_game::settings::BLOCK_SIZE;
+
+    /// `LNX_FPS_MODE`'s distances are a share of what is chosen (a new
+    /// settings.ini says `lod_scale = 1`), taken once however often the title applies.
+    #[test]
+    fn the_share_is_of_the_chosen_distance_and_taken_once() {
+        let dir = std::env::temp_dir().join(format!("lnx-fps-apply-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("settings.ini");
+        std::fs::write(&file, "lod_scale = 1\ngrass_lod = default\n").unwrap();
+        // SAFETY: no other test reads or writes this variable, or the loaded settings.
+        unsafe { std::env::set_var("LNX_FPS_MODE", "1") };
+        super::load(file);
+        let mut copy = vec![0u128; BLOCK_SIZE.div_ceil(16)];
+        let block = copy.as_mut_ptr().cast::<u8>();
+        // SAFETY: two floats inside the block (the table's offsets).
+        unsafe {
+            block.add(0x524).cast::<f32>().write(1.0);
+            block.add(0x518).cast::<f32>().write(2.0);
+        }
+        for _ in 0..3 {
+            // SAFETY: our block, BLOCK_SIZE bytes, ours alone.
+            unsafe { super::applying(block) };
+        }
+        // SAFETY: as above.
+        let (objects, grass) = unsafe { (block.add(0x524).cast::<f32>().read(), block.add(0x518).cast::<f32>().read()) };
+        std::fs::remove_dir_all(dir).ok();
+        assert_eq!((objects, grass), (0.8, 1.6));
     }
 }

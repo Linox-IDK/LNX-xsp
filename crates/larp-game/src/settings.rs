@@ -737,7 +737,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "fps_mode",
         page: Page::Extras,
         label: "FPS mode",
-        about: "For more frames a second (LNX_FPS_MODE), on unless you turn it off: fewer people and cars, local shadows, reflections and mirrors at their lowest, small objects not drawn. On: 60 % of people and cars. Max: 35 % of people, 40 % of cars. An option you set yourself stays. Takes effect at the next start.",
+        about: "For more frames a second (LNX_FPS_MODE), on unless you turn it off: fewer people and cars, shorter draw distance, local shadows, reflections and mirrors at their lowest, small objects not drawn. On: 80 % draw distance, 60 % of people, 55 % of traffic, 40 % of parked cars. Max: 65 % draw distance, 35 % of people and traffic, 20 % of parked cars, and simpler fog, light shafts and tessellation. Draw distance is that share of your own setting; other options you set yourself stay. Takes effect at the next start.",
         target: Target::Switch("LNX_FPS_MODE", &["0", "1", "2"], "on"),
         choices: &[c("off", 0.0), c("on", 1.0), c("max", 2.0)],
         when: When::Now,
@@ -1522,42 +1522,98 @@ pub const SETTINGS: &[Setting] = &[
     untested(Page::Engine, "sharpen_intensity", "Sharpening strength (adv.)", "A second sharpening strength, of the advanced part; no reader of it was found.", 0x5b4, Kind::F32, &[c("0", 0.0), c("0.25", 0.25), c("0.5", 0.5), c("0.75", 0.75), c("1", 1.0), c("1.25", 1.25), c("1.5", 1.5), c("2", 2.0)], When::Now),
 ];
 
-/// `LNX_FPS_MODE`: the part of the people and of the cars kept (`None`: the
-/// mode is off).
-pub fn fps_factors(asked: Option<&str>) -> Option<(f32, f32)> {
+/// The share of the title's people and cars FPS mode keeps. Parked cars go
+/// first: they are drawn like any other and a street misses them least.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FpsFactors {
+    pub people: f32,
+    pub traffic: f32,
+    pub parked: f32,
+}
+
+/// `LNX_FPS_MODE` as asked: `1` on, `2` max.
+fn fps_level(asked: Option<&str>) -> Option<u8> {
     match asked.map(str::trim) {
-        Some("1") => Some((0.6, 0.6)),
-        Some("2") => Some((0.35, 0.4)),
+        Some("1") => Some(1),
+        Some("2") => Some(2),
+        _ => None,
+    }
+}
+
+/// People and cars under FPS mode, `None` while it is off.
+pub fn fps_factors(asked: Option<&str>) -> Option<FpsFactors> {
+    Some(match fps_level(asked)? {
+        1 => FpsFactors { people: 0.6, traffic: 0.55, parked: 0.4 },
+        _ => FpsFactors { people: 0.35, traffic: 0.35, parked: 0.2 },
+    })
+}
+
+/// The draw distance `key` under FPS mode, from `base` (what is chosen, else
+/// the title's own): 80 % of it when on, 65 % at max. Object detail is not
+/// taken below half, where far things start to pop.
+pub fn fps_distance(asked: Option<&str>, key: &str, base: f64) -> Option<f64> {
+    let share = if fps_level(asked)? == 1 { 0.8 } else { 0.65 };
+    match key {
+        "lod_scale" => Some((base * share).max(base.min(0.5))),
+        "grass_lod" => Some(base * share),
         _ => None,
     }
 }
 
 /// The value FPS mode gives the title's option `key`, while the settings file
-/// leaves it at default.
-pub fn fps_option(key: &str) -> Option<f64> {
+/// leaves it at default. Max also takes work off the graphics card.
+pub fn fps_option(asked: Option<&str>, key: &str) -> Option<f64> {
+    let max = fps_level(asked)? == 2;
     match key {
         "local_shadow_quality" | "reflection_quality" | "mirror_quality" => Some(0.0),
-        "small_cull_threshold" => Some(1.0),
+        "small_cull_threshold" => Some(if max { 2.0 } else { 1.0 }),
+        "volumetrics_quality" | "volumetrics_lighting_quality" | "tessellation" | "tree_tessellation_enabled" if max => Some(0.0),
         _ => None,
     }
 }
 
 #[cfg(test)]
 mod fps_tests {
+    use super::{FpsFactors, SETTINGS, fps_distance, fps_factors, fps_option};
+
     #[test]
     fn fps_mode_follows_the_switch() {
-        use super::{fps_factors, fps_option};
         assert_eq!(fps_factors(None), None);
         assert_eq!(fps_factors(Some("0")), None);
-        assert_eq!(fps_factors(Some("1")), Some((0.6, 0.6)));
-        assert_eq!(fps_factors(Some(" 2 ")), Some((0.35, 0.4)));
-        assert_eq!(fps_option("mirror_quality"), Some(0.0));
-        assert_eq!(fps_option("tree_quality"), None);
+        assert_eq!(fps_factors(Some("1")), Some(FpsFactors { people: 0.6, traffic: 0.55, parked: 0.4 }));
+        assert_eq!(fps_factors(Some(" 2 ")), Some(FpsFactors { people: 0.35, traffic: 0.35, parked: 0.2 }));
+    }
+
+    #[test]
+    fn fps_mode_takes_a_share_of_the_draw_distances() {
+        assert_eq!(fps_distance(Some("1"), "lod_scale", 1.0), Some(0.8));
+        assert_eq!(fps_distance(Some("1"), "grass_lod", 1.0), Some(0.8));
+        assert_eq!(fps_distance(Some("2"), "lod_scale", 1.0), Some(0.65));
+        // Of what was chosen, not in place of it.
+        assert_eq!(fps_distance(Some("1"), "lod_scale", 2.0), Some(1.6));
+        // Object detail is not taken below half, nor raised where it is already lower.
+        assert_eq!(fps_distance(Some("2"), "lod_scale", 0.6), Some(0.5));
+        assert_eq!(fps_distance(Some("2"), "lod_scale", 0.25), Some(0.25));
+        assert_eq!(fps_distance(None, "lod_scale", 1.0), None);
+        assert_eq!(fps_distance(Some("1"), "tree_quality", 1.0), None);
+    }
+
+    #[test]
+    fn max_also_saves_graphics_card_work() {
+        assert_eq!(fps_option(None, "mirror_quality"), None);
+        assert_eq!(fps_option(Some("1"), "mirror_quality"), Some(0.0));
+        assert_eq!(fps_option(Some("1"), "small_cull_threshold"), Some(1.0));
+        assert_eq!(fps_option(Some("2"), "small_cull_threshold"), Some(2.0));
+        for key in ["volumetrics_quality", "volumetrics_lighting_quality", "tessellation", "tree_tessellation_enabled"] {
+            assert!(SETTINGS.iter().any(|s| s.key == key), "there is no option {key}");
+            assert_eq!(fps_option(Some("1"), key), None, "{key}");
+            assert_eq!(fps_option(Some("2"), key), Some(0.0), "{key}");
+        }
     }
 
     #[test]
     fn fps_mode_is_on_unless_turned_off() {
-        let s = super::SETTINGS.iter().find(|s| s.key == "fps_mode").unwrap();
+        let s = SETTINGS.iter().find(|s| s.key == "fps_mode").unwrap();
         let super::Target::Switch(_, _, from) = s.target else { panic!("not a switch") };
         assert_eq!(from, "on");
     }

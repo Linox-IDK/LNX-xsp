@@ -4,6 +4,9 @@
 
 Not tried on Windows or in the game.
 
+### Changed
+- FPS mode reworked. It now shortens the draw distance (objects and grass): 80 % when on, 65 % at max, as a share of your own setting. Cars are split in two: on keeps 55 % of the traffic and 40 % of the parked cars (both 60 % before), max 35 % and 20 % (40 %). Max also lowers fog and light shafts and tessellation, to take work off the graphics card, and hides more small objects. People are as before. FPS mode is on by default, so this changes how a new start looks.
+
 ### Added
 - `LNX_DLSS_NR_LAYERS=2` (experimental, off by default; F10 "DLSS 5 layers"): DLSS 5 runs a second time over its own result, for a stronger change at a much higher FPS and video memory cost. Meant for 12 GB or more. If the second layer cannot be made or run, one layer stays. The idea of stacking layers is from OptiScaler; written our own way.
 

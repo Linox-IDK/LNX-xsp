@@ -4,9 +4,10 @@
 //! (GPL-3.0-only, its `population` hooks, after upstream #2563); our own
 //! code. The title asks a few small functions how dense its crowds and
 //! traffic should be; each returns an `f32` in `xmm0`, which ours scales
-//! after the title's own has run. `1`: 60 % of people and cars; `2` (max):
-//! 35 % of people, 40 % of cars. Unset or `0` places nothing. The mode's
-//! graphics options are set with the others (`larp_hle::settings`).
+//! after the title's own has run. The shares for `1` and `2` (max), moving
+//! and parked cars apart, are `larp_game::settings::fps_factors`. Unset or `0`
+//! places nothing. The mode's draw distances and graphics options are set with
+//! the others (`larp_hle::settings`).
 
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
@@ -16,7 +17,8 @@ use larp_game::hooks::Function;
 const BUILD: &str = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93";
 
 static PEOPLE: AtomicU32 = AtomicU32::new(0x3f80_0000);
-static CARS: AtomicU32 = AtomicU32::new(0x3f80_0000);
+static TRAFFIC: AtomicU32 = AtomicU32::new(0x3f80_0000);
+static PARKED: AtomicU32 = AtomicU32::new(0x3f80_0000);
 
 macro_rules! scaled {
     ($name:ident, $original:ident, $scale:ident) => {
@@ -39,20 +41,21 @@ macro_rules! scaled {
 scaled!(ped_wanted, PED_WANTED, PEOPLE);
 scaled!(ped_density, PED_DENSITY, PEOPLE);
 scaled!(ped_scenarios, PED_SCENARIOS, PEOPLE);
-scaled!(car_density, CAR_DENSITY, CARS);
-scaled!(car_parked, CAR_PARKED, CARS);
+scaled!(car_density, CAR_DENSITY, TRAFFIC);
+scaled!(car_parked, CAR_PARKED, PARKED);
 
 /// Detours the title's density getters in the image at `base` when the mode
 /// is on. Call before any title code runs.
 pub(crate) fn install(blake3_hex: &str, base: usize) {
     let asked = std::env::var("LNX_FPS_MODE").ok();
-    let Some((people, cars)) = larp_game::settings::fps_factors(asked.as_deref()) else { return };
+    let Some(share) = larp_game::settings::fps_factors(asked.as_deref()) else { return };
     if !blake3_hex.eq_ignore_ascii_case(BUILD) {
         tracing::warn!("LNX_FPS_MODE: none of this build's addresses are known; people and cars are as before");
         return;
     }
-    PEOPLE.store(people.to_bits(), Ordering::Release);
-    CARS.store(cars.to_bits(), Ordering::Release);
+    PEOPLE.store(share.people.to_bits(), Ordering::Release);
+    TRAFFIC.store(share.traffic.to_bits(), Ordering::Release);
+    PARKED.store(share.parked.to_bits(), Ordering::Release);
     // (name, its address, its first bytes, ours, where the title's own goes)
     let hooks: [(&str, Function, usize, &AtomicUsize); 5] = [
         (
@@ -95,5 +98,5 @@ pub(crate) fn install(blake3_hex: &str, base: usize) {
             Err(e) => tracing::warn!("LNX_FPS_MODE: {name} at title+{:#x} not placed: {e}", f.rva),
         }
     }
-    tracing::info!(placed, of = 5, people, cars, "LNX_FPS_MODE: fewer people and cars");
+    tracing::info!(placed, of = 5, people = share.people, traffic = share.traffic, parked = share.parked, "LNX_FPS_MODE: fewer people and cars");
 }

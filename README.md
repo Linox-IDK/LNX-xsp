@@ -102,7 +102,7 @@ No crash happened in any of these sessions.
 | Frame generation: one graphics-queue submit or present at a time (avoids a driver crash) | LarpCity | `LARP_GRAPHICS_QUEUE_LOCK=1` | on |
 | Streamed texture detail steps down while VRAM stays full and back up when there is room (8 GB cards) | MiniXS | `LARP_DYNAMIC_VRAM=1` | off (it blurred cars and nearby textures) |
 | "Fit video memory": less empty space held on the card, then distant textures one level lower, never the nearest | this fork | `LNX_VRAM_FIT=0` turns it off, `1` on for any card | on for cards under 10 GB |
-| FPS mode: fewer people and cars, local shadows, reflections and mirrors at their lowest | VIctory Bogdy's idea, this fork | `LNX_FPS_MODE=0` off, `2` max (F10 > Extras) | on (off in 2.1.1) |
+| FPS mode: fewer people and cars, shorter draw distance, local shadows, reflections and mirrors at their lowest | VIctory Bogdy's idea, this fork | `LNX_FPS_MODE=0` off, `2` max (F10 > Extras) | on (off in 2.1.1) |
 | DLSS model chosen by the card and quality mode (2.2.0 pre-release) | this fork | `LNX_DLSS_AUTO=0` uses M, F10 > Upscaling > DLSS model | on |
 | The title's graphics heap (about 174 MB, read every frame) kept in video memory (2.2.0 pre-release) | Vodka's finding, this fork | `LNX_TITLE_HEAP_HIGH=0` turns it off | on |
 | Particle sprite dispatches capped: a driver crash at explosions (2.2.0 pre-release) | Vodka Continued's finding, this fork | `LNX_PARTICLE_CAP=0` turns it off | on |

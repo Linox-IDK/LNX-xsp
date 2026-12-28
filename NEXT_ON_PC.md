@@ -69,6 +69,13 @@ On the branch `claude/zen-dirac-4fik2d`, never run in the game. F10 > Upscaling 
 - In `play.log`, "feature made" should say `layers=2`. "one layer only" means NVIDIA's DLL would not make a second one.
 - Compare 1 and 2 at the same spot: picture, FPS, video memory. Merge only if 2 works and is worth offering.
 
+## Not on `main` yet: reworked FPS mode
+
+Same branch. On (the default) now draws 80 % as far and max 65 %, with fewer parked cars than traffic. Not seen in the game.
+
+- Same spot with `LNX_FPS_MODE` 0, 1, 2: FPS, 1% low, and whether far buildings, trees or cars pop in too close.
+- Max also lowers fog, light shafts and tessellation; these options were never confirmed to do anything here. Check that they do, and look right.
+
 ## Else worth a look
 
 From Vodka Continued 1.1.2. Seen in their notes; none of these was checked against our code.
