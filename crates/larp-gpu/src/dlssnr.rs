@@ -308,6 +308,11 @@ pub(crate) fn given_up() -> bool {
     GIVEN_UP.load(Relaxed)
 }
 
+/// Wanted and not given up: the picture still goes through the model.
+pub(crate) fn running() -> bool {
+    wanted() && !given_up()
+}
+
 pub(crate) fn run(host: &Host, list: &ID3D12GraphicsCommandList, picture: &ID3D12Resource) -> Option<ID3D12Resource> {
     if !wanted() || GIVEN_UP.load(Relaxed) {
         return None;

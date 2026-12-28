@@ -13932,7 +13932,7 @@ impl Host {
                 use crate::framewarp::{Miss, WarpPath, WarpWork};
                 let inputs = if crate::dlssfg::generated_each() != 0 {
                     Err(Miss::FrameGeneration)
-                } else if crate::dlssnr::wanted() {
+                } else if crate::dlssnr::running() {
                     Err(Miss::NeuralRendering) // (it reads the same inputs, later)
                 } else {
                     crate::dlssfg::take_for_framewarp()
@@ -13958,7 +13958,7 @@ impl Host {
             let whole = whole || warped.is_some();
             // LNX-xsp: `LNX_DLSS_NR=1` with the picture drawn (speckle filter, exposure) at its own
             // size: the model reads it by a copy, and its picture is drawn in its place.
-            let nr = !whole && own == (width, height) && crate::dlssnr::wanted() && !crate::dlssnr::given_up();
+            let nr = !whole && own == (width, height) && crate::dlssnr::running();
             let reads = if whole || nr { crate::barriers::ACCESS_COPY_SOURCE } else { crate::barriers::ACCESS_SHADER_RESOURCE };
             let (mut read, mut unread) = crate::barriers::bracket(shown, reads);
             for plane in &over {

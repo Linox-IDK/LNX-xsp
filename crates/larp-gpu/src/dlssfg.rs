@@ -681,7 +681,7 @@ fn input_copies(depth: &ID3D12Resource, vectors: &ID3D12Resource) -> Option<Arc<
 pub(crate) fn dispatched(list: &HostList, title_list: This, d: &Dispatched) {
     // LNX-xsp: DLSS neural rendering reads the same copies (`crate::dlssnr`).
     let warps = crate::framewarp::mode() != crate::framewarp::Mode::Off; // `LNX_FRAME_WARP`
-    if generated_each() == 0 && !crate::dlssnr::wanted() && !warps {
+    if generated_each() == 0 && !crate::dlssnr::running() && !warps {
         return;
     }
     let _zone = larp_tracy::zone!("frame generation: copy the frame's inputs");
