@@ -192,7 +192,7 @@ cargo run --release -- --root /path/to/the/unzipped/package
 | Key | What it does |
 | --- | --- |
 | **F2** | Frees the mouse pointer. |
-| **F6** | First-person view. |
+| **F6** | First-person view. F10 also has `vehicles`: only while you are in one. |
 | **F9** | Performance overlay: full, compact, off. The full view shows FPS and 1% lows, game CPU use, whether the GPU or the CPU limits, hitches per minute, RAM and VRAM (red when over budget), and why frame generation is off while it waits. |
 | **F10** | In-game settings and key bindings. |
 

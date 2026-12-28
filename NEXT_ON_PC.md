@@ -76,6 +76,15 @@ Same branch. On (the default) now draws 80 % as far and max 65 %, with fewer par
 - Same spot with `LNX_FPS_MODE` 0, 1, 2: FPS, 1% low, and whether far buildings, trees or cars pop in too close.
 - Max also lowers fog, light shafts and tessellation; these options were never confirmed to do anything here. Check that they do, and look right.
 
+## Not on `main` yet: 60 FPS, FPS summary, first person in vehicles, frame gen warning
+
+Same branch. Unit tested only.
+
+- A new `settings.ini` says `frame_rate = 60`.
+- After a run, `play.log` has a `fps this run:` line. Check it against F9.
+- F10 > First-person view > vehicles: first person on getting in, third on getting out, no flicker behind the pause menu. F6 off and back.
+- With `frame_generation = 3x` on a 60 Hz screen the launcher warns before the start.
+
 ## Else worth a look
 
 From Vodka Continued 1.1.2. Seen in their notes; none of these was checked against our code.
