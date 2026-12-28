@@ -73,11 +73,13 @@ apps/larp             loads the game and places hooks in its code
 - **Measuring and debugging** (9,480): `passrec` 2,080, `stallstacks` 1,809, `capture` 1,809, `copystat` 1,579, `stutters` 1,209, `askwhy` 994. Mostly off unless a switch is set.
 - **Everything else** (31,003): many small files, one job each.
 
+`host` is the largest of them and is one file per job under `host/`: `submit` (a submission from the title's lists to the card and back), `list` (a title list's host list), `flights` (submissions sent ahead), `landing` (their results into the game's memory), `sends` (what is copied ahead of them), `card_compare` (which bytes shaders wrote), `present` and `meter` (the frame and the log's frame line), `trail` (what the log says when the card is lost). `host.rs` itself holds `Host` and what several of them share.
+
 Comments mention numbered "decisions" (0003, 0007). Those documents are not in this repository.
 
 ### larp-shader
 
-`emit` (53,025) writes the PC shaders, with per-shader fixes under `emit/by_hash`. Before it: `gfx10` (the console's machine code), `ir`, `resource`, `structure`, `fold`, `native`. `emit/bitcode` is the shader's output and its optimiser: `opt` (clean-up), `loops`, `pairs` (two 32-lane halves of a console wave) and `swaps` (fewer stops between them). Replacement shaders are in `shaders/`. A change here makes every player build shaders again, except data-only entries under `emit/by_hash`.
+`emit` (53,025) writes the PC shaders, with per-shader fixes under `emit/by_hash`. `emit/lower.rs` goes through a program instruction by instruction; what each kind becomes is under `emit/lower/` (`vector`, `scalar`, `image`, `buffer`, `loads`, `lds`, `outputs`), with `across` for sums and swaps over a wave, `handles` for descriptors and `flow` for loops. A new file there goes into `larp_shader::sources` (a test says so). Before `emit`: `gfx10` (the console's machine code), `ir`, `resource`, `structure`, `fold`, `native`. `emit/bitcode` is the shader's output and its optimiser: `opt` (clean-up), `loops`, `pairs` (two 32-lane halves of a console wave) and `swaps` (fewer stops between them). Replacement shaders are in `shaders/`. A change here makes every player build shaders again, except data-only entries under `emit/by_hash`.
 
 ### larp-hle
 

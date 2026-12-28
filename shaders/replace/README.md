@@ -53,7 +53,7 @@ cbuffer UserData : register(b0, space0) { uint4 ud[N / 4]; }   // N: the "dwords
 ```
 
 Root constants, `N` dwords (a multiple of 4); declare no more. Dword `i` is the console's user-data dword
-`i` (`i + 16` for a program with a spilled user-data table, the structure builder's; `emit/lower.rs`
+`i` (`i + 16` for a program with a spilled user-data table, the structure builder's; `emit/lower/inputs.rs`
 `user_first`); the dwords the host computes follow the program's own. The interface lists, for each dword
 the program reads, the title's root parameter, its type and the dword within it:
 

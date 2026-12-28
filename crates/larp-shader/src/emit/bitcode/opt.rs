@@ -76,7 +76,7 @@ pub const LOADS: u32 = 16;
 pub const FIXED: u32 = 64;
 /// Not a pass over the module: the lowering of a first-lane read in a
 /// wave64 program run as two host waves skips the exchange that asks which
-/// half has a lane where every lane is in EXEC (`lower.rs`,
+/// half has a lane where every lane is in EXEC (`lower/vector.rs`,
 /// `v_readfirstlane_b32`).
 pub const FIRST: u32 = 32;
 /// Unsigned address bounds and integer cast chains.

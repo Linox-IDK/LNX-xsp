@@ -76,7 +76,7 @@
 // - the typed buffers' element indices 0 (0x558, 0x58c, 0x1130: no index) and 1 (0x1144, v7 = 1 at 0x112c):
 //   literals, no bound.
 //
-// Arithmetic as the translation does it (larp-shader emit/lower.rs): v_mul_legacy_f32 a multiply under a
+// Arithmetic as the translation does it (larp-shader emit/lower/): v_mul_legacy_f32 a multiply under a
 // select that gives +0 where an operand is 0; v_max_f32 / v_min_f32 with the select that orders -0 below +0;
 // v_med3_f32 with its NaN test; v_fma_f32 / v_fmac_f32 mad; the clamp modifier saturate; precise kept on every
 // statement that has it. The host's plain form where the form shows the two give the same value:
