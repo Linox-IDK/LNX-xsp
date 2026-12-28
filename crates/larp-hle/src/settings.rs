@@ -753,6 +753,7 @@ pub unsafe fn applying(block: *mut u8) {
         let own_value = if first { was } else { o.title.unwrap_or(was) };
         // `LNX_FPS_MODE`'s options, under the player's own.
         let fps_mode = std::env::var("LNX_FPS_MODE").ok();
+        let custom = larp_game::settings::fps_custom(|name| std::env::var(name).ok());
         let fps = || larp_game::settings::fps_option(fps_mode.as_deref(), o.def.key);
         let mut written = ultra(o.def).or_else(|| o.written()).or_else(fps).or_else(|| {
             o.def.page.is_title_quality()
@@ -764,7 +765,7 @@ pub unsafe fn applying(block: *mut u8) {
         }
         // FPS mode's draw distances are a share of what would be there, taken from the choice or
         // the title's own value, never from `was`: that may be what was written last time.
-        if let Some(v) = larp_game::settings::fps_distance(fps_mode.as_deref(), o.def.key, written.unwrap_or(own_value)) {
+        if let Some(v) = larp_game::settings::fps_distance(fps_mode.as_deref(), o.def.key, written.unwrap_or(own_value), custom) {
             written = Some(v);
         }
         match floor(o.def.key, written, was) {

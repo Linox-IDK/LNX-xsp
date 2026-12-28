@@ -156,6 +156,27 @@ impl Target {
 }
 
 /// Every whole percent from 10 to 300 ([`Target::Fov`]).
+/// 10 % to 100 %, for FPS mode's own amounts: over 40 choices, so a slider.
+const PERCENT_VALUES: &[&str] = &[
+    "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "33", "34", "35", "36", "37", "38", "39", "40", "41", "42", "43", "44", "45", "46", "47", "48", "49", "50", "51", "52", "53", "54", "55", "56", "57", "58", "59", "60", "61", "62", "63", "64", "65", "66", "67", "68", "69", "70", "71", "72", "73", "74", "75", "76", "77", "78", "79", "80", "81", "82", "83", "84", "85", "86", "87", "88", "89", "90", "91", "92", "93", "94", "95", "96", "97", "98", "99", "100",
+];
+const PERCENT_NAMES: [&str; 91] = [
+    "10%", "11%", "12%", "13%", "14%", "15%", "16%", "17%", "18%", "19%", "20%", "21%", "22%", "23%", "24%", "25%", "26%", "27%", "28%", "29%", "30%", "31%", "32%", "33%", "34%", "35%", "36%", "37%", "38%", "39%", "40%", "41%", "42%", "43%", "44%", "45%", "46%", "47%", "48%", "49%", "50%", "51%", "52%", "53%", "54%", "55%", "56%", "57%", "58%", "59%", "60%", "61%", "62%", "63%", "64%", "65%", "66%", "67%", "68%", "69%", "70%", "71%", "72%", "73%", "74%", "75%", "76%", "77%", "78%", "79%", "80%", "81%", "82%", "83%", "84%", "85%", "86%", "87%", "88%", "89%", "90%", "91%", "92%", "93%", "94%", "95%", "96%", "97%", "98%", "99%", "100%",
+];
+/// The choices from `10 + from` %, each worth its place in [`PERCENT_VALUES`] from there.
+const fn percents<const N: usize>(from: usize) -> [Choice; N] {
+    let mut all = [c("", 0.0); N];
+    let mut i = 0;
+    while i < N {
+        all[i] = c(PERCENT_NAMES[from + i], i as f64);
+        i += 1;
+    }
+    all
+}
+const PERCENT_CHOICES: &[Choice] = &percents::<91>(0);
+/// From 50 %: nearer than that, the title's objects appear in front of the player.
+const DISTANCE_CHOICES: &[Choice] = &percents::<51>(40);
+
 const FOV_CHOICES: &[Choice] = &[
     c("10%", 10.0 / 100.0), c("11%", 11.0 / 100.0), c("12%", 12.0 / 100.0), c("13%", 13.0 / 100.0), c("14%", 14.0 / 100.0), c("15%", 15.0 / 100.0),
     c("16%", 16.0 / 100.0), c("17%", 17.0 / 100.0), c("18%", 18.0 / 100.0), c("19%", 19.0 / 100.0), c("20%", 20.0 / 100.0), c("21%", 21.0 / 100.0),
@@ -737,9 +758,49 @@ pub const SETTINGS: &[Setting] = &[
         key: "fps_mode",
         page: Page::Extras,
         label: "FPS mode",
-        about: "For more frames a second (LNX_FPS_MODE), on unless you turn it off: fewer people and cars, shorter draw distance, local shadows, reflections and mirrors at their lowest, small objects not drawn. On: 80 % draw distance, 60 % of people, 55 % of traffic, 40 % of parked cars. Max: 65 % draw distance, 35 % of people and traffic, 20 % of parked cars, and simpler fog, light shafts and tessellation. Draw distance is that share of your own setting; other options you set yourself stay. Takes effect at the next start.",
-        target: Target::Switch("LNX_FPS_MODE", &["0", "1", "2"], "on"),
-        choices: &[c("off", 0.0), c("on", 1.0), c("max", 2.0)],
+        about: "For more frames a second (LNX_FPS_MODE), on unless you turn it off: fewer people and cars, shorter draw distance, local shadows, reflections and mirrors at their lowest, small objects not drawn. On: 80 % draw distance, 60 % of people, 55 % of traffic, 40 % of parked cars. Max: 65 % draw distance, 35 % of people and traffic, 20 % of parked cars, and simpler fog, light shafts and tessellation. Draw distance is that share of your own setting; other options you set yourself stay. Takes effect at the next start. custom: as on, with your own amounts from the four FPS custom sliders below.",
+        target: Target::Switch("LNX_FPS_MODE", &["0", "1", "2", "3"], "on"),
+        choices: &[c("off", 0.0), c("on", 1.0), c("max", 2.0), c("custom", 3.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "fps_distance",
+        page: Page::Extras,
+        label: "FPS custom: draw distance",
+        about: "With FPS mode on custom: how far objects and grass are drawn, as a part of your own setting. On uses 80%, max 65%.",
+        target: Target::Switch("LNX_FPS_DISTANCE", PERCENT_VALUES.split_at(40).1, "80%"),
+        choices: DISTANCE_CHOICES,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "fps_traffic",
+        page: Page::Extras,
+        label: "FPS custom: traffic",
+        about: "With FPS mode on custom: how many cars drive around, as a part of the game's own. On uses 55%, max 35%.",
+        target: Target::Switch("LNX_FPS_TRAFFIC", PERCENT_VALUES, "55%"),
+        choices: PERCENT_CHOICES,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "fps_parked",
+        page: Page::Extras,
+        label: "FPS custom: parked cars",
+        about: "With FPS mode on custom: how many cars stand parked, as a part of the game's own. On uses 40%, max 20%.",
+        target: Target::Switch("LNX_FPS_PARKED", PERCENT_VALUES, "40%"),
+        choices: PERCENT_CHOICES,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "fps_people",
+        page: Page::Extras,
+        label: "FPS custom: people",
+        about: "With FPS mode on custom: how many people are about, as a part of the game's own. On uses 60%, max 35%.",
+        target: Target::Switch("LNX_FPS_PEOPLE", PERCENT_VALUES, "60%"),
+        choices: PERCENT_CHOICES,
         when: When::Now,
         env: None,
     },
@@ -1531,19 +1592,44 @@ pub struct FpsFactors {
     pub parked: f32,
 }
 
-/// `LNX_FPS_MODE` as asked: `1` on, `2` max.
+/// What FPS mode's `custom` takes from the player's sliders, as parts of 1.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FpsCustom {
+    distance: f64,
+    people: f32,
+    traffic: f32,
+    parked: f32,
+}
+
+/// The sliders' variables, read with `read`: a percentage, `on`'s own where one is not set.
+pub fn fps_custom(read: impl Fn(&str) -> Option<String>) -> FpsCustom {
+    let part = |name: &str, least: u32, start: u32| {
+        let asked = read(name).and_then(|v| v.trim().trim_end_matches('%').parse::<u32>().ok());
+        f64::from(asked.unwrap_or(start).clamp(least, 100)) / 100.0
+    };
+    FpsCustom {
+        distance: part("LNX_FPS_DISTANCE", 50, 80),
+        people: part("LNX_FPS_PEOPLE", 10, 60) as f32,
+        traffic: part("LNX_FPS_TRAFFIC", 10, 55) as f32,
+        parked: part("LNX_FPS_PARKED", 10, 40) as f32,
+    }
+}
+
+/// `LNX_FPS_MODE` as asked: `1` on, `2` max, `3` custom.
 fn fps_level(asked: Option<&str>) -> Option<u8> {
     match asked.map(str::trim) {
         Some("1") => Some(1),
         Some("2") => Some(2),
+        Some("3") => Some(3),
         _ => None,
     }
 }
 
 /// People and cars under FPS mode, `None` while it is off.
-pub fn fps_factors(asked: Option<&str>) -> Option<FpsFactors> {
+pub fn fps_factors(asked: Option<&str>, custom: FpsCustom) -> Option<FpsFactors> {
     Some(match fps_level(asked)? {
         1 => FpsFactors { people: 0.6, traffic: 0.55, parked: 0.4 },
+        3 => FpsFactors { people: custom.people, traffic: custom.traffic, parked: custom.parked },
         _ => FpsFactors { people: 0.35, traffic: 0.35, parked: 0.2 },
     })
 }
@@ -1551,8 +1637,12 @@ pub fn fps_factors(asked: Option<&str>) -> Option<FpsFactors> {
 /// The draw distance `key` under FPS mode, from `base` (what is chosen, else
 /// the title's own): 80 % of it when on, 65 % at max. Object detail is not
 /// taken below half, where far things start to pop.
-pub fn fps_distance(asked: Option<&str>, key: &str, base: f64) -> Option<f64> {
-    let share = if fps_level(asked)? == 1 { 0.8 } else { 0.65 };
+pub fn fps_distance(asked: Option<&str>, key: &str, base: f64, custom: FpsCustom) -> Option<f64> {
+    let share = match fps_level(asked)? {
+        1 => 0.8,
+        2 => 0.65,
+        _ => custom.distance,
+    };
     match key {
         "lod_scale" => Some((base * share).max(base.min(0.5))),
         "grass_lod" => Some(base * share),
@@ -1574,28 +1664,29 @@ pub fn fps_option(asked: Option<&str>, key: &str) -> Option<f64> {
 
 #[cfg(test)]
 mod fps_tests {
+    use super::{Target, fps_custom};
     use super::{FpsFactors, SETTINGS, fps_distance, fps_factors, fps_option};
 
     #[test]
     fn fps_mode_follows_the_switch() {
-        assert_eq!(fps_factors(None), None);
-        assert_eq!(fps_factors(Some("0")), None);
-        assert_eq!(fps_factors(Some("1")), Some(FpsFactors { people: 0.6, traffic: 0.55, parked: 0.4 }));
-        assert_eq!(fps_factors(Some(" 2 ")), Some(FpsFactors { people: 0.35, traffic: 0.35, parked: 0.2 }));
+        assert_eq!(fps_factors(None, fps_custom(|_| None)), None);
+        assert_eq!(fps_factors(Some("0"), fps_custom(|_| None)), None);
+        assert_eq!(fps_factors(Some("1"), fps_custom(|_| None)), Some(FpsFactors { people: 0.6, traffic: 0.55, parked: 0.4 }));
+        assert_eq!(fps_factors(Some(" 2 "), fps_custom(|_| None)), Some(FpsFactors { people: 0.35, traffic: 0.35, parked: 0.2 }));
     }
 
     #[test]
     fn fps_mode_takes_a_share_of_the_draw_distances() {
-        assert_eq!(fps_distance(Some("1"), "lod_scale", 1.0), Some(0.8));
-        assert_eq!(fps_distance(Some("1"), "grass_lod", 1.0), Some(0.8));
-        assert_eq!(fps_distance(Some("2"), "lod_scale", 1.0), Some(0.65));
+        assert_eq!(fps_distance(Some("1"), "lod_scale", 1.0, fps_custom(|_| None)), Some(0.8));
+        assert_eq!(fps_distance(Some("1"), "grass_lod", 1.0, fps_custom(|_| None)), Some(0.8));
+        assert_eq!(fps_distance(Some("2"), "lod_scale", 1.0, fps_custom(|_| None)), Some(0.65));
         // Of what was chosen, not in place of it.
-        assert_eq!(fps_distance(Some("1"), "lod_scale", 2.0), Some(1.6));
+        assert_eq!(fps_distance(Some("1"), "lod_scale", 2.0, fps_custom(|_| None)), Some(1.6));
         // Object detail is not taken below half, nor raised where it is already lower.
-        assert_eq!(fps_distance(Some("2"), "lod_scale", 0.6), Some(0.5));
-        assert_eq!(fps_distance(Some("2"), "lod_scale", 0.25), Some(0.25));
-        assert_eq!(fps_distance(None, "lod_scale", 1.0), None);
-        assert_eq!(fps_distance(Some("1"), "tree_quality", 1.0), None);
+        assert_eq!(fps_distance(Some("2"), "lod_scale", 0.6, fps_custom(|_| None)), Some(0.5));
+        assert_eq!(fps_distance(Some("2"), "lod_scale", 0.25, fps_custom(|_| None)), Some(0.25));
+        assert_eq!(fps_distance(None, "lod_scale", 1.0, fps_custom(|_| None)), None);
+        assert_eq!(fps_distance(Some("1"), "tree_quality", 1.0, fps_custom(|_| None)), None);
     }
 
     #[test]
@@ -1616,6 +1707,37 @@ mod fps_tests {
         let s = SETTINGS.iter().find(|s| s.key == "fps_mode").unwrap();
         let super::Target::Switch(_, _, from) = s.target else { panic!("not a switch") };
         assert_eq!(from, "on");
+    }
+
+    #[test]
+    fn custom_takes_the_players_amounts_and_starts_like_on() {
+        let none = |_: &str| None;
+        let start = fps_custom(none);
+        assert_eq!(fps_factors(Some("3"), start), fps_factors(Some("1"), start));
+        assert_eq!(fps_distance(Some("3"), "lod_scale", 1.0, start), Some(0.8));
+        for key in ["local_shadow_quality", "small_cull_threshold", "tessellation"] {
+            assert_eq!(fps_option(Some("3"), key), fps_option(Some("1"), key), "{key}");
+        }
+        let mine = fps_custom(|name| {
+            Some(match name { "LNX_FPS_DISTANCE" => "70", "LNX_FPS_TRAFFIC" => "100", "LNX_FPS_PARKED" => "25%", "LNX_FPS_PEOPLE" => "1000", _ => return None }.to_owned())
+        });
+        assert_eq!(fps_factors(Some("3"), mine), Some(FpsFactors { people: 1.0, traffic: 1.0, parked: 0.25 }));
+        assert_eq!(fps_distance(Some("3"), "grass_lod", 2.0, mine), Some(1.4));
+        assert_eq!(fps_factors(Some("1"), mine), fps_factors(Some("1"), start), "on takes no amounts of the player's");
+    }
+
+    #[test]
+    fn custom_amounts_are_sliders_in_the_settings() {
+        for (key, var, shown) in [("fps_distance", "LNX_FPS_DISTANCE", "80%"), ("fps_traffic", "LNX_FPS_TRAFFIC", "55%"), ("fps_parked", "LNX_FPS_PARKED", "40%"), ("fps_people", "LNX_FPS_PEOPLE", "60%")] {
+            let s = SETTINGS.iter().find(|s| s.key == key).expect(key);
+            let Target::Switch(of, values, from) = s.target else { panic!("{key}") };
+            assert_eq!((of, from), (var, shown));
+            // Over 40 choices are drawn as a slider, in F10 and in the launcher.
+            assert!(s.choices.len() > 40, "{key}");
+            for (i, choice) in s.choices.iter().enumerate() {
+                assert_eq!((choice.value as usize, format!("{}%", values[i])), (i, choice.text.to_owned()), "{key}");
+            }
+        }
     }
 }
 

@@ -5,7 +5,7 @@
 //! code. The title asks a few small functions how dense its crowds and
 //! traffic should be; each returns an `f32` in `xmm0`, which ours scales
 //! after the title's own has run. The shares for `1` and `2` (max), moving
-//! and parked cars apart, are `larp_game::settings::fps_factors`. Unset or `0`
+//! and parked cars apart, are `larp_game::settings::fps_factors` (`3`, custom, takes the player's own). Unset or `0`
 //! places nothing. The mode's draw distances and graphics options are set with
 //! the others (`larp_hle::settings`).
 
@@ -48,7 +48,8 @@ scaled!(car_parked, CAR_PARKED, PARKED);
 /// is on. Call before any title code runs.
 pub(crate) fn install(blake3_hex: &str, base: usize) {
     let asked = std::env::var("LNX_FPS_MODE").ok();
-    let Some(share) = larp_game::settings::fps_factors(asked.as_deref()) else { return };
+    let custom = larp_game::settings::fps_custom(|name| std::env::var(name).ok());
+    let Some(share) = larp_game::settings::fps_factors(asked.as_deref(), custom) else { return };
     if !blake3_hex.eq_ignore_ascii_case(BUILD) {
         tracing::warn!("LNX_FPS_MODE: none of this build's addresses are known; people and cars are as before");
         return;

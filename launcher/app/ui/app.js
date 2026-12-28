@@ -297,7 +297,7 @@ function control(row, off) {
     // Steps of a scale: a slider, and a way back to the default.
     const i = row.choices.indexOf(value)
     const shown = el('span', null, nice(value))
-    const slider = el('input', { type: 'range', min: 0, max: row.choices.length - 1, value: i < 0 ? Math.max(0, row.choices.indexOf('100%')) : i, 'aria-label': row.label, disabled: locked,
+    const slider = el('input', { type: 'range', min: 0, max: row.choices.length - 1, value: i >= 0 ? i : [row.default, '100%'].map(v => row.choices.indexOf(v)).find(at => at >= 0) ?? 0, 'aria-label': row.label, disabled: locked,
       oninput: e => { const v = row.choices[e.target.value]; shown.textContent = v; set(row, v); mark(e.target, row) } })
     return el('div.scale', null, shown, slider, el('button.link', { disabled: locked, onclick: () => { set(row, 'default'); draw() } }, 'Default'))
   }
