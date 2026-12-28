@@ -275,6 +275,23 @@ impl Shader {
                 }
                 if let Ok(t) = &done {
                     crate::halves::translated(&self.hash, self.stage, &t.host);
+                    if let [written, left] = t.host.swap_stops
+                        && written > 0
+                    {
+                        use std::sync::atomic::Ordering::Relaxed;
+                        if SWAP_STOPS[0].fetch_add(1, Relaxed) == 0 {
+                            crate::stall::on_exit(swap_stops_line);
+                        }
+                        SWAP_STOPS[1].fetch_add(u64::from(written), Relaxed);
+                        SWAP_STOPS[2].fetch_add(u64::from(left), Relaxed);
+                        tracing::debug!(
+                            hash = %self.hash,
+                            written,
+                            left,
+                            "console waves in two host waves: stops of the thread group for what the halves \
+                             swap, as written and as left"
+                        );
+                    }
                     #[cfg(feature = "diagnostics")]
                     if let [made, left] = t.host.lds_meetings
                         && made + left > 0
@@ -1196,6 +1213,24 @@ static LIVE_QUADS: [std::sync::atomic::AtomicU64; 2] = [const { std::sync::atomi
 /// (`larp_shader::emit::HostShader::lds_meetings`).
 #[cfg(feature = "diagnostics")]
 static LDS_MEETINGS: [std::sync::atomic::AtomicU64; 3] = [const { std::sync::atomic::AtomicU64::new(0) }; 3];
+
+/// Compute programs translated (or taken from the cache), not replaced, whose console waves run
+/// as two host waves that swap values, with the stops written for it and those left
+/// (`larp_shader::emit::HostShader::swap_stops`).
+static SWAP_STOPS: [std::sync::atomic::AtomicU64; 3] = [const { std::sync::atomic::AtomicU64::new(0) }; 3];
+
+/// The log's line of [`SWAP_STOPS`], at exit.
+fn swap_stops_line() {
+    let [programs, written, left] =
+        std::array::from_fn(|k| SWAP_STOPS[k].load(std::sync::atomic::Ordering::Relaxed));
+    tracing::info!(
+        programs,
+        written,
+        left,
+        "fewer stops in compute shaders (LARP_SWAP_STOPS): the times a thread group waits for itself, as first \
+         written and as left"
+    );
+}
 
 /// The diagnostics report's line of [`LDS_MEETINGS`].
 #[cfg(feature = "diagnostics")]

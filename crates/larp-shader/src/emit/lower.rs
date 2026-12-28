@@ -75,6 +75,8 @@ pub(crate) struct Lowered {
     pub slot_views: Vec<(u8, u32)>,
     /// See [`super::HostShader::lds_meetings`].
     pub lds_meetings: [u32; 2],
+    /// See [`super::HostShader::swap_stops`].
+    pub swap_stops: [u32; 2],
     pub user_data: Vec<UserData>,
     pub samplers: Vec<[u32; 4]>,
     /// The wave size the shader requires of the host, if any.
@@ -439,6 +441,11 @@ struct Lower<'a> {
     clane: Option<V>,
     /// The first exchange dword of this thread's console wave ([`Self::exchange_pair`]).
     pair: Option<V>,
+    /// The swaps made through group memory, whose needless stops go at the end
+    /// ([`super::bitcode::swaps`]).
+    swaps: Vec<super::bitcode::swaps::Swap>,
+    /// Swap stops as written and as left ([`super::HostShader::swap_stops`]).
+    swap_stops: [u32; 2],
     /// A console wave64 program in host waves of 32: the LDS dword counting the console threads
     /// handed to host waves (`wave_base`), and the base made in the entry block.
     halves: Option<u32>,
@@ -3101,6 +3108,8 @@ impl<'a> Lower<'a> {
             exchange,
             clane: None,
             pair: None,
+            swaps: Vec::new(),
+            swap_stops: [0; 2],
             halves,
             wave_base: None,
             flat: None,
@@ -3953,6 +3962,7 @@ impl<'a> Lower<'a> {
             return Err(unsupported(0, "a join made after the joins were filled"));
         }
         let mesh_shape = self.mesh_shape_now();
+        self.settle_swaps();
         if LANE_PAIRS.get() {
             self.s.pair_lanes(MEETING_MODE).map_err(|w| unsupported(0, w))?;
         }
@@ -3976,6 +3986,7 @@ impl<'a> Lower<'a> {
             half_views: std::mem::take(&mut self.half_views).into_iter().collect(),
             half_accesses: self.half_accesses,
             lds_meetings: self.lds_counts,
+            swap_stops: self.swap_stops,
             constant_reads: self.constant_reads.iter().map(|(&(slot, dword), &(end, computed))| (slot, dword, end, computed)).collect(),
             slot_views: std::mem::take(&mut self.slot_entries).into_iter().collect(),
             dxil,
@@ -5798,11 +5809,60 @@ impl<'a> Lower<'a> {
     }
 
     /// A group barrier with an LDS fence in `block`.
-    fn group_sync(&mut self, block: usize) {
+    fn group_sync(&mut self, block: usize) -> V {
         self.meets.push(self.ir_block(block));
         let mode = self.s.m.i32(MEETING_MODE);
         let void = self.s.t.void;
-        self.s.op(block, "barrier", Attr::NoDuplicate, void, 80, &[mode]);
+        self.s.op(block, "barrier", Attr::NoDuplicate, void, 80, &[mode])
+    }
+
+    /// The address a swap's dwords are at: `first`, to which [`super::bitcode::swaps`] adds the
+    /// slot it gives the swap.
+    fn swap_base(&mut self, at: usize, first: V) -> V {
+        if !super::swap_stops() {
+            return first;
+        }
+        let none = self.s.m.i32(0);
+        self.s.m.bin(at, Bin::Add, first, none)
+    }
+
+    /// Notes a swap: `base` as [`Self::swap_base`] gave it (`None`: dwords of its own kind that
+    /// stay where they are), its stores and reads, and its two stops.
+    fn swapped(&mut self, base: Option<V>, stores: Vec<V>, stop: V, reads: Vec<V>, second: V) {
+        if !super::swap_stops() {
+            return;
+        }
+        let id = |v: V| match v {
+            V::Inst(i) => i,
+            _ => unreachable!("an instruction"),
+        };
+        self.swaps.push(super::bitcode::swaps::Swap {
+            base: base.map(id),
+            kind: u8::from(base.is_none()),
+            stores: stores.into_iter().map(id).collect(),
+            stop: id(stop),
+            reads: reads.into_iter().map(id).collect(),
+            second: id(second),
+        });
+    }
+
+    /// Leaves out the stops of the swaps that nothing needs ([`super::bitcode::swaps`]).
+    fn settle_swaps(&mut self) {
+        let swaps = std::mem::take(&mut self.swaps);
+        let (Some(&(slot, false, _)), Some(lds)) = (self.exchange.as_ref(), self.s.lds_made()) else { return };
+        let group = self.s.threads.map_or(0, |t| t.iter().product::<u32>());
+        // (a last wave with no upper half: its swaps read a dword nobody writes)
+        if swaps.is_empty() || (1..=32).contains(&(group % 64)) {
+            return;
+        }
+        let room = super::bitcode::swaps::Room {
+            waves: group.div_ceil(64),
+            free: self.s.lds_dwords - slot,
+            dwords: self.s.lds_dwords,
+        };
+        let done = self.s.m.settle_swaps(&swaps, lds, room);
+        self.s.lds_dwords = done.dwords;
+        self.swap_stops = [done.before, done.after];
     }
 
     /// The IR block whose lowering made DXIL block `block`: the block being lowered, or an
@@ -5841,11 +5901,12 @@ impl<'a> Lower<'a> {
         let cl = self.console_lane();
         let five = self.s.m.i32(5);
         let half = self.s.m.bin(at, Bin::LShr, cl, five);
+        let pair = self.swap_base(at, pair);
         let index = self.s.m.bin(at, Bin::Add, pair, half);
         let lds = self.s.lds();
         let ptr = self.s.m.element(at, lds, index);
-        self.s.m.store(at, ptr, mine);
-        self.group_sync(at);
+        let store = self.s.m.store(at, ptr, mine);
+        let stop = self.group_sync(at);
         let one = self.s.m.i32(1);
         let k1 = self.s.m.bin(at, Bin::Add, pair, one);
         let p0 = self.s.m.element(at, lds, pair);
@@ -5853,7 +5914,8 @@ impl<'a> Lower<'a> {
         let lo = self.s.m.load(at, p0);
         let hi = self.s.m.load(at, p1);
         // the slots are written again only after every thread read them
-        self.group_sync(at);
+        let second = self.group_sync(at);
+        self.swapped(Some(pair), vec![store], stop, vec![lo, hi], second);
         (lo, hi)
     }
 
@@ -7095,28 +7157,31 @@ impl<'a> Lower<'a> {
         let is = self.s.m.cmp(self.cur, pred::EQ, cl, lane);
         let lds = self.s.lds();
         let guarded = self.begin_guarded(Some(is));
+        let (mut stores, mut reads) = (Vec::new(), Vec::new());
         for (k, &(_, v)) in batch.iter().enumerate() {
             let kk = self.s.m.i32(k as u32);
             let index = self.s.m.bin(self.cur, Bin::Add, base, kk);
             let ptr = self.s.m.element(self.cur, lds, index);
-            self.s.m.store(self.cur, ptr, v);
+            stores.push(self.s.m.store(self.cur, ptr, v));
         }
         self.end_guarded(guarded, &[]);
         let c = self.cur;
-        self.group_sync(c);
+        let stop = self.group_sync(c);
         let mut mine = x;
         for (k, &(offset, _)) in batch.iter().enumerate() {
             let kk = self.s.m.i32(k as u32);
             let index = self.s.m.bin(c, Bin::Add, base, kk);
             let ptr = self.s.m.element(c, lds, index);
             let r = self.s.m.load(c, ptr);
+            reads.push(r);
             self.lane_batch.insert((b, offset), r);
             if k == 0 {
                 mine = r;
             }
         }
         // the dwords are written again only after every thread read them
-        self.group_sync(c);
+        let second = self.group_sync(c);
+        self.swapped(None, stores, stop, reads, second);
         mine
     }
 
@@ -11196,16 +11261,18 @@ impl<'a> Lower<'a> {
                     let cl = self.console_lane();
                     let is = self.s.m.cmp(self.cur, pred::EQ, cl, lane);
                     let k = self.exchange_pair(slot);
+                    let k = self.swap_base(self.cur, k);
                     let at = self.begin_guarded(Some(is));
                     let lds = self.s.lds();
                     let ptr = self.s.m.element(self.cur, lds, k);
-                    self.s.m.store(self.cur, ptr, a);
+                    let store = self.s.m.store(self.cur, ptr, a);
                     self.end_guarded(at, &[]);
                     let c2 = self.cur;
-                    self.group_sync(c2);
+                    let stop = self.group_sync(c2);
                     let ptr = self.s.m.element(c2, lds, k);
                     let r = self.s.m.load(c2, ptr);
-                    self.group_sync(c2);
+                    let second = self.group_sync(c2);
+                    self.swapped(Some(k), vec![store], stop, vec![r], second);
                     return int(self, r);
                 }
                 let r = self.read_lane(a, lane);

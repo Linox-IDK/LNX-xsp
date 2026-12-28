@@ -52,11 +52,11 @@ fn off(rule: &str) -> bool {
     .any(|r| r == rule)
 }
 
-struct Graph {
+pub(super) struct Graph {
     /// Per block: its successors, each once.
-    succ: Vec<Vec<usize>>,
+    pub(super) succ: Vec<Vec<usize>>,
     /// Per reached block: the reached blocks that branch to it, each once.
-    preds: Vec<Vec<usize>>,
+    pub(super) preds: Vec<Vec<usize>>,
     /// Reached blocks in reverse postorder.
     order: Vec<usize>,
     /// Per block: its place in `order` ([`NONE`]: not reached).
@@ -66,7 +66,7 @@ struct Graph {
 }
 
 impl Graph {
-    fn of(m: &Module) -> Graph {
+    pub(super) fn of(m: &Module) -> Graph {
         let n = m.blocks.len();
         let succ: Vec<Vec<usize>> = (0..n)
             .map(|b| {
@@ -152,12 +152,12 @@ impl Graph {
         }
     }
 
-    fn reached(&self, b: usize) -> bool {
+    pub(super) fn reached(&self, b: usize) -> bool {
         self.number[b] != NONE
     }
 
     /// Whether every path from the entry to `b` passes `a`.
-    fn dominates(&self, a: usize, mut b: usize) -> bool {
+    pub(super) fn dominates(&self, a: usize, mut b: usize) -> bool {
         if !self.reached(a) || !self.reached(b) {
             return false;
         }
@@ -174,18 +174,18 @@ impl Graph {
 }
 
 /// A natural loop.
-struct Loop {
-    header: usize,
+pub(super) struct Loop {
+    pub(super) header: usize,
     /// The blocks that branch back to the header (it may be one of them).
     latches: Vec<usize>,
     /// Per block: whether it is in the loop.
-    body: Vec<bool>,
+    pub(super) body: Vec<bool>,
     size: usize,
 }
 
 /// Every loop of the graph (one per header, its back edges together),
 /// innermost first.
-fn loops(g: &Graph) -> Vec<Loop> {
+pub(super) fn loops(g: &Graph) -> Vec<Loop> {
     let n = g.succ.len();
     let mut latches: Vec<Vec<usize>> = vec![Vec::new(); n];
     for &b in &g.order {

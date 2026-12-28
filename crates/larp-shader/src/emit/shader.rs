@@ -486,6 +486,11 @@ impl Shader {
         g
     }
 
+    /// The thread-group shared memory, if the program has any use of it yet.
+    pub fn lds_made(&self) -> Option<V> {
+        self.lds
+    }
+
     /// Calls `dx.op.<name>` (class and overload) with `opcode` and `args`.
     pub fn op(
         &mut self,

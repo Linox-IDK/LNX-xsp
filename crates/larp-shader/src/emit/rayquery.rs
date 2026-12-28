@@ -145,16 +145,27 @@ impl<'a> Lower<'a> {
         // (COMMITTED_TRIANGLE_HIT)
         let one = self.s.m.i32(1);
         let hit = self.s.m.cmp(done, pred::EQ, status, one);
-        // (CommittedRayT)
-        let t = site.needs_t().then(|| self.s.op(done, "rayQuery_StateScalar.f32", Attr::ReadOnly, f32t, 200, &[rq]));
-        self.s.m.terminate(done, Term::Br(join));
+        // (CommittedRayT, only where there is a hit: read of a miss it is undefined, and AMD's
+        // RDNA 4 driver crashes on such reads)
+        let t = site.needs_t().then(|| {
+            let got = self.s.m.new_block();
+            self.s.m.terminate(done, Term::CondBr(hit, got, join));
+            let t = self.s.op(got, "rayQuery_StateScalar.f32", Attr::ReadOnly, f32t, 200, &[rq]);
+            self.s.m.terminate(got, Term::Br(join));
+            (t, got)
+        });
+        if t.is_none() {
+            self.s.m.terminate(done, Term::Br(join));
+        }
         self.cur = join;
         let phi = self.s.m.phi(join, i1);
-        self.s.m.set_phi(phi, vec![(hit, done), (fls, c)]);
+        let mut from = vec![(hit, done), (fls, c)];
+        from.extend(t.map(|(_, got)| (hit, got)));
+        self.s.m.set_phi(phi, from);
         let mut values = vec![(phi, fls)];
-        if let Some(t) = t {
+        if let Some((t, got)) = t {
             let phi_t = self.s.m.phi(join, f32t);
-            self.s.m.set_phi(phi_t, vec![(t, done), (no_t, c)]);
+            self.s.m.set_phi(phi_t, vec![(t, got), (no_t, done), (no_t, c)]);
             values.push((phi_t, no_t));
         }
         let out = self.end_guarded(gate, &values);
@@ -438,6 +449,10 @@ impl<'a> Lower<'a> {
         // (COMMITTED_TRIANGLE_HIT)
         let one = self.s.m.i32(1);
         let hit = self.s.m.cmp(d, pred::EQ, status, one);
+        // (the rest only where there is a hit: read of a miss it is undefined, and AMD's RDNA 4
+        // driver crashes on such reads)
+        let got = self.begin_guarded(Some(hit));
+        let d = self.cur;
         let t = self.s.op(d, "rayQuery_StateScalar.f32", Attr::ReadOnly, f32t, 200, &[rq]);
         let front = self.s.op(d, "rayQuery_StateScalar.i1", Attr::ReadOnly, i1, 192, &[rq]);
         let needs_bary = site.outputs.iter().any(|o| matches!(o.1, Meaning::BaryI | Meaning::BaryJ));
@@ -446,9 +461,13 @@ impl<'a> Lower<'a> {
         // (for the samples: the geometry index itself)
         let geometry = self.s.op(d, "rayQuery_StateScalar.i32", Attr::ReadOnly, i32t, 209, &[rq]);
         let (fls, zero, no_t) = (self.s.m.bool(false), self.s.m.i32(0), self.s.m.f32(0));
-        let mut values = vec![(hit, fls), (t, no_t), (front, fls), (geometry, zero)];
+        let mut values = vec![(t, no_t), (front, fls), (geometry, zero)];
         values.extend(bary.iter().flatten().map(|&v| (v, no_t)));
         values.extend(fields.iter().map(|&v| (v, zero)));
+        let out = self.end_guarded(got, &values);
+        let nothing: Vec<V> = values.iter().map(|v| v.1).collect();
+        let values: Vec<(V, V)> =
+            std::iter::once((hit, fls)).chain(out.into_iter().zip(nothing)).collect();
         let out = self.end_guarded(gate, &values);
         let j = self.cur;
         let (hit, t, front, geometry) = (out[0], self.as_int(out[1]), out[2], out[3]);

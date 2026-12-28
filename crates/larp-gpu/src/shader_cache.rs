@@ -415,7 +415,7 @@ struct Translate<F> {
 
 /// The version of the entries: raised, every player builds every shader again.
 /// Version 1 did not distinguish translations made for 32-lane hosts.
-const ENTRY: u32 = 2;
+const ENTRY: u32 = 3;
 
 impl<F: Fn(&[u8]) -> Result<HostShader, String> + Send + Sync> Converter for Translate<F> {
     fn id(&self) -> &'static str {
@@ -496,7 +496,7 @@ fn not_kept(why: &anyhow::Error) {
     }
 }
 
-const MAGIC: &[u8; 4] = b"VSH1";
+const MAGIC: &[u8; 4] = b"VSH2";
 const STAGES: [HwStage; 8] = [
     HwStage::Ls,
     HwStage::Hs,
@@ -593,7 +593,7 @@ fn encode(s: &HostShader) -> Vec<u8> {
         word(&mut out, dword);
     }
     word(&mut out, s.half_accesses);
-    for n in s.lds_meetings {
+    for n in s.lds_meetings.into_iter().chain(s.swap_stops) {
         word(&mut out, n);
     }
     word(&mut out, s.constant_reads.len() as u32);
@@ -682,6 +682,7 @@ fn decode(bytes: &[u8]) -> Option<HostShader> {
     }
     let half_accesses = r.word()?;
     let lds_meetings = [r.word()?, r.word()?];
+    let swap_stops = [r.word()?, r.word()?];
     let n = r.word()? as usize;
     let mut constant_reads = Vec::with_capacity(n.min(256));
     for _ in 0..n {
@@ -705,6 +706,7 @@ fn decode(bytes: &[u8]) -> Option<HostShader> {
         half_views,
         half_accesses,
         lds_meetings,
+        swap_stops,
         constant_reads,
         slot_views,
     })
@@ -744,6 +746,7 @@ mod tests {
             half_views: vec![(7, 8)],
             half_accesses: 9,
             lds_meetings: [10, 11],
+            swap_stops: [12, 13],
             constant_reads: vec![(1, 2, 3, 4)],
             slot_views: vec![(5, 6)],
         }
@@ -790,7 +793,7 @@ mod tests {
     fn the_entries_are_encoded_as_their_version_says() {
         assert_eq!(
             (ENTRY, blake3::hash(&encode(&shader())).to_hex().as_str()),
-            (2, "75c051790c6bca392f361529e1ced666a8982e89aff4be0dc5b704ad05004009"),
+            (3, "2215bddfef194041299cf687aaf1e270ccd9d2b33812fe0492c5c6612e98330e"),
             "the encoding changed: raise ENTRY, and put both here"
         );
     }
