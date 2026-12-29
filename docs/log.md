@@ -1,6 +1,6 @@
 # Reading `play.log`
 
-What the last run did, for a person or an AI assistant helping them. This layout is new in the 2.2.0 pre-release, which still calls itself 2.1.1 inside: the `source` in the first line tells them apart. Logs from the 2.1.1 release and older start with untimed lines and have no header or ending.
+What the last run did, for a person or an AI assistant helping them. This layout is new in 2.2.0. The 2.2.0 pre-release has it too but calls itself 2.1.1: the `source` in the first line tells them apart. Logs from the 2.1.1 release and older start with untimed lines and have no header or ending.
 
 ## Where the logs are
 
@@ -18,7 +18,7 @@ In the launcher: **Help & tools, Last run**. On disk: `%APPDATA%\GimzzyLarp\logs
 ## The shape of a line
 
 ```
-2026-12-27T20:11:56.346814Z  INFO main lnx: this run: LNX-xsp 2.1.1, source 2eb672f
+2026-12-27T20:11:56.346814Z  INFO main lnx: this run: LNX-xsp 2.2.0, source 2eb672f
 time (UTC)                   level thread part: subject: what happened
 ```
 
@@ -29,7 +29,7 @@ time (UTC)                   level thread part: subject: what happened
 ## The top: what ran, and on what
 
 ```
-... INFO main lnx: this run: LNX-xsp 2.1.1, source 2eb672f
+... INFO main lnx: this run: LNX-xsp 2.2.0, source 2eb672f
   windows   : 11 (build 26100, 24H2)
   processor : AMD Ryzen 7 5800X 8-Core Processor, 16 threads, AVX2 yes
   memory    : 31.9 GB of RAM in 2 modules, 22.4 GB free; 47.9 GB with the page file

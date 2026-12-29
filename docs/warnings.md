@@ -2,7 +2,7 @@
 
 When you press **Play**, the launcher checks the PC and lists what it is short of. Nothing is listed on a PC that has what the game needs. You choose **Start anyway** or **Cancel start**. The same list is under **Help & tools, Check this PC**.
 
-New in the 2.2.0 pre-release: 2.1.1 does not have it.
+New in 2.2.0: 2.1.1 does not have it.
 
 | Level | Meaning |
 | --- | --- |
@@ -24,9 +24,9 @@ New in the 2.2.0 pre-release: 2.1.1 does not have it.
 | Medium | Resizable BAR off | GeForce RTX 30 series and newer. RTX 20 cards do not have it, so nothing is said. | In the BIOS, turn on **Re-Size BAR Support** and **Above 4G Decoding**, with CSM off. |
 | High | NVIDIA developer driver 635.05 | It cannot build the game's ray tracing shaders. | Install a normal GeForce driver. |
 | Medium | Driver 616.x on an RTX 50 card | It can crash while shaders are built. | Use another version. |
-| Medium | Driver 621 with DLSS frame generation (not in the pre-release yet) | RTX 40 and 50, frame generator set to DLSS. In the crash reports another port got, PCs on 621 crashed far more often than on 617. That is a count, not a proven cause, and says nothing about later drivers. | If the game crashes, set **Frame generator** to fsr, or try another driver. |
-| Medium | 3x or more frame generation on a 60 Hz screen (not in the pre-release yet) | The main screen cannot show the extra frames. Only the main screen is looked at. | Use 2x. |
-| Medium or Low | Old driver | Over a year old: Medium. Over six months: Low. A 617 driver on RTX 40 and 50 is not called old (not in the pre-release yet). | Update it, above all before you report a problem. **Check this PC** suggests it from three months on, without stopping a start. |
+| Medium | Driver 621 with DLSS frame generation | RTX 40 and 50, frame generator set to DLSS. In the crash reports another port got, PCs on 621 crashed far more often than on 617. That is a count, not a proven cause, and says nothing about later drivers. | If the game crashes, set **Frame generator** to fsr, or try another driver. |
+| Medium | 3x or more frame generation on a 60 Hz screen | The main screen cannot show the extra frames. Only the main screen is looked at. | Use 2x. |
+| Medium or Low | Old driver | Over a year old: Medium. Over six months: Low. A 617 driver on RTX 40 and 50 is not called old. | Update it, above all before you report a problem. **Check this PC** suggests it from three months on, without stopping a start. |
 | High | NVIDIA setting not applied | The game will not start without it. | Press **Fix NVIDIA setting**, then **Set it**. Windows asks for administrator rights. |
 
 ## What is not checked

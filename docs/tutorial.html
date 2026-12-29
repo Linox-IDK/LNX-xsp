@@ -51,6 +51,7 @@
   <ul class="needs">
     <li><b>Windows 10 (22H2) or Windows 11</b>, 64-bit.</li>
     <li><b>An NVIDIA RTX card, 20 series or newer</b>, with a current driver. GTX cards are not supported. AMD and Intel are untested.</li>
+    <li><b>A processor with AVX2:</b> Intel from 2013 (4th generation Core), AMD Ryzen and newer. The game does not start on older ones; the launcher tells you.</li>
     <li><b>Your own Xbox Series game files</b>, build 1.0.2.1, in one folder with its <code>MicrosoftGame.config</code>. None come with LNX-xsp.</li>
     <li><b>Room on your drive.</b> The download is about 161 MB, and the shader cache grows to several GB.</li>
     <li><b>The Windows page file left on.</b> In tests with an earlier build, the game held 23 to 28 GB of RAM and page file together.</li>
@@ -67,7 +68,7 @@
       <p>On the <a href="https://github.com/Linox-IDK/LNX-xsp/releases/latest">latest release page</a>, under Assets, take the zip ending in <code>windows-x64.zip</code>. The two "Source code" files are not the game launcher.</p>
       <figure class="draw">
         <ul class="files">
-          <li class="take"><span>LNX-xsp-2.1.1-windows-x64.zip</span><b>Take this one</b></li>
+          <li class="take"><span>LNX-xsp-2.2.0-windows-x64.zip</span><b>Take this one</b></li>
           <li><span>Source code (zip)</span></li>
           <li><span>Source code (tar.gz)</span></li>
         </ul>
@@ -103,7 +104,7 @@
     </li>
     <li>
       <h3>Press Play and wait</h3>
-      <p>Pick the console and resolution, then press <b>Draw, Play</b>. If the launcher asks about an NVIDIA driver setting, read what it says and allow it. The first start builds the shaders at the menu and takes about 30 minutes. The game takes no input until it is done, so leave it running.</p>
+      <p>Pick the console and resolution, then press <b>Draw, Play</b>. The launcher first says what your PC is short of, if anything. If that is the NVIDIA driver setting, press <b>Fix NVIDIA setting</b> and allow it. The first start builds the shaders at the menu and takes about 30 minutes. The game takes no input until it is done, so leave it running.</p>
       <figure><img class="narrow" src="site/img/phone-play.webp" width="880" height="1200" loading="lazy" alt="The launcher's Play page: the Play button, console, resolution and frame cap"></figure>
     </li>
   </ol>
@@ -161,6 +162,7 @@
   <h2>Updating</h2>
   <ul class="needs">
     <li><b>Back up your saves first.</b> They are in <code>%APPDATA%\GimzzyLarp</code>.</li>
+    <li><b>From 2.2.0 on, the launcher can do it:</b> when a newer release is on GitHub, its Play page has an Update button. From 2.1.1 or older, do it by hand as below.</li>
     <li><b>Unpack the new version into a new folder</b> and start its launcher. Keep the old one until the new one works.</li>
     <li><b>Choose the game's folder again.</b> Saves, settings and the shader cache are found by themselves.</li>
     <li><b>Copy your <code>launcher-art</code> folder across</b> to keep your wallpaper.</li>
