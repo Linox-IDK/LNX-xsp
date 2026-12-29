@@ -1056,6 +1056,9 @@ public:
     /// LNX-xsp patch (LNX_VRAM): the bytes taken in each of the pool's heaps, up to `cap` of
     /// them, into `taken`; the pool's heap count is returned (it may be more than `cap`).
     UINT32 LnxBlockFills(UINT64* taken, ID3D12Heap** heaps, UINT32 cap);
+    /// LNX-xsp patch (LNX_NEAR_KEEP): the pool's heap whose address is `id`, referenced (the caller
+    /// releases it); null if the pool has none there (any more). `id` is only compared.
+    ID3D12Heap* LnxHeapReferenced(const void* id);
 
 protected:
     void ReleaseThis() override;

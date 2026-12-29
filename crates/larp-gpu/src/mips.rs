@@ -3598,6 +3598,42 @@ pub(crate) fn held_by_heap() -> std::collections::HashMap<usize, Held> {
     by
 }
 
+/// For `LNX_NEAR_KEEP` (`crate::lnxvram::near`): by pool heap, the bytes of the
+/// textures in it by how far the title takes them to be. A kept texture (no
+/// handle shows it) is far. None until the title's slots are known.
+pub(crate) fn reach_by_heap() -> Option<std::collections::HashMap<usize, crate::lnxvram::near::Bytes>> {
+    use keptorder::Reach;
+    let base = keptorder::reach_base();
+    if base == 0 {
+        return None;
+    }
+    let mut by: std::collections::HashMap<usize, crate::lnxvram::near::Bytes> = std::collections::HashMap::new();
+    with_mips(|m| {
+        for s in m.store.kept.values().filter_map(|name| m.store.by_name.get(name)) {
+            if let (Some(heap), Some(bytes)) = (s.hosted.heap(), s.hosted.bytes()) {
+                by.entry(heap).or_default().far += bytes;
+            }
+        }
+    });
+    // (One that several handles show is counted once, by the first.)
+    let mut seen = std::collections::HashSet::new();
+    each_shown(|store, _, r, h| {
+        let (Some(heap), Some(bytes)) = (h.heap(), h.bytes()) else { return };
+        let users = r.shown_name.and_then(|name| store.by_name.get(&name)).map_or(1, |s| s.users);
+        if users > 1 && !seen.insert(std::ptr::from_ref(h) as usize) {
+            return;
+        }
+        let of = by.entry(heap).or_default();
+        match keptorder::reach(base, r.range.slot) {
+            Some(Reach::Near) => of.near += bytes,
+            Some(Reach::Middle) => of.middle += bytes,
+            Some(Reach::Far) => of.far += bytes,
+            None => {}
+        }
+    });
+    Some(by)
+}
+
 /// Handles looked at under one hold of the handles' lock.
 const AT_ONCE: usize = 1024;
 

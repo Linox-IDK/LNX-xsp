@@ -36,6 +36,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use windows::Win32::Foundation::{E_NOINTERFACE, E_NOTIMPL};
 use windows::Win32::Graphics::Direct3D12::{
     D3D12_RESIDENCY_PRIORITY, D3D12_RESIDENCY_PRIORITY_HIGH, D3D12_RESIDENCY_PRIORITY_LOW,
+    D3D12_RESIDENCY_PRIORITY_NORMAL,
     ID3D12Device, ID3D12Device1, ID3D12Heap, ID3D12Pageable, ID3D12Resource,
 };
 use windows::core::Interface;
@@ -56,6 +57,21 @@ pub(crate) enum Priority {
     /// System-memory upload, read-back, and shared staging allocations
     /// (`D3D12_RESIDENCY_PRIORITY_LOW`).
     Low,
+}
+
+/// `LNX_NEAR_KEEP`: a heap of textures that are mostly far, between `LOW`
+/// and `NORMAL`: it leaves a full card before every other heap there.
+const PRIORITY_FAR: D3D12_RESIDENCY_PRIORITY = D3D12_RESIDENCY_PRIORITY(0x6400_0000);
+
+/// `LNX_NEAR_KEEP`: ranks a streamed texture heap under the others (`far`) or
+/// puts it back at `NORMAL`, whatever `LARP_RESIDENCY_TIERS` says: only these
+/// heaps are ever ranked down, nothing is ranked up. Whether the runtime took
+/// it. A hint to Windows: it moves nothing itself and waits for nothing.
+pub(crate) fn rank_far(device: &ID3D12Device, heap: &ID3D12Heap, far: bool) -> bool {
+    let (Ok(device), Ok(heap)) = (device.cast::<ID3D12Device1>(), heap.cast::<ID3D12Pageable>()) else { return false };
+    let priority = if far { PRIORITY_FAR } else { D3D12_RESIDENCY_PRIORITY_NORMAL };
+    // SAFETY: arrays of one, a live heap.
+    unsafe { device.SetResidencyPriority(1, [Some(heap)].as_ptr(), [priority].as_ptr()) }.is_ok()
 }
 
 impl Priority {

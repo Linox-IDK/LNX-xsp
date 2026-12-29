@@ -100,6 +100,24 @@ fn a_texture_that_must_fit_makes_no_heap_and_takes_no_empty_one() {
     assert_eq!(heap_of(&f), Some(first), "the title's still takes it");
 }
 
+/// `LNX_NEAR_KEEP`: a heap is found by its id while it is there, ranked down
+/// and back, and its textures and their places are as they were.
+#[test]
+fn a_heap_is_ranked_by_its_id_while_it_lives() {
+    let rig = Rig::new();
+    let texture = rig.place(512, 1).unwrap();
+    let id = heap_of(&texture).unwrap();
+    let before = rig.fills();
+    let heap = heap_named_in(rig.heaps, id).unwrap();
+    assert_eq!(heap.as_raw() as usize, id);
+    assert!(crate::residency::rank_far(&rig.device, &heap, true));
+    assert!(crate::residency::rank_far(&rig.device, &heap, false));
+    drop(heap);
+    assert_eq!((rig.fills(), heap_of(&texture)), (before, Some(id)));
+    assert!(heap_named_in(rig.heaps, id + 8).is_none(), "an id of no heap names none");
+    assert!(heap_named_in(rig.heaps, 0).is_none());
+}
+
 /// `LNX_SLOW_MAKE`: a heap is told once, by the thread and the make that made it.
 #[test]
 fn a_heap_made_for_a_texture_is_told_with_it() {

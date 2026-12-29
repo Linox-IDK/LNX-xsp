@@ -178,11 +178,14 @@ static REFUSED: OnceLock<String> = OnceLock::new();
 /// hook table's (slot pointer, starved flag, pressure byte) for the same
 /// hash, none if that table does not know the image. Off: nothing.
 pub fn order_signals(base: usize, slots_rva: usize, hooks: Option<(usize, usize, usize)>) {
-    if !on() {
+    if !on() && !crate::lnxvram::near::on() {
         return;
     }
     let refuse = |why: String| {
-        tracing::warn!("LARP_KEPT_ORDER: the title's signals are refused: {why}; =1 keeps today's order");
+        tracing::warn!(
+            "LARP_KEPT_ORDER, LNX_NEAR_KEEP: the title's signals are refused: {why}; the kept store keeps today's order \
+             and no heap is ranked"
+        );
         let _ = REFUSED.set(why);
     };
     match hooks {
@@ -194,7 +197,7 @@ pub fn order_signals(base: usize, slots_rva: usize, hooks: Option<(usize, usize,
         Some((_, starved, pressure)) => {
             let _ = TITLE.set(Title { slots: base + slots_rva, starved: base + starved, pressure: base + pressure });
             tracing::info!(
-                "LARP_KEPT_ORDER: the title's mip slots read at title+{slots_rva:#x} (both tables of this image \
+                "LARP_KEPT_ORDER, LNX_NEAR_KEEP: the title's mip slots read at title+{slots_rva:#x} (both tables of this image \
                  agree), the starved flag at title+{starved:#x} and the pressure byte at title+{pressure:#x}"
             );
         }
@@ -244,6 +247,65 @@ fn tier(base: usize, slot: Option<TitleSlot>, first: u32) -> u8 {
         return NEAR;
     }
     FAR
+}
+
+/// `LNX_NEAR_KEEP`: how far the title takes the texture of a range to be, by
+/// the levels it asks for: it asks by distance, one level a band of twice the
+/// distance (`apps/larp` `hooks.rs` `stream_band`). None: not known (no slot,
+/// or no title's addresses).
+pub(super) fn reach(base: usize, slot: Option<TitleSlot>) -> Option<Reach> {
+    let s = slot.filter(|s| base != 0 && s.entries != 0)?;
+    let at = base + 16 * usize::from(s.index);
+    // SAFETY: as in `tier`: plain reads of a slot of the title's, a hint.
+    let (texture, requested) =
+        unsafe { (std::ptr::read_volatile(at as *const u64), std::ptr::read_volatile((at + 12) as *const u8)) };
+    Some(if texture == 0 { Reach::Far } else { reach_of(s.entries, requested) })
+}
+
+/// The slot array for [`reach`]; 0: not known (yet).
+pub(super) fn reach_base() -> usize {
+    slot_base()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Reach {
+    /// Every level asked for.
+    Near,
+    /// All but the finest.
+    Middle,
+    /// Two or more left out, or none asked for.
+    Far,
+}
+
+fn reach_of(entries: u32, requested: u8) -> Reach {
+    match (requested, entries.saturating_sub(requested.into())) {
+        (0, _) => Reach::Far,
+        (_, 0) => Reach::Near,
+        (_, 1) => Reach::Middle,
+        _ => Reach::Far,
+    }
+}
+
+#[cfg(test)]
+mod reach_tests {
+    use super::*;
+
+    /// A slot array of the test's: 16 bytes a slot, the texture at +0, the levels asked for at +12.
+    #[test]
+    fn the_levels_the_title_asks_for_say_how_far_a_texture_is() {
+        let slot = |texture: u64, asked: u64| [texture, asked << 32];
+        let slots = [slot(1, 4), slot(1, 3), slot(1, 2), slot(1, 0), slot(0, 4)];
+        let base = slots.as_ptr() as usize;
+        let at = |index| reach(base, Some(TitleSlot { index, entries: 4 }));
+        assert_eq!([0, 1, 2, 3, 4].map(at).map(Option::unwrap), [Reach::Near, Reach::Middle, Reach::Far, Reach::Far, Reach::Far]);
+        // A texture of fewer levels is near when it has all of them.
+        assert_eq!(reach(base, Some(TitleSlot { index: 2, entries: 2 })), Some(Reach::Near));
+        assert_eq!(reach_of(1, 1), Reach::Near);
+        // Not known is said so, not guessed.
+        assert_eq!(reach(base, None), None);
+        assert_eq!(reach(0, Some(TitleSlot { index: 0, entries: 4 })), None);
+        assert_eq!(reach(base, Some(TitleSlot { index: 0, entries: 0 })), None);
+    }
 }
 
 /// The kept textures to drop for `need` bytes, in the title's order: from

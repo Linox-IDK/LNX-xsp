@@ -27,6 +27,7 @@ What could not be established is [listed at the end](#not-established), not gues
 | PengVIn | PengVIn project (`joshdude/PengVIn`, `lobomfz/pengvin`) | GPL-3.0-or-later | as named |
 | vodka-fw, a frame warp patch for VODKA | tomk134 | GPL-3.0-or-later | `tomk134/vodka-fw` |
 | reflex2-framewarp-reshade | chasmlol | MIT, copyright (c) 2026 chasmlol | `chasmlol/reflex2-framewarp-reshade` |
+| WingVIn, on PengVIn | wingvindev | GPL-3.0-or-later | its Radicle repository |
 | SHADDER | shadder6 | GPL-3.0-or-later | `shadder6/SHADDER` |
 | tequila | recompdev | GPL-3.0-or-later | `recompdev/tequila` |
 | Clancy, Polka, Coroq, Kelvaroq-Resurrectum, DropItLikeItsHot, mythical-larp, VIne-xmem | ka1qux, tomk134, ParkerMcI (DropItLikeItsHot) and others | GPL-3.0-or-later, as Suspect and PengVIn name them | findings only, read in Suspect and PengVIn |
@@ -109,6 +110,7 @@ source; our working notes, written before that work, do.
 | Streaming in order (`LNX_STREAM_FIFO`) | VODKA `e06be485` | the fault and the fix |
 | Texture detail while driving fast (`LNX_SPEED_TEXTURES`) | DarlingLucia (GPL-3.0) | which function of the title lowers it, and that half size is enough at speed; our own code |
 | Texture repair (`LNX_MIP_REPAIR`) | larp-more-better, from VODKA #4020 by Htaie | the method |
+| On a full card far textures leave first (`LNX_NEAR_KEEP`) | WingVIn 0.1.17 (`246e034a`, GPL-3.0-or-later) | the aim: a full card keeps what is near. There streamed models keep a share of the card; here heaps of streamed textures are ranked for Windows by the title's own distances, our own code |
 | Texture budgets that come back sooner (`LNX_STREAM_BACK`) | larp-more-better 0.8.1 | that a card of 12 GB or more should get its texture detail back while near its target; another mechanism here, our own code |
 | 16-bit depth bias (`LNX_D16_BIAS`) | larp-more-better, which credits "Beer" | the method |
 | Compacted ray tracing structures (`LNX_RT_COMPACT`) | larp-more-better | the method |

@@ -10420,6 +10420,22 @@ UINT32 Pool::LnxBlockFills(UINT64* taken, ID3D12Heap** heaps, UINT32 cap)
     return (UINT32)count;
 }
 
+ID3D12Heap* Pool::LnxHeapReferenced(const void* id)
+{
+    BlockVector* const blocks = m_Pimpl->GetBlockVector();
+    MutexLockRead lock(blocks->GetMutex(), true);
+    for (size_t i = 0; i < blocks->GetBlockCount(); ++i)
+    {
+        ID3D12Heap* const heap = blocks->GetBlock(i)->GetHeap();
+        if (heap == id)
+        {
+            heap->AddRef();
+            return heap;
+        }
+    }
+    return nullptr;
+}
+
 HRESULT Pool::BeginDefragmentation(const DEFRAGMENTATION_DESC* pDesc, DefragmentationContext** ppContext)
 {
     D3D12MA_ASSERT(pDesc && ppContext);

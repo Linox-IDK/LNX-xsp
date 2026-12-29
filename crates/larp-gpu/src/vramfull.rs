@@ -112,13 +112,14 @@ fn sample(at_s: u64) -> String {
     format!(
         "{{\"type\":\"sample\",\"at_s\":{at_s},\"budget\":{budget},\"used\":{used},\"shared_budget\":{shared_budget},\
          \"shared\":{shared},\"ram_private\":{},\"no_pool\":{},\"free_card\":{},\"free_streamed\":{},\"free_pc\":{},\
-         \"pools\":{{{}}},\"grew\":\"{}\"}}",
+         \"pools\":{{{}}}{},\"grew\":\"{}\"}}",
         crate::host::private_bytes(),
         used as i64 - account.total(Place::Card) as i64,
         account.free[0],
         account.streamed_free,
         account.free[1],
         pools.join(","),
+        crate::lnxvram::near::json(),
         crate::vramwho::line().replace('\\', "/").replace('"', "'"),
     )
 }

@@ -40,7 +40,7 @@
 use std::ffi::c_void;
 use std::sync::OnceLock;
 
-use windows::Win32::Graphics::Direct3D12::{D3D12_RESOURCE_DESC, D3D12_RESOURCE_STATES, ID3D12Resource};
+use windows::Win32::Graphics::Direct3D12::{D3D12_RESOURCE_DESC, D3D12_RESOURCE_STATES, ID3D12Heap, ID3D12Resource};
 use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory2, DXGI_CREATE_FACTORY_FLAGS, IDXGIAdapter, IDXGIFactory4};
 use windows::core::{HRESULT, Interface};
 
@@ -63,6 +63,7 @@ unsafe extern "C" {
     fn larp_d3d12ma_blocks(heaps: *mut c_void, count: *mut u64, bytes: *mut u64);
     fn lnx_d3d12ma_block_fills(heaps: *mut c_void, taken: *mut u64, blocks: *mut *mut c_void, pools: *mut u32, cap: u32) -> u32;
     fn lnx_d3d12ma_heap_of(texture: *mut c_void) -> *mut c_void;
+    fn lnx_d3d12ma_heap_referenced(heaps: *mut c_void, id: *const c_void) -> *mut c_void;
     fn lnx_d3d12ma_set_draining(heaps: *const *mut c_void, n: u32);
     fn lnx_d3d12ma_draining_skips() -> u64;
     #[allow(clippy::too_many_arguments)]
@@ -370,6 +371,21 @@ pub(crate) fn heap_of(texture: &ID3D12Resource) -> Option<usize> {
     // SAFETY: a live resource; the shim reads its private data and releases what it took.
     let heap = unsafe { lnx_d3d12ma_heap_of(texture.as_raw()) };
     (!heap.is_null()).then_some(heap as usize)
+}
+
+/// LNX-xsp `LNX_NEAR_KEEP`: the pool heap named `id` by [`pool_fills`], held
+/// by the caller; none if it has gone back to the system. (A later heap may
+/// have the same address: the caller gets that one.)
+pub(crate) fn heap_named(id: usize) -> Option<ID3D12Heap> {
+    heap_named_in(ALLOCATOR.get()?.as_ref()?.0, id)
+}
+
+fn heap_named_in(heaps: *mut c_void, id: usize) -> Option<ID3D12Heap> {
+    // SAFETY: a live allocator of the shim's; `id` is only compared, and the heap comes referenced.
+    unsafe {
+        let heap = lnx_d3d12ma_heap_referenced(heaps, id as *const c_void);
+        (!heap.is_null()).then(|| ID3D12Heap::from_raw(heap))
+    }
 }
 
 /// LNX-xsp `LNX_VRAM`: the heaps no new texture is placed in (at most 16;

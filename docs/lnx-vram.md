@@ -130,6 +130,28 @@ Not in that figure: about 200 MB of geometry's 1 MiB chunks that no piece lies o
   stuck in heaps with something in them that could not move; how much of that is passing is not known.
 - `LNX_VRAM_FULL=1` writes an `empty` line every 10 s: each heap, what lies in it, and why it cannot be emptied.
 
+## A full card keeps what is near (`LNX_NEAR_KEEP=1`, off)
+
+Past the budget Windows moves heaps to the PC's memory by itself. With the residency tiers on, buffers, geometry and
+targets are ranked above the streamed textures, so what is past the budget (about 560 MB of 1,200 MB of texture heaps in
+the city, 29 Dec 2026, 8 GB card) comes out of the textures' heaps, which all have one rank.
+
+Every 2 s on a full card, each heap is judged by how far the title takes its textures to be. The title asks for a
+texture's levels by distance: all of them is near, one left out between, two or more far. The heaps worth least, as many
+as cover the excess and 128 MB, at most half, go under the usual rank; the rest keep it. It works without `LNX_VRAM`.
+
+- It ranks heaps, not textures: a heap holds near and far ones. In the `near keep` line, compare "near or not known" of
+  the heaps ranked down and of the others. If the two are close, it does nothing useful.
+- It knows what the title asks for, not what was drawn.
+- `LNX_VRAM_FULL=1` writes the same figures in each `sample` line, under `near_keep`.
+
+## Textures nothing shows any more
+
+These are the kept textures. They go least recently used first as soon as the card is past the layer's target, and
+`LARP_KEPT_MIPS_MB=<n>` holds them under n MB on any card
+(F10 has it too; the 12 GB preset says 1,024, the 16 GB one 2,048). In 534 looks over two long runs on an 8 GB card (28 and
+29 Dec 2026) they held 0 MB in the median, and at most 120 MB while the card was past its budget. So there is no second limit.
+
 ## Must-be-zero counters (logged every 5 s and at exit)
 
 - moves whose new texture landed in a draining block

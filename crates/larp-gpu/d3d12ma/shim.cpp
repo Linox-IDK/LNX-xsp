@@ -263,6 +263,13 @@ extern "C" UINT32 lnx_d3d12ma_block_fills(Heaps* heaps, UINT64* taken, ID3D12Hea
     return all;
 }
 
+// LNX-xsp LNX_NEAR_KEEP: the pools' heap at the address `id`, referenced; null if there is none (any more).
+extern "C" ID3D12Heap* lnx_d3d12ma_heap_referenced(Heaps* heaps, const void* id) {
+    for (D3D12MA::Pool* pool : heaps->pools)
+        if (ID3D12Heap* heap = pool->LnxHeapReferenced(id)) return heap;
+    return nullptr;
+}
+
 // LNX-xsp LNX_VRAM: the heap a texture placed here is in (null: not one of ours, or a heap of its
 // own). Not referenced: the caller compares it with `lnx_d3d12ma_block_fills`' heaps only.
 extern "C" ID3D12Heap* lnx_d3d12ma_heap_of(ID3D12Resource* texture) {

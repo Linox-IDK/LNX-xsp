@@ -22,6 +22,7 @@
 
 pub(crate) mod fit;
 mod gentle;
+pub(crate) mod near;
 pub(crate) mod speed;
 
 use std::sync::Mutex;
