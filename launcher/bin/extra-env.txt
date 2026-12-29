@@ -35,3 +35,25 @@ LNX_TEX_BLOCK_MB=32
 #LNX_DLSS_NR=1
 # DLSS 5 a second time over its own result (experimental, much heavier, for 12 GB or more)
 #LNX_DLSS_NR_LAYERS=2
+
+# Tests of 2.2.0. None is shown to help yet; all are off here. Remove the # (or press On in the launcher) to try one, and compare on the same route.
+
+# 8 GB cards: when video memory runs over, Windows is told to move out the texture blocks that are mostly far away first. No FPS cost is known. Ran in the game once, 8 minutes; the effect was not compared.
+#LNX_NEAR_KEEP=1
+# 8 GB cards: geometry and ray tracing in shorter memory blocks (16, 32 or 64 MB), so that empty ones go back sooner. More blocks are made, which may cost short hitches. Not measured.
+#LNX_CARD_HEAP_MB=16
+# 8 GB cards: waits up to 3 seconds for a nearly empty texture block, to empty it. Needs LNX_VRAM above. Not measured.
+#LNX_VRAM_WAITING=1
+# Processors with fewer than 16 threads: half as many recording threads, at least 6, in place of 8. Helps only where the processor is the limit. Ran in the game once; not compared.
+#LNX_RECORD_THREADS_BY_CORES=1
+# Only recording tasks of 1 ms or more start ahead of their turn, by stricter rules (0: the game's own order). Without this line all go longest first. Not run in the game yet.
+#LNX_PHASES_LONG_FIRST=1
+# NVIDIA: the driver is asked to read its shader cache (up to 16 GB) at the menu, against rare freezes of seconds. Not shown to work.
+#LNX_DRIVER_CACHE_WARM=1
+
+# For finding faults, not for playing.
+
+# Writes what fills the video memory to vram.jsonl beside the log, every 2 seconds. The file grows for the whole run.
+#LNX_VRAM_FULL=1
+# This one turns something off: the log's "slow make" lines (memory that took 20 ms or more to make). They only report and are on without this line.
+#LNX_SLOW_MAKE=0

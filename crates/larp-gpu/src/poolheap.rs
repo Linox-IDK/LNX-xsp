@@ -1353,7 +1353,8 @@ fn shoreline_fix() -> bool {
 /// DarlingLucia's finding; the layout is ours.
 fn small_apart() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("LARP_SMALL_APART").map_or(true, |v| v.trim() != "0"))
+    // By the name its row in the settings sets, which comes after `lnx_names`.
+    *ON.get_or_init(|| crate::switch_on("LNX_SMALL_APART"))
 }
 
 /// A texture that takes no more than one page on the host.

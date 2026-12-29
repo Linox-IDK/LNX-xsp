@@ -96,7 +96,7 @@ const MOVED: &[(Group, &[&str])] = &[
         Group::Memory,
         &[
             "texture_detail", "texture_cache", "memory_saver", "save_vram", "vram_fit", "heap_ahead", "kept_mips", "memory_preset",
-            "fix_residency_tiers", "fix_dynamic_vram", "fix_kept_tiers", "fix_stream_follow", "fix_tex_pack",
+            "fix_residency_tiers", "fix_dynamic_vram", "fix_kept_tiers", "fix_stream_follow", "stream_back", "fix_tex_pack",
         ],
     ),
     (
@@ -107,7 +107,9 @@ const MOVED: &[(Group, &[&str])] = &[
         ],
     ),
     (Group::RayTracing, &["ray_tracing", "raw_reflections", "rt_fast_trace", "rt_struct_cache"]),
-    (Group::Textures, &["anisotropic_filtering"]),
+    (Group::Textures, &["anisotropic_filtering", "speed_textures"]),
+    (Group::Shadows, &["full_sun_shadows"]),
+    (Group::Lighting, &["steady_light", "steady_glass"]),
     (Group::Interface, &["key_icons", "intro_video"]),
     (Group::Water, &["fix_water_glass"]),
     (Group::Fixes, &["weather_fix"]),
@@ -237,6 +239,24 @@ mod tests {
         assert_eq!(Group::of(s), Group::Upscaling);
         assert_eq!(s.choices.iter().map(|c| c.text).collect::<Vec<_>>(), ["1", "2"]);
         assert!(matches!(s.target, super::super::Target::Switch("LNX_DLSS_NR_LAYERS", ["1", "2"], "extra-env.txt")));
+    }
+
+    #[test]
+    fn our_own_switches_have_a_row_that_keeps_their_default() {
+        for (key, var, group, default) in [
+            ("full_sun_shadows", "LNX_FULL_SHADOWS", Group::Shadows, "off"),
+            ("steady_light", "LNX_STEADY_LIGHT", Group::Lighting, "off"),
+            ("steady_glass", "LNX_STEADY_GLASS", Group::Lighting, "off"),
+            ("speed_textures", "LNX_SPEED_TEXTURES", Group::Textures, "on"),
+            ("stream_back", "LNX_STREAM_BACK", Group::Memory, "on"),
+            ("fix_small_apart", "LNX_SMALL_APART", Group::Fixes, "on"),
+        ] {
+            let s = SETTINGS.iter().find(|s| s.key == key).unwrap_or_else(|| panic!("no option {key}"));
+            assert_eq!(Group::of(s), group, "{key}");
+            let super::super::Target::Switch(of, values, shown) = s.target else { panic!("{key} is no switch") };
+            assert_eq!((of, values, shown), (var, &["0", "1"][..], default), "{key}");
+            assert_eq!(s.choices.iter().map(|c| c.text).collect::<Vec<_>>(), ["off", "on"], "{key}");
+        }
     }
 
     #[test]
