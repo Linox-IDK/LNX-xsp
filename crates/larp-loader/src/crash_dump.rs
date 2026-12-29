@@ -193,6 +193,11 @@ impl Worker {
     }
 }
 
+/// The longest a crash waits for its dump.
+pub(crate) fn longest() -> std::time::Duration {
+    std::time::Duration::from_millis(Kind::from_env().wait_ms().into())
+}
+
 /// The dump thread, or why there is none.
 static WORKER: OnceLock<Result<&'static Worker, String>> = OnceLock::new();
 

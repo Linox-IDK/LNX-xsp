@@ -91,7 +91,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("a b");
         fs::create_dir_all(root.join("bin")).unwrap();
-        fs::write(root.join(r"bin\launch.ps1"), "").unwrap();
+        fs::write(root.join(r"bin/launch.ps1"), "").unwrap();
         let i = Install::open(&root, dir.path()).unwrap();
         // No script: nothing is run.
         assert_eq!((status(&i).state, status(&i).refused), (State::None, false));
@@ -100,6 +100,7 @@ mod tests {
         assert!(status(&i).refused);
         remember(&i, true).unwrap();
         assert!(!status(&i).refused);
+        #[cfg(windows)]
         assert!(arguments(&i, true).ends_with("a b\\bin\\nvidia-profile.ps1\" -Remove"));
     }
 }

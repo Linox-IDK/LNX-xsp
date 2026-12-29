@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to install and start LNX-xsp</title>
+<meta name="description" content="What you need, how to download and start LNX-xsp step by step, and how to set your own launcher wallpaper.">
+<meta property="og:title" content="How to install and start LNX-xsp">
+<meta property="og:description" content="What you need, how to download and start LNX-xsp step by step, and how to set your own launcher wallpaper.">
+<meta property="og:image" content="https://linox-idk.github.io/LNX-xsp/site/img/card.png">
+<meta property="og:url" content="https://linox-idk.github.io/LNX-xsp/tutorial.html">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0b0a0e">
+<link rel="icon" href="site/img/icon.png">
+<link rel="preload" href="site/fonts/bodoni-moda-800.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site/style.css">
+<script src="site/site.js" defer></script>
+</head>
+<body>
+<header class="top wrap">
+  <a class="mark" href="./">LNX-XSP</a>
+  <nav class="pages" aria-label="Pages">
+    <a href="./">Home</a>
+    <a href="performance.html">Performance</a>
+    <a href="changelog.html">Changelog</a>
+    <a href="tutorial.html" aria-current="page">Tutorial</a>
+  </nav>
+  <nav class="out" aria-label="Elsewhere">
+    <a href="https://discord.gg/sogatech">Discord</a>
+    <a href="https://ko-fi.com/lnxidk">Ko-fi</a>
+    <a href="https://github.com/Linox-IDK/LNX-xsp">GitHub</a>
+  </nav>
+</header>
+
+<main>
+<section class="wrap">
+  <h1>Tutorial</h1>
+  <p>From download to playing, then your own wallpaper.</p>
+  <nav class="contents" aria-label="On this page">
+    <a href="#need">What you need</a>
+    <a href="#install">Download and start</a>
+    <a href="#keys">In the game</a>
+    <a href="#wallpaper">Your own wallpaper</a>
+    <a href="#update">Updating</a>
+    <a href="#trouble">Something wrong?</a>
+  </nav>
+</section>
+
+<section class="wrap" id="need">
+  <h2>What you need</h2>
+  <ul class="needs">
+    <li><b>Windows 10 (22H2) or Windows 11</b>, 64-bit.</li>
+    <li><b>An NVIDIA RTX card, 20 series or newer</b>, with a current driver. GTX cards are not supported. AMD and Intel are untested.</li>
+    <li><b>Your own Xbox Series game files</b>, build 1.0.2.1, in one folder with its <code>MicrosoftGame.config</code>. None come with LNX-xsp.</li>
+    <li><b>Room on your drive.</b> The download is about 161 MB, and the shader cache grows to several GB.</li>
+    <li><b>The Windows page file left on.</b> In tests with an earlier build, the game held 23 to 28 GB of RAM and page file together.</li>
+    <li><b>Microsoft Edge WebView2</b> for the launcher's window. Windows 11 has it, and so do most Windows 10 PCs.</li>
+    <li><b>A backup of your saves.</b> This is an experimental build.</li>
+  </ul>
+</section>
+
+<section class="wrap" id="install">
+  <h2>Download and start</h2>
+  <ol class="guide">
+    <li>
+      <h3>Download the right file</h3>
+      <p>On the <a href="https://github.com/Linox-IDK/LNX-xsp/releases/latest">latest release page</a>, under Assets, take the zip ending in <code>windows-x64.zip</code>. The two "Source code" files are not the game launcher.</p>
+      <figure class="draw">
+        <ul class="files">
+          <li class="take"><span>LNX-xsp-2.1.1-windows-x64.zip</span><b>Take this one</b></li>
+          <li><span>Source code (zip)</span></li>
+          <li><span>Source code (tar.gz)</span></li>
+        </ul>
+        <figcaption>A drawing of the file list. The version number changes with each release.</figcaption>
+      </figure>
+    </li>
+    <li>
+      <h3>Unpack all of it</h3>
+      <p>Right-click the zip and choose <b>Extract All</b>. Give it a folder of its own: not inside the game's folder, and not on top of an older LNX-xsp or Gimzzy folder. Do not start anything from inside the zip.</p>
+      <figure class="draw">
+        <ul class="files">
+          <li class="take"><span>LNX-xsp.exe</span><b>Start this</b></li>
+          <li><span>bin (folder)</span></li>
+          <li><span>options.ini</span></li>
+          <li><span>README.txt</span></li>
+        </ul>
+        <figcaption>A drawing of the main things in the unpacked folder.</figcaption>
+      </figure>
+    </li>
+    <li>
+      <h3>Open <code>LNX-xsp.exe</code></h3>
+      <p>If your antivirus warns about <code>Heur...Boxter</code>, see <a href="#trouble">Something wrong?</a> below. If no window opens, install Microsoft Edge WebView2.</p>
+    </li>
+    <li>
+      <h3>Choose the game</h3>
+      <p>Press <b>Choose the game</b> and pick the folder that holds <code>MicrosoftGame.config</code> directly. Keep the game's files together.</p>
+      <figure><img class="narrow" src="site/img/tut-choose.webp" width="880" height="840" loading="lazy" alt="The launcher's Play page with the button Choose the game"></figure>
+    </li>
+    <li>
+      <h3>Choose where the shaders go</h3>
+      <p>The launcher asks for a folder for the shader cache. A fast drive with room is best.</p>
+      <figure><picture><source media="(max-width: 600px)" srcset="site/img/tut-cache-phone.webp" width="760" height="576"><img class="mid" src="site/img/tut-cache.webp" width="1200" height="380" loading="lazy" alt="The question Where should the shader cache go, with the buttons Use the package's folder and Choose a folder"></picture></figure>
+    </li>
+    <li>
+      <h3>Press Play and wait</h3>
+      <p>Pick the console and resolution, then press <b>Draw, Play</b>. If the launcher asks about an NVIDIA driver setting, read what it says and allow it. The first start builds the shaders at the menu and takes about 30 minutes. The game takes no input until it is done, so leave it running.</p>
+      <figure><img class="narrow" src="site/img/phone-play.webp" width="880" height="1200" loading="lazy" alt="The launcher's Play page: the Play button, console, resolution and frame cap"></figure>
+    </li>
+  </ol>
+</section>
+
+<section class="wrap" id="keys">
+  <h2>In the game</h2>
+  <table class="keys">
+    <thead><tr><th scope="col">Key</th><th scope="col">What it does</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">F10</th><td>Settings and key bindings</td></tr>
+      <tr><th scope="row">F9</th><td>Frame rate and memory: full, compact, off</td></tr>
+      <tr><th scope="row">F6</th><td>First-person view</td></tr>
+      <tr><th scope="row">F2</th><td>Frees the mouse pointer</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="wrap" id="wallpaper">
+  <h2>Your own wallpaper</h2>
+  <p>The launcher can show a picture of yours behind its pages.</p>
+  <figure>
+    <img src="site/img/tut-wallpaper.webp" width="1770" height="1080" loading="lazy" alt="The launcher with a wallpaper behind it: a gate against a low sun, and a credit line at the bottom right">
+    <figcaption>How it looks. This picture was drawn for the guide.</figcaption>
+  </figure>
+  <ol class="guide">
+    <li>
+      <h3>Make a folder called <code>launcher-art</code></h3>
+      <p>Put it in your LNX-xsp folder, next to <code>LNX-xsp.exe</code>.</p>
+      <figure class="draw">
+        <ul class="files">
+          <li><span>LNX-xsp.exe</span></li>
+          <li class="take"><span>launcher-art (folder)</span><b>Make this</b></li>
+          <li class="inside"><span>wallpaper.jpg</span></li>
+          <li class="inside"><span>credit.txt</span></li>
+        </ul>
+      </figure>
+    </li>
+    <li>
+      <h3>Put your picture in it</h3>
+      <p>Name it <code>wallpaper.jpg</code>, <code>wallpaper.png</code> or <code>wallpaper.webp</code>. Windows may hide the ending and give you <code>wallpaper.jpg.jpg</code>: in File Explorer, turn on View, Show, File name extensions to check.</p>
+    </li>
+    <li>
+      <h3>Credit the artist, if you like</h3>
+      <p>Make a text file called <code>credit.txt</code> in the same folder with one line in it, such as <code>Art: the artist's name</code>. It shows at the bottom right. Only use pictures you are allowed to use.</p>
+    </li>
+    <li>
+      <h3>Close the launcher and open it again</h3>
+      <p>A wide picture such as 1920 × 1080 works best. Put what matters on the right: the left side is darkened so the text stays readable.</p>
+    </li>
+  </ol>
+</section>
+
+<section class="wrap" id="update">
+  <h2>Updating</h2>
+  <ul class="needs">
+    <li><b>Back up your saves first.</b> They are in <code>%APPDATA%\GimzzyLarp</code>.</li>
+    <li><b>Unpack the new version into a new folder</b> and start its launcher. Keep the old one until the new one works.</li>
+    <li><b>Choose the game's folder again.</b> Saves, settings and the shader cache are found by themselves.</li>
+    <li><b>Copy your <code>launcher-art</code> folder across</b> to keep your wallpaper.</li>
+  </ul>
+</section>
+
+<section class="wrap" id="trouble">
+  <h2>Something wrong?</h2>
+  <details><summary>It stays at the menu on the first start</summary><p>The shaders are being built. Leave it running.</p></details>
+  <details><summary>It broke after an update</summary><p>Use Safe start on the launcher's Play page. If that fixes it, turn your fixes back on one at a time.</p></details>
+  <details><summary>It stutters, or F9 says OVER BUDGET</summary><p>Lower texture quality one step, then reflections, in the F10 menu.</p></details>
+  <details><summary>The game will not start after you moved it</summary><p>In the launcher, open Help &amp; tools, Files, and choose the folder with <code>MicrosoftGame.config</code> again.</p></details>
+  <details><summary>Your antivirus flags the zip</summary><p>A <code>Heur...Boxter</code> warning is a false positive of one BitDefender heuristic, which other antivirus programs repeat. The program is unsigned and hooks into the game. The source is public if you would rather build it yourself.</p></details>
+  <h3>Still stuck? Bring your log</h3>
+  <p>In the launcher, open Help &amp; tools, then Report a problem, and save the zip. Look through it for anything private, then share it on <a href="https://discord.gg/sogatech">Discord</a> or in a <a href="https://github.com/Linox-IDK/LNX-xsp/issues">GitHub issue</a>. Without a log nobody can tell what went wrong.</p>
+</section>
+</main>
+
+<footer class="wrap">
+  <p class="official">The only official download is the <a href="https://github.com/Linox-IDK/LNX-xsp/releases">releases page on GitHub</a>. LNX-xsp is made by Linox (GitHub: Linox-IDK, Discord: reubeuparterre). Anyone else who says they made or own this port is lying.</p>
+  <p class="links">
+    <a href="https://discord.gg/sogatech">Discord</a>
+    <a href="https://ko-fi.com/lnxidk">Support on Ko-fi</a>
+    <a href="changelog.html">What's new</a>
+    <a href="https://github.com/Linox-IDK/LNX-xsp/blob/main/docs/TUTORIAL.md">Developer guide</a>
+    <a href="https://github.com/Linox-IDK/LNX-xsp/blob/main/docs/CREDITS.md">Credits</a>
+  </p>
+  <p class="legal">A fork of Gimzzy Larp with fixes from other larp-based projects, under <a href="https://github.com/Linox-IDK/LNX-xsp/blob/main/LICENSE">GPL-3.0-or-later</a>. No game files or assets are distributed. Not affiliated with or endorsed by the game's publisher, Microsoft, NVIDIA, AMD or Intel.</p>
+</footer>
+</body>
+</html>

@@ -195,7 +195,7 @@ void comp_main()
     bool _204 = (_201 >> 31u) != 0u;
     uint _210 = min((_204 ? 606783u : _201), 999999u);
     uint _215 = min(((_204 ? (_201 << 4u) : 0u) + 192u), 2147483584u) >> 2u;
-    float3 _226 = asfloat(uint3(heap_ByteAddressBuffer(_210).Load<uint>(_215 * 4 + 0), heap_ByteAddressBuffer(_210).Load<uint>((_215 + 1u) * 4 + 0), heap_ByteAddressBuffer(_210).Load<uint>((_215 + 2u) * 4 + 0)));
+    float3 _226 = asfloat(heap_ByteAddressBuffer(_210).Load3(_215 * 4u));
     float _229 = _226.z;
     uint _230 = _192 * _182;
     precise float _234 = 1.0f / float(_192);
@@ -300,7 +300,7 @@ void comp_main()
     uint _579 = (_261 + 25u) << 4u;
     float _581 = sqrt(mad(_573, _544, 2.0f));
     uint _612 = min((_486 + 64u), 2147483584u) >> 2u;
-    float2 _621 = asfloat(uint2(heap_ByteAddressBuffer(_487).Load<uint>(_612 * 4 + 0), heap_ByteAddressBuffer(_487).Load<uint>((_612 + 1u) * 4 + 0)));
+    float2 _621 = asfloat(heap_ByteAddressBuffer(_487).Load2(_612 * 4u));
     float _622 = _621.x;
     float _624 = _621.y;
     uint _625 = asuint(_624);
@@ -916,14 +916,25 @@ void comp_main()
                         if (_1041)
                         {
                             uint _1071 = _1010.CommittedStatus();
-                            float _1073 = _1010.CommittedRayT();
-                            bool _1074 = _1010.CommittedTriangleFrontFace();
-                            float2 _1075 = _1010.CommittedTriangleBarycentrics();
-                            float2 _1077 = _1010.CommittedTriangleBarycentrics();
-                            uint _1079 = _1010.CommittedInstanceContributionToHitGroupIndex();
-                            uint _1080 = _1010.CommittedInstanceIndex();
-                            uint _1081 = _1010.CommittedGeometryIndex();
-                            uint _1083 = _1010.CommittedPrimitiveIndex();
+                            float _1073 = 0.0f;
+                            bool _1074 = false;
+                            float2 _1075 = 0.0f.xx;
+                            float2 _1077 = 0.0f.xx;
+                            uint _1079 = 0u;
+                            uint _1080 = 0u;
+                            uint _1081 = 0u;
+                            uint _1083 = 0u;
+                            if (_1071 == COMMITTED_TRIANGLE_HIT)
+                            {
+                                _1073 = _1010.CommittedRayT();
+                                _1074 = _1010.CommittedTriangleFrontFace();
+                                _1075 = _1010.CommittedTriangleBarycentrics();
+                                _1077 = _1010.CommittedTriangleBarycentrics();
+                                _1079 = _1010.CommittedInstanceContributionToHitGroupIndex();
+                                _1080 = _1010.CommittedInstanceIndex();
+                                _1081 = _1010.CommittedGeometryIndex();
+                                _1083 = _1010.CommittedPrimitiveIndex();
+                            }
                             _1084 = _1071 == 1u;
                             _1085 = _1073;
                             _1086 = _1074;
@@ -1837,14 +1848,25 @@ void comp_main()
                                 if (_1642)
                                 {
                                     uint _1670 = _1611.CommittedStatus();
-                                    float _1672 = _1611.CommittedRayT();
-                                    bool _1673 = _1611.CommittedTriangleFrontFace();
-                                    float2 _1674 = _1611.CommittedTriangleBarycentrics();
-                                    float2 _1676 = _1611.CommittedTriangleBarycentrics();
-                                    uint _1678 = _1611.CommittedInstanceContributionToHitGroupIndex();
-                                    uint _1679 = _1611.CommittedInstanceIndex();
-                                    uint _1680 = _1611.CommittedGeometryIndex();
-                                    uint _1682 = _1611.CommittedPrimitiveIndex();
+                                    float _1672 = 0.0f;
+                                    bool _1673 = false;
+                                    float2 _1674 = 0.0f.xx;
+                                    float2 _1676 = 0.0f.xx;
+                                    uint _1678 = 0u;
+                                    uint _1679 = 0u;
+                                    uint _1680 = 0u;
+                                    uint _1682 = 0u;
+                                    if (_1670 == COMMITTED_TRIANGLE_HIT)
+                                    {
+                                        _1672 = _1611.CommittedRayT();
+                                        _1673 = _1611.CommittedTriangleFrontFace();
+                                        _1674 = _1611.CommittedTriangleBarycentrics();
+                                        _1676 = _1611.CommittedTriangleBarycentrics();
+                                        _1678 = _1611.CommittedInstanceContributionToHitGroupIndex();
+                                        _1679 = _1611.CommittedInstanceIndex();
+                                        _1680 = _1611.CommittedGeometryIndex();
+                                        _1682 = _1611.CommittedPrimitiveIndex();
+                                    }
                                     _1683 = _1670 == 1u;
                                     _1684 = _1672;
                                     _1685 = _1673;
@@ -2722,7 +2744,7 @@ void comp_main()
                                 uint _2610 = min(_2608, 999999u);
                                 uint _2614 = min((min(_2608, 2097151u) << 2u), 2147483584u);
                                 uint _2621 = min(asuint(asfloat(view_shifts.Load<uint>((_2614 >> 2u) * 4 + 0))), 2147483584u) >> 2u;
-                                float2 _2628 = asfloat(uint2(heap_ByteAddressBuffer(NonUniformResourceIndex(_2610)).Load<uint>(_2621 * 4 + 0), heap_ByteAddressBuffer(NonUniformResourceIndex(_2610)).Load<uint>((_2621 + 1u) * 4 + 0)));
+                                float2 _2628 = asfloat(heap_ByteAddressBuffer(NonUniformResourceIndex(_2610)).Load2(_2621 * 4u));
                                 uint _2640 = ((asuint(_2628.x) << 4u) & 2097136u) | 12u;
                                 uint _2641 = _2640 + (262140u & (_2028 >> 13u));
                                 uint _2646 = asuint(asfloat(view_shifts.Load<uint>((_2614 >> 2u) * 4 + 0)));
@@ -2732,7 +2754,7 @@ void comp_main()
                                 uint _2665 = 12u + (32752u & (_2655 >> 17u));
                                 uint _2666 = _2665 + _2664;
                                 uint _2670 = min(((_2666 < _2664) ? _2665 : _2666), 2147483584u) >> 2u;
-                                float2 _2677 = asfloat(uint2(heap_ByteAddressBuffer(NonUniformResourceIndex(_2610)).Load<uint>(_2670 * 4 + 0), heap_ByteAddressBuffer(NonUniformResourceIndex(_2610)).Load<uint>((_2670 + 1u) * 4 + 0)));
+                                float2 _2677 = asfloat(heap_ByteAddressBuffer(NonUniformResourceIndex(_2610)).Load2(_2670 * 4u));
                                 uint _2692 = (_2640 + (asuint(_2628.y) << 2u)) + ((((asuint(_2677.x) << 2u) & 65536u) | (65535u & asuint(_2677.y))) << 1u);
                                 uint _2693 = _2692 + (254u & (_2655 << 1u));
                                 uint _2694 = 2147483644u & _2693;
@@ -2779,7 +2801,7 @@ void comp_main()
                                     uint _2856 = asuint(asfloat(view_shifts.Load<uint>((_2823 >> 2u) * 4 + 0)));
                                     uint _2857 = _2851 + _2856;
                                     uint _2861 = min(((_2857 < _2856) ? _2851 : _2857), 2147483584u) >> 2u;
-                                    float2 _2868 = asfloat(uint2(heap_ByteAddressBuffer(NonUniformResourceIndex(_2819)).Load<uint>(_2861 * 4 + 0), heap_ByteAddressBuffer(NonUniformResourceIndex(_2819)).Load<uint>((_2861 + 1u) * 4 + 0)));
+                                    float2 _2868 = asfloat(heap_ByteAddressBuffer(NonUniformResourceIndex(_2819)).Load2(_2861 * 4u));
                                     _2873 = asuint(_2868.x);
                                     _2874 = asuint(_2868.y);
                                 }
@@ -2825,7 +2847,7 @@ void comp_main()
                                     uint _2940 = asuint(asfloat(view_shifts.Load<uint>((_2823 >> 2u) * 4 + 0)));
                                     uint _2941 = _2935 + _2940;
                                     uint _2945 = min(((_2941 < _2940) ? _2935 : _2941), 2147483584u) >> 2u;
-                                    float2 _2952 = asfloat(uint2(heap_ByteAddressBuffer(NonUniformResourceIndex(_2819)).Load<uint>(_2945 * 4 + 0), heap_ByteAddressBuffer(NonUniformResourceIndex(_2819)).Load<uint>((_2945 + 1u) * 4 + 0)));
+                                    float2 _2952 = asfloat(heap_ByteAddressBuffer(NonUniformResourceIndex(_2819)).Load2(_2945 * 4u));
                                     _2957 = asuint(_2952.x);
                                     _2958 = asuint(_2952.y);
                                 }
@@ -2873,7 +2895,7 @@ void comp_main()
                                     uint _3028 = asuint(asfloat(view_shifts.Load<uint>((_2823 >> 2u) * 4 + 0)));
                                     uint _3029 = _3023 + _3028;
                                     uint _3033 = min(((_3029 < _3028) ? _3023 : _3029), 2147483584u) >> 2u;
-                                    float2 _3040 = asfloat(uint2(heap_ByteAddressBuffer(NonUniformResourceIndex(_2819)).Load<uint>(_3033 * 4 + 0), heap_ByteAddressBuffer(NonUniformResourceIndex(_2819)).Load<uint>((_3033 + 1u) * 4 + 0)));
+                                    float2 _3040 = asfloat(heap_ByteAddressBuffer(NonUniformResourceIndex(_2819)).Load2(_3033 * 4u));
                                     _3045 = asuint(_3040.x);
                                     _3046 = asuint(_3040.y);
                                 }
@@ -3166,7 +3188,11 @@ void comp_main()
                         if (_3640)
                         {
                             uint _3651 = _3611.CommittedStatus();
-                            float _3653 = _3611.CommittedRayT();
+                            float _3653 = 0.0f;
+                            if (_3651 == COMMITTED_TRIANGLE_HIT)
+                            {
+                                _3653 = _3611.CommittedRayT();
+                            }
                             _3654 = _3651 == 1u;
                             _3655 = _3653;
                         }
@@ -3249,7 +3275,7 @@ void comp_main()
                                     uint _3845 = min(_3844, 999999u);
                                     uint _3849 = min((min(_3844, 2097151u) << 2u), 2147483584u);
                                     uint _3856 = min(asuint(asfloat(view_shifts.Load<uint>((_3849 >> 2u) * 4 + 0))), 2147483584u) >> 2u;
-                                    float2 _3863 = asfloat(uint2(heap_ByteAddressBuffer(NonUniformResourceIndex(_3845)).Load<uint>(_3856 * 4 + 0), heap_ByteAddressBuffer(NonUniformResourceIndex(_3845)).Load<uint>((_3856 + 1u) * 4 + 0)));
+                                    float2 _3863 = asfloat(heap_ByteAddressBuffer(NonUniformResourceIndex(_3845)).Load2(_3856 * 4u));
                                     uint _3870 = ((asuint(_3863.x) << 4u) & 2097136u) | 12u;
                                     uint _3872 = (_2023 << 2u) + _3870;
                                     uint _3877 = asuint(asfloat(view_shifts.Load<uint>((_3849 >> 2u) * 4 + 0)));
@@ -3259,7 +3285,7 @@ void comp_main()
                                     uint _3894 = 12u + (32752u & (_3886 >> 17u));
                                     uint _3895 = _3894 + _3893;
                                     uint _3899 = min(((_3895 < _3893) ? _3894 : _3895), 2147483584u) >> 2u;
-                                    float2 _3906 = asfloat(uint2(heap_ByteAddressBuffer(NonUniformResourceIndex(_3845)).Load<uint>(_3899 * 4 + 0), heap_ByteAddressBuffer(NonUniformResourceIndex(_3845)).Load<uint>((_3899 + 1u) * 4 + 0)));
+                                    float2 _3906 = asfloat(heap_ByteAddressBuffer(NonUniformResourceIndex(_3845)).Load2(_3899 * 4u));
                                     uint _3921 = (((asuint(_3863.y) << 2u) + _3870) + (254u & (_3886 << 1u))) + ((((asuint(_3906.x) << 2u) & 65536u) | (65535u & asuint(_3906.y))) << 1u);
                                     uint _3922 = 2147483644u & _3921;
                                     uint _3927 = asuint(asfloat(view_shifts.Load<uint>((_3849 >> 2u) * 4 + 0)));

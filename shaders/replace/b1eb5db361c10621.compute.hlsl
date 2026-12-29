@@ -97,6 +97,8 @@
 
 static uint _167;
 
+#include "lamp_shadow_byte.hlsli"
+
 ByteAddressBuffer table_lists : register(t252, space1);
 ByteAddressBuffer view_shifts : register(t253, space1);
 cbuffer UserData : register(b0, space0) { uint4 ud[2]; };
@@ -203,13 +205,13 @@ void comp_main()
     else
     {
         uint _400 = asuint(heap_Texture2D_float4(min(tl_1_128, 999999u)).Load(int3(uint2(_328 + _279, _327 + _78), 0u)).x);
-        float _405 = float((63u & _400) & 255u);
+        float _405 = float((63u & (_400 >> 2u)) & 255u);
         precise float _409 = 0.01587301678955554962158203125f * _405;
         float _412 = (_405 == 0.0f) ? 0.0f : _409;
         precise float _414 = _412 * _412;
         _418 = asuint(_414);
         _419 = asuint(_412);
-        _420 = asuint(float(((_400 >> 6u) & 3u) & 255u));
+        _420 = asuint(float((_400 & 3u) & 255u));
     }
     bool _421 = _297 && _319;
     uint _423 = asuint(float(_235));
@@ -258,10 +260,10 @@ void comp_main()
     uint _583 = _580 ? (_578 << 4u) : 0u;
     uint _584 = min((_580 ? 606783u : _578), 999999u);
     uint _588 = min((_583 + 128u), 2147483584u) >> 2u;
-    float3 _598 = asfloat(uint3(heap_ByteAddressBuffer(_584).Load<uint>(_588 * 4 + 0), heap_ByteAddressBuffer(_584).Load<uint>((_588 + 1u) * 4 + 0), heap_ByteAddressBuffer(_584).Load<uint>((_588 + 2u) * 4 + 0)));
+    float3 _598 = asfloat(heap_ByteAddressBuffer(_584).Load3(_588 * 4u));
     float _600 = _598.y;
     uint _605 = min((_583 + 144u), 2147483584u) >> 2u;
-    float3 _615 = asfloat(uint3(heap_ByteAddressBuffer(_584).Load<uint>(_605 * 4 + 0), heap_ByteAddressBuffer(_584).Load<uint>((_605 + 1u) * 4 + 0), heap_ByteAddressBuffer(_584).Load<uint>((_605 + 2u) * 4 + 0)));
+    float3 _615 = asfloat(heap_ByteAddressBuffer(_584).Load3(_605 * 4u));
     float _617 = _615.y;
     precise float _619 = 255.0f * _566;
     precise float _623 = 255.0f * _567;
@@ -405,8 +407,9 @@ void comp_main()
     uint _1050 = ((((_1008 > 2139095040u) ? (((_1008 >> 13u) & 1023u) | 32256u) : ((_1008 < 947912704u) ? (_1027 + (((_1026 >> _1028) & 1u) & (uint((_1026 & ((1u << _1028) - 1u)) != 0u) | (_1027 & 1u)))) : ((_1008 == 2139095040u) ? 31744u : ((_1014 >= 31744u) ? 31744u : _1014)))) | ((_924 >> 16u) & 32768u)) & 65535u) << 16u;
     uint _1052 = _925 ? (((_925 ? ((_938 & 4294901760u) | ((((_951 > 2139095040u) ? (((_951 >> 13u) & 1023u) | 32256u) : ((_951 < 947912704u) ? (_978 + (((_977 >> _979) & 1u) & (uint((_977 & ((1u << _979) - 1u)) != 0u) | (_978 & 1u)))) : ((_951 == 2139095040u) ? 31744u : ((_959 >= 31744u) ? 31744u : _959)))) | ((_938 >> 16u) & 32768u)) & 65535u)) : _938) & 65535u) | _1050) : _938;
     uint _1055 = _925 ? uint(asfloat(_925 ? asuint(_943) : _177)) : _177;
-    uint _1068 = ((_925 ? ((3u < _1055) ? 3u : _1055) : _177) << 6u) | (_925 ? uint(asfloat(_925 ? asuint(mad(63.0f, asfloat(_925 ? asuint(sqrt(asfloat(_938))) : _928), 0.5f)) : _928)) : _928);
-    _1068 = uint(((1u & _175) == 1u) ? (17u * uint(mad(15.0f, saturate(asfloat(_938)), 0.5f))) : uint(mad(255.0f, saturate(asfloat(_938)), 0.5f))); // larp: the output as plain visibility, as the light draws read it (and as the trace passes read it back as history): round(255 v) with 8-wide tiles, round(15 v) in both nibbles with 4-wide ones (bit 0 of +0x88; the light draws take a nibble by the pixel's parity). From the linear value: in the eight-reads path it may pass 1, and the packed code (min(3, k) << 6) | round(63 sqrt v) would carry into the class bits
+    // The console stores its packed code here; the light draws read a plain visibility (lamp_shadow_byte.hlsli), in
+    // tiles 4 wide a nibble by the pixel's parity. From the linear value: in the eight-reads path it may pass 1.
+    uint _1068 = ((1u & _175) == 1u) ? (17u * uint(mad(15.0f, saturate(asfloat(_938)), 0.5f))) : lamp_lit(asfloat(_938), _1055);
     uint _1069 = _925 ? _1068 : _73;
     uint _1072 = _925 ? ((_78 + (_925 ? (_73 << 3u) : _482)) << 2u) : _928;
     uint _1074 = _925 ? (_327 + _78) : _482;
@@ -517,8 +520,8 @@ void comp_main()
         uint _1415 = (_1332 && (_1393 && (_162 <= (_1407 ? (_1404 - _162) : _1404)))) ? (1u + _1408) : _1408;
         uint _1416 = _1415 * _162;
         uint _1437 = asuint(heap_Texture2D_float4(min(tl_1_128, 999999u)).Load(int3(uint2((_293 * (_1397 - _1416)) + _1274, (_1415 << 3u) + _1312), 0u)).x);
-        uint _1440 = (_1437 >> 6u) & 3u;
-        float _1442 = float((63u & _1437) & 255u);
+        uint _1440 = _1437 & 3u;
+        float _1442 = float((63u & (_1437 >> 2u)) & 255u);
         precise float _1446 = 0.01587301678955554962158203125f * _1442;
         float _1448 = (_1442 == 0.0f) ? 0.0f : _1446;
         precise float _1450 = _1448 * _1448;
@@ -648,8 +651,8 @@ void comp_main()
         uint _1881 = (_1804 && (_1859 && (_162 <= (_1873 ? (_1870 - _162) : _1870)))) ? (1u + _1874) : _1874;
         uint _1882 = _1881 * _162;
         uint _1903 = asuint(heap_Texture2D_float4(min(tl_1_128, 999999u)).Load(int3(uint2((_293 * (_1863 - _1882)) + _1746, (_1881 << 3u) + _1784), 0u)).x);
-        uint _1906 = (_1903 >> 6u) & 3u;
-        float _1908 = float((63u & _1903) & 255u);
+        uint _1906 = _1903 & 3u;
+        float _1908 = float((63u & (_1903 >> 2u)) & 255u);
         precise float _1912 = 0.01587301678955554962158203125f * _1908;
         float _1914 = (_1908 == 0.0f) ? 0.0f : _1912;
         precise float _1916 = _1914 * _1914;
@@ -774,8 +777,8 @@ void comp_main()
         uint _2343 = (_2266 && (_2321 && (_162 <= (_2335 ? (_2332 - _162) : _2332)))) ? (1u + _2336) : _2336;
         uint _2344 = _2343 * _162;
         uint _2365 = asuint(heap_Texture2D_float4(min(tl_1_128, 999999u)).Load(int3(uint2((_293 * (_2325 - _2344)) + _2208, (_2343 << 3u) + _2246), 0u)).x);
-        uint _2368 = (_2365 >> 6u) & 3u;
-        float _2370 = float((63u & _2365) & 255u);
+        uint _2368 = _2365 & 3u;
+        float _2370 = float((63u & (_2365 >> 2u)) & 255u);
         precise float _2374 = 0.01587301678955554962158203125f * _2370;
         float _2376 = (_2370 == 0.0f) ? 0.0f : _2374;
         precise float _2378 = _2376 * _2376;
@@ -900,8 +903,8 @@ void comp_main()
         uint _2805 = (_2728 && (_2783 && (_162 <= (_2797 ? (_2794 - _162) : _2794)))) ? (1u + _2798) : _2798;
         uint _2806 = _2805 * _162;
         uint _2827 = asuint(heap_Texture2D_float4(min(tl_1_128, 999999u)).Load(int3(uint2((_293 * (_2787 - _2806)) + _2670, (_2805 << 3u) + _2708), 0u)).x);
-        uint _2830 = (_2827 >> 6u) & 3u;
-        float _2832 = float((63u & _2827) & 255u);
+        uint _2830 = _2827 & 3u;
+        float _2832 = float((63u & (_2827 >> 2u)) & 255u);
         precise float _2836 = 0.01587301678955554962158203125f * _2832;
         float _2838 = (_2832 == 0.0f) ? 0.0f : _2836;
         precise float _2840 = _2838 * _2838;
@@ -1027,8 +1030,8 @@ void comp_main()
         uint _3268 = (_3191 && (_3246 && (_162 <= (_3260 ? (_3257 - _162) : _3257)))) ? (1u + _3261) : _3261;
         uint _3269 = _3268 * _162;
         uint _3290 = asuint(heap_Texture2D_float4(min(tl_1_128, 999999u)).Load(int3(uint2((_293 * (_3250 - _3269)) + _3133, (_3268 << 3u) + _3171), 0u)).x);
-        uint _3293 = (_3290 >> 6u) & 3u;
-        float _3295 = float((63u & _3290) & 255u);
+        uint _3293 = _3290 & 3u;
+        float _3295 = float((63u & (_3290 >> 2u)) & 255u);
         precise float _3299 = 0.01587301678955554962158203125f * _3295;
         float _3301 = (_3295 == 0.0f) ? 0.0f : _3299;
         precise float _3303 = _3301 * _3301;
@@ -1155,8 +1158,8 @@ void comp_main()
         uint _3732 = (_3655 && (_3710 && (_162 <= (_3724 ? (_3721 - _162) : _3721)))) ? (1u + _3725) : _3725;
         uint _3733 = _3732 * _162;
         uint _3754 = asuint(heap_Texture2D_float4(min(tl_1_128, 999999u)).Load(int3(uint2((_293 * (_3714 - _3733)) + _3597, (_3732 << 3u) + _3635), 0u)).x);
-        uint _3757 = (_3754 >> 6u) & 3u;
-        float _3759 = float((63u & _3754) & 255u);
+        uint _3757 = _3754 & 3u;
+        float _3759 = float((63u & (_3754 >> 2u)) & 255u);
         precise float _3763 = 0.01587301678955554962158203125f * _3759;
         float _3765 = (_3759 == 0.0f) ? 0.0f : _3763;
         precise float _3767 = _3765 * _3765;
@@ -1279,8 +1282,8 @@ void comp_main()
         uint _4187 = _4186 ? (1u + _4180) : _4180;
         uint _4194 = (_4117 && (_4172 && (_162 <= (_4186 ? (_4183 - _162) : _4183)))) ? (1u + _4187) : _4187;
         uint _4216 = asuint(heap_Texture2D_float4(min(tl_1_128, 999999u)).Load(int3(uint2((_293 * (_4176 - (_4194 * _162))) + _4059, (_4194 << 3u) + _4097), 0u)).x);
-        uint _4219 = (_4216 >> 6u) & 3u;
-        float _4221 = float((63u & _4216) & 255u);
+        uint _4219 = _4216 & 3u;
+        float _4221 = float((63u & (_4216 >> 2u)) & 255u);
         precise float _4225 = 0.01587301678955554962158203125f * _4221;
         float _4227 = (_4221 == 0.0f) ? 0.0f : _4225;
         precise float _4229 = _4227 * _4227;
@@ -1400,8 +1403,8 @@ void comp_main()
         uint _4635 = _4634 ? (1u + _4627) : _4627;
         uint _4641 = (_4588 && (_4619 && (_162 <= (_4634 ? (_4630 - _162) : _4630)))) ? (1u + _4635) : _4635;
         uint _4663 = asuint(heap_Texture2D_float4(min(tl_1_128, 999999u)).Load(int3(uint2((_293 * (_4623 - (_4641 * _162))) + _4530, (_4641 << 3u) + (_4550 ? (7u + (_4550 ? (_4552 - _4560) : _4544)) : _4544)), 0u)).x);
-        uint _4666 = (_4663 >> 6u) & 3u;
-        float _4668 = float((63u & _4663) & 255u);
+        uint _4666 = _4663 & 3u;
+        float _4668 = float((63u & (_4663 >> 2u)) & 255u);
         precise float _4672 = 0.01587301678955554962158203125f * _4668;
         float _4674 = (_4668 == 0.0f) ? 0.0f : _4672;
         precise float _4675 = _4674 * _4674;
@@ -1551,8 +1554,9 @@ void comp_main()
     uint _5349 = _4913 ? asuint(_5347) : _4852;
     precise float _5355 = 0.5f + asfloat(_1102 ? (_4850 ? _1074 : (_1102 ? asuint((_4837 || (_4843 == 0.0f)) ? 0.0f : _4844) : _4805)) : _4805);
     uint _5369 = _1102 ? ((_925 ? false : (0.0f == asfloat(_4824))) ? 0u : (_1102 ? uint(asfloat(_1102 ? asuint(_5355) : _5349)) : _5349)) : _5349;
-    uint _5377 = ((_1102 ? ((3u < _5369) ? 3u : _5369) : _5349) << 6u) | (_1102 ? uint(asfloat(_1102 ? asuint(mad(63.0f, asfloat(_1102 ? asuint(sqrt(asfloat(_5349))) : _5303), 0.5f)) : _5303)) : _5303);
-    _5377 = uint(((1u & _175) == 1u) ? (17u * uint(mad(15.0f, saturate(asfloat(_5349)), 0.5f))) : uint(mad(255.0f, saturate(asfloat(_5349)), 0.5f))); // larp: the output as plain visibility, as the light draws read it (and as the trace passes read it back as history): round(255 v) with 8-wide tiles, round(15 v) in both nibbles with 4-wide ones (bit 0 of +0x88; the light draws take a nibble by the pixel's parity). From the linear value: in the eight-reads path it may pass 1, and the packed code (min(3, k) << 6) | round(63 sqrt v) would carry into the class bits
+    // The console stores its packed code here; the light draws read a plain visibility (lamp_shadow_byte.hlsli), in
+    // tiles 4 wide a nibble by the pixel's parity. From the linear value: in the eight-reads path it may pass 1.
+    uint _5377 = ((1u & _175) == 1u) ? (17u * uint(mad(15.0f, saturate(asfloat(_5349)), 0.5f))) : lamp_lit(asfloat(_5349), _5369);
     if (_1102)
     {
         heap_RWTexture2D_float4(min(tl_1_288, 999999u))[uint2(_1102 ? (_328 + _1078) : _328, _1102 ? (_1077 + _1079) : _5349)] = float4(asfloat(_1102 ? _5377 : _5303), asfloat(_1102 ? _5377 : _1079), asfloat(_1102 ? _5377 : _1078), asfloat(_1102 ? _5377 : _1077));

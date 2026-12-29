@@ -501,8 +501,8 @@ pub fn input(held: u32, anything: bool) -> bool {
     if pressed & FIRST_PERSON != 0
         && let Some(o) = s.opts.iter().position(|o| o.def.target == larp_game::settings::Target::FirstPerson)
     {
-        // Its choices are off, on.
-        change(s, o, Some(usize::from(!crate::firstperson::on())));
+        // Its choices are off, on, vehicles.
+        change(s, o, Some(usize::from(crate::firstperson::toggled())));
         if s.menu.open {
             show(s);
         }
@@ -574,10 +574,10 @@ fn close(s: &mut State) {
 /// What the armed header button does.
 fn press_header(quit: bool) {
     if quit {
-        println!("settings       menu: quit asked");
+        tracing::info!("settings: menu: quit asked");
         crate::modules::lifecycle::quit();
     } else {
-        println!("settings       menu: restart asked");
+        tracing::info!("settings: menu: restart asked");
         crate::modules::lifecycle::restart();
     }
 }
@@ -773,8 +773,8 @@ fn change(s: &mut State, o: usize, to: Pick) {
         }
         When::Start(why) => format!("at the next start ({why})"),
     };
-    println!(
-        "settings       menu: {} {} -> {}, {when}; {saved}",
+    tracing::info!(
+        "settings: menu: {} {} -> {}, {when}; {saved}",
         def.key,
         was,
         opt.text(to)

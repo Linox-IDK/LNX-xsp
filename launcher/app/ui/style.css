@@ -79,6 +79,13 @@ header { display: flex; align-items: stretch; height: 46px; flex: none; }
 #window button { width: 46px; display: grid; place-items: center; }
 #window button:hover { background: #ffffff14; }
 #window button:last-child:hover { background: var(--red); }
+/* Just under the window's three buttons, and as wide as they are. */
+#links { position: fixed; top: 46px; right: 0; z-index: 2; display: flex; width: 138px; }
+#links button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 4px; height: 28px; font-size: 12px; font-weight: 600; color: var(--silver); background: #0b0a0ecc; border: 1px solid #ffffff22; white-space: nowrap; }
+#links button + button { border-left: 0; }
+#links button:hover { color: #fff; background: #ffffff14; border-color: var(--bright); }
+#links svg { width: 15px; height: 15px; flex: none; }
+#links .heart { fill: var(--bright); }
 .g { width: 10px; height: 10px; display: block; border: 0 solid var(--silver); }
 .g.min { border-top-width: 1px; height: 1px; }
 .g.max { border-width: 1px; }
@@ -97,7 +104,7 @@ main { flex: 1; min-height: 0; position: relative; }
   content: ""; position: absolute; left: -48px; right: -60px; top: 50%; height: 4px; transform: rotate(-4.6deg);
   background: linear-gradient(90deg, #c6263e00, var(--bright) 12% 80%, #ff335000); clip-path: polygon(0 50%, 50% 0, 100% 50%, 50% 100%);
 }
-.say { color: var(--silver); font-size: 15px; min-height: 46px; max-width: 340px; }
+.say { flex: none; color: var(--silver); font-size: 15px; min-height: 46px; max-width: 340px; }
 .say.bad { color: var(--bright); }
 .draw {
   position: relative; align-self: flex-start; margin: 18px 0 26px -14px; width: 364px; height: 64px; padding-left: 30px;
@@ -277,6 +284,14 @@ dialog { margin: auto; width: min(600px, 86vw); max-height: 84vh; padding: 26px 
 dialog::backdrop { background: #050407c9; }
 dialog h1 { font-size: 21px; margin-bottom: 12px; }
 dialog p { margin-bottom: 10px; }
+ul.warns { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.warns li { display: grid; grid-template-columns: 66px 1fr; gap: 14px; align-items: start; }
+.warns b { font-size: 12px; line-height: 19px; text-align: center; border: 1px solid; margin-top: 1px; }
+.warns .low { color: var(--dim); }
+.warns .medium { color: #f2b861; }
+.warns .high { color: #fff; background: #c4152f; border-color: #c4152f; }
+/* Dark purple, above High; the light edge keeps it apart from the near-black behind. */
+.warns .extreme { color: #fff; background: #3b0a66; border-color: #a259ff; }
 dialog dl.sum { max-height: 34vh; overflow: auto; margin-top: 8px; }
 dialog .foot { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 18px; }
 dialog .catch { display: grid; place-items: center; height: 120px; margin: 12px 0; border: 1px dashed var(--bright); color: var(--white); font: italic 900 18px var(--name); }
@@ -294,6 +309,9 @@ pre .e { color: var(--bright); }
 .place { display: grid; grid-template-columns: 130px minmax(0, 1fr) auto; gap: 16px; padding: 8px 0; border-bottom: 1px solid #1d1a22; align-items: baseline; max-width: 780px; }
 .place span:nth-child(2) { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; }
 .place div { display: flex; gap: 18px; }
+.copy { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 8px 0; border-bottom: 1px solid #1d1a22; max-width: 780px; }
+.copy div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.copy span { color: var(--dim); font-size: 13px; }
 table { border-collapse: collapse; font-size: 13px; width: 100%; max-width: 780px; }
 td { padding: 6px 14px 6px 0; border-bottom: 1px solid #1d1a22; }
 td:first-child { width: 190px; }

@@ -259,7 +259,7 @@ pub fn default_text() -> String {
 /// GIMZZY's own F10 choices: what a new settings.ini starts with. A file
 /// that exists is left as it is.
 const GIMZZY: &[(&str, &str)] = &[
-    ("frame_rate", "30"),
+    ("frame_rate", "60"),
     ("frame_generation", "2x"),
     ("reflex", "on"),
     ("motion_blur", "off"),

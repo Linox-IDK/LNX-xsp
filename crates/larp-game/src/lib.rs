@@ -3,11 +3,16 @@
 //! identities, and the hooks we place in its code (located by per-build
 //! offsets or byte-pattern signatures).
 
+#[cfg(windows)]
 pub mod hooks;
+#[cfg(windows)]
 pub mod mips;
+#[cfg(windows)]
 pub mod prompts;
 pub mod settings;
+#[cfg(windows)]
 pub mod sgd5;
+#[cfg(windows)]
 pub mod subrender;
 
 /// A specific build of the title executable we know how to run.

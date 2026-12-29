@@ -64,7 +64,7 @@ fn fnv1a64(bytes: &[u8]) -> u64 {
 /// the title runs.
 pub fn install(base: usize, size: usize) {
     if std::env::var("LNX_FAR_TREES").is_ok_and(|v| v.trim() == "0") {
-        println!("title patch    far trees left as the title has them (LNX_FAR_TREES=0)");
+        tracing::info!("title patch: far trees left as the title has them (LNX_FAR_TREES=0)");
         return;
     }
     let (len, fnv) = SETTER_CODE;
@@ -73,7 +73,7 @@ pub fn install(base: usize, size: usize) {
         && OFFSET + 4 <= size
         && unsafe { fnv1a64(std::slice::from_raw_parts((base + SETTER) as *const u8, len)) } == fnv;
     if !known {
-        println!("title patch    far trees: the levels loaded are left as they are (another build?)");
+        tracing::warn!("title patch: far trees: the levels loaded are left as they are (another build?)");
         return;
     }
     let hooked = callhook::after_stub(set).and_then(|stub| {
@@ -83,8 +83,8 @@ pub fn install(base: usize, size: usize) {
         unsafe { callhook::redirect_call(base + CALL, base + SETTER, setting) }
     });
     match hooked {
-        Ok(()) => println!("title patch    far trees: finer levels loaded with an upscaler and \"Sharper textures\" (LNX_FAR_TREES=0 turns it off)"),
-        Err(e) => println!("title patch    far trees: the levels loaded are left as they are: {e}"),
+        Ok(()) => tracing::info!("title patch: far trees: finer levels loaded with an upscaler and \"Sharper textures\" (LNX_FAR_TREES=0 turns it off)"),
+        Err(e) => tracing::warn!("title patch: far trees: the levels loaded are left as they are: {e}"),
     }
 }
 

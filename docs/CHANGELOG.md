@@ -1,7 +1,106 @@
 # Changelog
 
-## Test build (25 Dec 2026), not released
-Every change of behaviour has its own switch. The first start builds the shaders once more.
+## Unreleased
+
+Not tried on Windows or in the game.
+
+### Changed
+- **Shaders are built again once after this update.** The first start takes as long as the very first one did. The old shaders are not used any more.
+- The game's program is `lnx.exe` now, not `larp.exe`. The launcher and `launch.ps1` still start a `larp.exe` where there is no `lnx.exe`. The compiled shaders are kept. The graphics driver has a cache of its own for each program path, so it starts that one again: expect some extra stutter at first. Windows' "strong card" choice and the NVIDIA setting go by the program's name, too: the launcher asks for the NVIDIA setting at the first start (`lnx.exe` is put into the profile that holds `larp.exe`, if there is one), and Help & tools, Check this PC sets the card.
+- Shaders, NVIDIA cards: a thread group waits for itself less often. The console runs 64 lanes at once and NVIDIA 32, so the two halves swap values, with three waits each time where often one is enough. How many FPS it gives is not measured. `LARP_SWAP_STOPS=0` turns it off (that builds shaders again).
+- Shaders, all cards: 63 of our replacement shaders read values that lie together in one go, not one by one (2,560 places). In the ray-traced lamp shadows, each see-through leaf, fence or hair card a ray meets costs about a third of the reads it did. The results are the same; the FPS gain is not measured.
+- A new settings file caps the frame rate at 60, not 30. A file that exists keeps what it says.
+- FPS mode reworked. It now shortens the draw distance (objects and grass): 80 % when on, 65 % at max, as a share of your own setting. Cars are split in two: on keeps 55 % of the traffic and 40 % of the parked cars (both 60 % before), max 35 % and 20 % (40 %). Max also lowers fog and light shafts and tessellation, to take work off the graphics card, and hides more small objects. People are as before. FPS mode is on by default, so this changes how a new start looks.
+- Launcher: the warnings claim less. The one about driver 621 is only for 621, not for every later driver, says it comes from crash reports, and no longer names a version to go back to. The processor warning names what is missing instead of always AVX2. One stick of RAM is still Extreme, with calmer words. The frame generation one says it looks at the main screen.
+- The textures the game has unpacked are kept in at most 16 GB of the drive, not 256, and the cache always leaves 10 GB of the drive free. **A bigger cache is cut to 16 GB at the first start.** To keep more, raise the limit before that start: launcher > Settings, "Textures kept on the drive" (off, 4 to 256 GB; `texture_disk_cache` in options.ini). A full cache that is mostly of replaced game files starts over by itself.
+- The warning that Windows is running out of memory now says the limit is RAM plus page file, and what to do.
+
+### Added
+- An experiment, off by default: `LNX_DRIVER_CACHE_WARM=1` asks the NVIDIA driver to read its shader cache file (up to 16 GB) while the menu loads. In a few runs one shader held the game for 1 to 7 s, it seems for that file. Not shown to work yet; the log says whether the file was read.
+- Sun shadows at full size, off by default: `LNX_FULL_SHADOWS=1`. The game computes one pixel in two of most sun shadows and gives it to its neighbour, so edges go in steps two drawn pixels wide, four on the screen under DLSS Performance. With this the game's own full program runs in its place. It costs about 1 to 2 ms a frame at 1280x720 on an RTX 5060 Ti (estimated from the half program's measured time, 1 to 2 fps at 30) and no video memory. Not seen in the game yet.
+- Steadier soft light on a still view, off by default: `LNX_STEADY_LIGHT=1`. A pixel that has been in view for a while remembers its indirect light over up to 40 frames instead of 16. No cost in fps or video memory; light that changes over a still pixel settles more slowly (about 1 s at 30 fps). Needs the build's `shader-replace\steady` folder beside the program. Not seen in the game yet.
+- Steadier reflections in glass, off by default: `LNX_STEADY_GLASS=1`. In dark glass the game threw a pixel's past away though nothing had changed, so the reflection kept stirring; now a past within about a quarter of the brightness around it is kept. No cost in fps or video memory. It does not make reflections sharper. A build with this change builds the shaders once more, switch on or off. Not seen in the game yet.
+- Fewer recording threads on small processors, off by default: `LNX_RECORD_THREADS_BY_CORES=1` runs half as many as the processor has threads, 6 to 8 (6 on 6 cores with 12 threads; 8 as before from 16). `LARP_SUBRENDER_WORKERS`, when set, goes before it. The log says the count and why. It can only help where the processor is the limit. Not run in the game yet.
+- A stricter order for recording tasks, off by default: `LNX_PHASES_LONG_FIRST=1`. The layer already records every task longest first; with this only tasks of 1 ms or more go ahead, at most four at once, and never one that still waits for something, nor one that builds ray-tracing structures or needs the buffer pass ahead of an older one that does. `0` is the game's own order. The log says which is on, and with `1` what was moved, every 30 s. Not run in the game yet.
+- Less empty video memory, two trials, off by default: `LNX_CARD_HEAP_MB=16` (shorter heaps for geometry and ray tracing, which go back to the system sooner) and `LNX_VRAM_WAITING=1` (nearly empty texture heaps are waited for up to 3 s so that they can be emptied). Not measured in the game. `LNX_VRAM_FULL=1` now also writes what holds each heap.
+- `LNX_CARD_DETILE=1` (experimental, off by default; launcher > Settings > Fixes > Switches): the graphics card rearranges large streamed textures into rows, not the processor. Checked byte for byte against the processor's result on a software graphics card, not in the game. The idea is Vodka's; written anew.
+- `play.log` says how the run went: average FPS, the 1% low, shown FPS with frame generation and the most video memory used, at the end and every ten minutes.
+- First-person view has a `vehicles` choice: first person only while in a vehicle (build 1.0.2.1).
+- Launcher: a warning before a start when frame generation is 3x or more on a 60 Hz screen.
+- Launcher: a warning before a start when the NVIDIA driver is a 621 and DLSS generates frames (RTX 40 and 50). The crash figures behind it are Vodka Continued's. On those cards a 617 driver is no longer called old.
+- FPS mode has a `custom` choice (`LNX_FPS_MODE=3`): your own draw distance (50 to 100 %), traffic, parked cars and people (10 to 100 %), with four sliders in F10 > Extras or the launcher. Shadows, reflections and small objects are at their lowest, as with `on`.
+- `LNX_DLSS_NR_LAYERS=2` (experimental, off by default; F10 "DLSS 5 layers"): DLSS 5 runs a second time over its own result, for a stronger change at a much higher FPS and video memory cost. Meant for 12 GB or more. If the second layer cannot be made or run, one layer stays. The idea of stacking layers is from OptiScaler; written our own way.
+
+- Every fix of the list below has its own row in the settings (F10 and the launcher), on unless you turn it off.
+
+### Fixed
+- Ray-traced lamp shadows (Medium and higher): dark patches stayed behind moving people and cars, and half lit places could turn into black blocks. The shaders that write and read these shadows disagreed on what one byte means. Not seen in the game yet.
+- AMD RX 9000: a ray that hits nothing is no longer asked which triangle it hit, which that driver answers with a crash. AMD RX 6000: a lamp's shadow ray is not traced through something that is no ray tracing structure, which could hang the card in the first frames. Neither tried on such a card.
+- Shaders: the difference between neighbouring pixels could be worked out in the wrong place when a loop asked for it, which can show as wrong texture detail.
+- Faults of the game's own that end it on a PC (build 1.0.2.1 only; none of them confirmed here in the game):
+  - Very busy scenes: room for 40,000 draw records, not 20,000, and no crash when those are all in use (`LNX_BUSY_SCENES`).
+  - An overloaded processor: four times the slots for the game's work, at least 16, and a wait instead of a crash when all are taken (`LNX_JOB_SLOTS`).
+  - Too many visible objects: what the game has no room for is left out of that frame (`LNX_OBJECT_LIST`).
+  - The title screen: a file the game does not find in its tables is no crash (`LNX_TITLE_SEARCH`).
+  - Vehicles: a broken memory list is not walked for ever (`LNX_VEHICLE_LIST`). What breaks it was already fixed; this is for any other way.
+  - Interiors that are not loaded yet (`LNX_INTERIOR_GUARD`) and missing body parts (`LNX_PART_GUARD`) are passed over.
+- A game that has crashed closes by itself, at the latest 15 seconds after its report. Before, it could stay open, not responding (`LNX_CRASH_CLOSE`: seconds, `0` leaves it as it was).
+- The phone: photos have no white veil above 30 FPS (`LNX_PHONE_PHOTO`), and the picture does not jump brighter or darker as the phone comes up or goes away (`LNX_PHONE_LIGHT`).
+- Glass seen with the camera under water shows what is behind it, not black (`LNX_WATER_GLASS`).
+- Without a frame limit the game told its missions it runs at 1,000 FPS, and some waited far too long. They now hear 60 (`LNX_MISSION_WAITS`).
+- The crash report called a jump to address 0 a place in our own program. It now says `0x0`.
+- A crash some seconds after starting (`0x80000003`), when the game asks one of its memory pools before the pool is there: the game now waits for it (`LNX_POOL_WAIT=0` leaves it as it was; build 1.0.2.1 only). The finding is paales' (Darner), by way of Vodka Continued; not confirmed here in the game.
+- A shader that cannot be written to the shader cache (a full disk) is used all the same. Before, it failed.
+- The shader cache is kept through edits to its own code and to the translator's comments, so later versions make you build shaders less often. This version still does, once (see Changed).
+- The launcher and the log's last block blamed the graphics driver whenever something ended the game at once (`0xC0000409`), and said the card was reset whenever any step on it failed (`0x887A0005`). They now read the log: an error of the program's own, video memory that ran out and a real reset are told apart, and where nothing says what it was, nobody is blamed.
+- Five places ended the game without a word when a hook lost its way back. They now write why to the log and the crash log, and give Windows' Sticky Keys shortcuts back first.
+- The `memory:` line in the log: a look that Windows did not answer counted as 0 and showed billions of page faults. It is now `unknown`, as is any other figure that is not known.
+- Launcher, Check this PC: a folder or file that could not be looked at is no longer passed as clean; an unfinished driver version and dates that do not exist are not read as real ones; a card's driver is found by the card's number, not its name, and is not judged where Windows lists several versions.
+- Frame warp: after DLSS 5 had given up, frame warp stayed off and the frame's depth and motion were still copied every frame.
+- Frame warp: a missing `nvngx_latewarp.dll` is now said in `play.log`; before, the switch did nothing without a word.
+
+## 2.2.0 pre-release 1 (27 Dec 2026)
+
+Not tried on Windows or in the game: built and tested in the cloud.
+
+### Added
+- Launcher: before a start it says what the PC is short of, each marked Low, Medium, High or Extreme, with "Start anyway" and "Cancel start": a card without ray tracing (GTX), 6 GB of video memory or less, 12 GB of RAM or less, no page file, Resizable BAR off (RTX 30 and newer), an old or known-bad graphics driver, the NVIDIA driver setting not applied (with a button to its page), and a single stick of RAM (Extreme: the memory runs on one channel). Help & tools > Check this PC lists the same. The NVIDIA one replaces the separate question about the setting.
+- Launcher: it updates the package. When GitHub has a newer release, the Play page offers it: the zip is downloaded, checked against GitHub's checksum and put into the same folder. Changed settings, keys, the game's folder, saves and the shader cache stay, and the replaced files are kept in `update-backup`. It works from the first release that has this; `LARP_NO_UPDATE_CHECK=1` turns the check off.
+- Launcher: Website and Ko-fi buttons under the window's buttons.
+- Launcher: Restore a save puts back one of the copies made before a start. The saves of now are copied first.
+- Launcher: Copy my PC info copies the version, Windows, processor, memory, graphics card, driver, free space and last crash reason, to paste when asking for help.
+- Launcher: when the game crashes, it says why in words and what to do, not the exit number, with a button for it (memory settings, a lighter preset, the NVIDIA setting, the driver, Check this PC or a report). Help & tools, Last run shows the same, also for the kept crash logs. A processor without AVX2 is named as such.
+- Less RAM, after larp-more-better (off with `=0`; not measured here): the graphics driver's shader cache is taken out of the game's working set, pausing while pipelines are made (`LARP_DRIVER_CACHE_TRIM`), and the console's physical memory is charged as the game first maps it, not all at once (`LARP_XMEM_LAZY_COMMIT`).
+- Launcher on Linux: it starts, with settings, presets, keys, logs and reports. The game itself starts on Windows only.
+
+### Changed
+- The log (`play.log`) is laid out for reading, by a person or an AI. It opens with the version and source commit, Windows, processor, memory (and a single RAM stick), the command and the switches you set; every line of the program has its time and level, in the order it happened (before, the start lines had none and stood above all others); long lists are wrapped; a start that fails says so in an `ERROR` line; and it ends with how the run ended (normal or crash, how long, the exit code and what it means). A problem report keeps the top of a log too big to send whole.
+- The program is built for processors with AVX2, BMI2 and FMA (x86-64-v3). It does not start on older ones; the launcher says so before a start, and itself still runs on them.
+- The card's copy of the title's graphics heap (about 174 MB, read by every frame) is kept in video memory as firmly as the render targets, so a nearly full card does not move it to the PC's memory. `LNX_TITLE_HEAP_HIGH=0` turns it off.
+- FPS mode is on by default (`LNX_FPS_MODE=1`): about 60 % of the people and cars, local shadows, reflections and mirrors at their lowest, small objects not drawn. F10 > Extras > FPS mode > off brings all of it back. The Low-end PC and Performance presets set it to max (about a third), Quality and PS5 Pro set it off.
+- DLSS picks its model by your card (new default, `Auto` in F10 > Upscaling > DLSS model): K on RTX 20 and 30, which pay more for M and L than they give back; on RTX 40 and newer K up to Balanced, M for Performance, L for Ultra Performance. Before, every card got M in every mode. A model you pick is still used as picked. `LNX_DLSS_AUTO=0` gives M again where nothing is picked.
+
+### Fixed
+- Launcher: while the game ran, the count of shaders still to be built could not show: those lines are in `play.log.err` until the game ends, and the launcher read `play.log`.
+- With `LARP_OWNED` set, the log wrote the IDs of your owned add-ons on a line that problem reports did not strip. The log now writes only how many there are, and reports strip them from older logs too.
+- Check this PC no longer asks an RTX 20 or older card to turn on Resizable BAR, which it does not have.
+- The diagnostics build (`--features diagnostics`) compiles again.
+- A shader no longer fails over its cache: a half-written file left by closing the game during a build, or an antivirus program holding an entry that was just written, is passed over. Where the cache cannot be written at all, the error now says where and why. Nothing is built again.
+- With "Dynamic texture budget" on (or the 8 GB memory preset, which turns it on), a full texture pool while the game loads an area is now lent room, as with a budget lowered by hand, not refused. A refused hand-out could end the game with `0x80000003`.
+- A graphics driver crash that could come with explosions: the game's program that prepares particle sprites can ask the card for more work than it finishes before Windows resets it. Such a dispatch is now cut to what the other work of this kind is held to (`LNX_PARTICLE_CAP=0` leaves it as the game made it). Found by the Vodka Continued project; not confirmed here in the game.
+- Pressing Shift five times while playing no longer brings up Windows' Sticky Keys question over the game, and the same goes for Filter Keys and Toggle Keys. The three shortcuts are off only while the game is in front; a feature you use is left alone, and nothing is saved in Windows (`LNX_STICKY_KEYS=0` leaves them on).
+- A save is no longer lost when an antivirus or a backup program has the save folder open for a moment: the game tries again for about a second (`LNX_SAVE_RETRY=0` for one try). An old copy that cannot be cleared at once no longer makes the save fail to load.
+- With a Chinese, Japanese or Korean keyboard, the input method's box no longer opens over the game and takes the keys (`LNX_IME_BLOCK=0` leaves it). Other programs keep theirs.
+- A crash (`0xC0000005`, read `0x28`) when the game asks a part of something in the world that is already gone: the part is now passed over (`LNX_CHILD_GUARD=0` leaves the game's code alone; build 1.0.2.1 only). The finding is larp-more-better's; not confirmed here in the game.
+- On a PC whose playback device the game cannot set up, it stalled and stopped about 15 seconds in (`0x80000003`). It now runs on without sound, and the log says what to try (`LNX_AUDIO_UNLOCK=0` leaves the game's code alone; build 1.0.2.1 only). The finding and the fix are larp-more-better's; not confirmed here in the game.
+
+## LNX-xsp 2.1.1 (26 Dec 2026)
+
+### Fixed
+- The game closed about a second after starting, with no Direct3D 12 device (error `0x887E0003`): the 2.1.0 package had version 620 of Microsoft's D3D12 files in `bin\D3D12`, and the program needs 621. The package now has 621. Nothing else changed, and no shader is built again.
+
+## LNX-xsp 2.1.0 (26 Dec 2026)
+Every change of behaviour has its own switch. After 2.0.0 nothing here builds the shaders again, except two of the far trees' if "Sharper textures with upscaler" is on.
 
 Seen in the game: a plugin's station, picture and small panel, and smooth sun shadows with an upscaler once the game's anti-aliasing is on. Not confirmed in the game yet: the fix for stutters while driving (`LNX_ROWS_FIRST`). The others have run, or passed their tests, without a comparison in the game.
 
@@ -11,13 +110,6 @@ Seen in the game: a plugin's station, picture and small panel, and smooth sun sh
 - Launcher: a Photos page (Help & tools) with the photos taken with the phone in the game, each shown once, to look at and to export as `.jpg`. The game's files are only read.
 - Launcher: a colour wheel for the light bar of a DualShock 4 or DualSense (Settings, Controls), shown while one is connected. The controller lights up in the colour while you pick it. The choice is the `LARP_DS_LIGHTBAR=RRGGBB` line of `bin\extra-env.txt` (`off` leaves the bar alone).
 - The stutter recorder names the game's own background work (`game_jobs`) and says how long Reflex held each long frame. `LNX_STUTTERS_WHO=1` (off by default) also writes what every thread did in the middle of a stutter to `stutters.stacks.txt`. `LNX_JOB_TIME=1` (off by default) says in the log which of the game's jobs its main thread was waiting for.
-- An experiment, off by default: `LNX_DRIVER_CACHE_WARM=1` asks the NVIDIA driver to read its shader cache file (up to 16 GB) while the menu loads. In a few runs one shader held the game for 1 to 7 s, it seems for that file. Not shown to work yet; the log says whether the file was read.
-- Sun shadows at full size, off by default: `LNX_FULL_SHADOWS=1`. The game computes one pixel in two of most sun shadows and gives it to its neighbour, so edges go in steps two drawn pixels wide, four on the screen under DLSS Performance. With this the game's own full program runs in its place. It costs about 1 to 2 ms a frame at 1280x720 on an RTX 5060 Ti (estimated from the half program's measured time, 1 to 2 fps at 30) and no video memory. Not seen in the game yet.
-- Steadier soft light on a still view, off by default: `LNX_STEADY_LIGHT=1`. A pixel that has been in view for a while remembers its indirect light over up to 40 frames instead of 16. No cost in fps or video memory; light that changes over a still pixel settles more slowly (about 1 s at 30 fps). Needs the build's `shader-replace\steady` folder beside the program. Not seen in the game yet.
-- Steadier reflections in glass, off by default: `LNX_STEADY_GLASS=1`. In dark glass the game threw a pixel's past away though nothing had changed, so the reflection kept stirring; now a past within about a quarter of the brightness around it is kept. No cost in fps or video memory. It does not make reflections sharper. A build with this change builds the shaders once more, switch on or off. Not seen in the game yet.
-- Fewer recording threads on small processors, off by default: `LNX_RECORD_THREADS_BY_CORES=1` runs half as many as the processor has threads, 6 to 8 (6 on 6 cores with 12 threads; 8 as before from 16). `LARP_SUBRENDER_WORKERS`, when set, goes before it. The log says the count and why. It can only help where the processor is the limit. Not run in the game yet.
-- A stricter order for recording tasks, off by default: `LNX_PHASES_LONG_FIRST=1`. The layer already records every task longest first; with this only tasks of 1 ms or more go ahead, at most four at once, and never one that still waits for something, nor one that builds ray-tracing structures or needs the buffer pass ahead of an older one that does. `0` is the game's own order. The log says which is on, and with `1` what was moved, every 30 s. Not run in the game yet.
-- Less empty video memory, two trials, off by default: `LNX_CARD_HEAP_MB=16` (shorter heaps for geometry and ray tracing, which go back to the system sooner) and `LNX_VRAM_WAITING=1` (nearly empty texture heaps are waited for up to 3 s so that they can be emptied). Not measured in the game. `LNX_VRAM_FULL=1` now also writes what holds each heap.
 
 ### Fixed
 - Stutters of 15 to 80 ms while driving into new places: a small table the game reads from a texture was fetched back from the graphics card, and the game's other background work stood waiting for it. The layer already had the same bytes in memory and now uses them (`LNX_ROWS_FIRST=0` for the old way). Not confirmed in the game yet.
@@ -31,12 +123,11 @@ Seen in the game: a plugin's station, picture and small panel, and smooth sun sh
 - Far trees get the same sharpness as the rest with "Sharper textures with upscaler": their shaders carry a texture filter of their own that the setting did not reach, and one finer level of their pictures is loaded (`LNX_FAR_TREES=0` turns it off). Only the far trees' two shaders are built again.
 - "Sharper textures with upscaler" (`LARP_MIP_BIAS=auto-soft` or `auto`) now does something: the game makes nearly all its samplers before the upscaler starts, so the bias was 0. It goes by the settings' render scale until then (`LNX_MIP_BIAS_EARLY=0` for the old way). Still off unless chosen; no shader is built again.
 - Launcher: four places now (Play, Settings, Mods, Help & tools).
-- The game's program is `lnx.exe` now, not `larp.exe`. The launcher and `launch.ps1` still start a `larp.exe` where there is no `lnx.exe`. The compiled shaders are kept. The graphics driver has a cache of its own for each program path, so it starts that one again: expect some extra stutter at first. Windows' "strong card" choice and the NVIDIA setting go by the program's name, too: the launcher asks for the NVIDIA setting at the first start (`lnx.exe` is put into the profile that holds `larp.exe`, if there is one), and Help & tools, Check this PC sets the card.
 
 ### Removed
 - The `.cmd` files, which the 2.0.0 package still has, and the scripts only they used (`menu`, `configure`, `fix-gpu`, `report-issue`, `send-logs`, `shaders`, `share`).
 
-Only in the 2.0.0 package's branch so far, not in this one: the `.cmd` files, the licence of every library put into the package, and the Low-end PC preset as the suggested one on a GeForce GTX.
+In the 2.0.0 package but not in 2.1.0: the licence of every library put into the package, and the Low-end PC preset as the suggested one on a GeForce GTX.
 
 ## LNX-xsp 2.0.0 (24 Dec 2026)
 Handed on privately. Every new fix has its own switch, named with it or under F10 and the launcher's Settings. The first start builds the shaders once.

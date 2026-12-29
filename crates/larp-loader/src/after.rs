@@ -70,13 +70,8 @@ extern "C" fn enter(site: usize, back: usize, first: usize) -> usize {
 extern "C" fn leave() -> usize {
     let Some((site, back, first)) = UNDER_WAY.try_with(|c| c.try_borrow_mut().ok().and_then(|mut c| c.pop())).ok().flatten()
     else {
-        // No return address to go back to: nothing can go on. Said, then
-        // ended (a panic here ended the process too, unnamed).
         UNPAIRED.fetch_add(1, Ordering::Relaxed);
-        let text = "larp: after-call stub reached with no call entered on this thread (larp-loader after.rs); ending the process";
-        eprintln!("{text}");
-        tracing::error!("{text}");
-        std::process::abort();
+        crate::stop("after-call stub reached with no call entered on this thread (larp-loader after.rs)");
     };
     let s = &SITES[site];
     // SAFETY: stored by `call_after` from a `fn(usize, usize)` before the

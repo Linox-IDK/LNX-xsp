@@ -291,7 +291,7 @@ unsafe extern "C" fn ran(_rax: u64, slot: *mut u64) {
     let Some((ret, key, began)) = RUNNING.take() else {
         // Nowhere to return to: cannot happen (each run that returns here
         // was noted).
-        std::process::abort();
+        larp_loader::stop("draw task order (subrender_order.rs): a task returned that was not entered on this thread");
     };
     // SAFETY: the stub's slot for the return address.
     unsafe { *slot = ret };

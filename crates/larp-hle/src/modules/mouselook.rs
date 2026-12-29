@@ -132,7 +132,7 @@ unsafe extern "C" fn look_entered(regs: *mut Regs) {
 
 unsafe extern "C" fn look_returned(_rax: u64, slot: *mut u64) {
     let Some((ret, block)) = CALLS.with(|c| c.borrow_mut().pop()) else {
-        std::process::abort();
+        larp_loader::stop("mouse look (modules/mouselook.rs): a look returned that was not entered on this thread");
     };
     // SAFETY: `after_stub`'s return address slot.
     unsafe { *slot = ret };
@@ -190,7 +190,7 @@ pub unsafe fn install(base: usize) {
         tracing::warn!(%error, "mouse look not installed: the title's code differs");
         return;
     }
-    println!("mouse          look hook placed (F6 releases the pointer)");
+    tracing::info!("mouse: look hook placed (F6 releases the pointer)");
     std::thread::spawn(mouse_thread);
 }
 

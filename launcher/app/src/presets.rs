@@ -18,8 +18,9 @@ pub struct Preset {
 }
 
 /// What a preset sets, in this order.
-const KEYS: [&str; 9] = [
+const KEYS: [&str; 10] = [
     "graphics", "upscaler", "upscaler_mode", "frame_generation", "frame_generator", "reflex", "ray_tracing", "texture_detail", "motion_blur",
+    "fps_mode",
 ];
 
 pub fn presets(card: &Card) -> Vec<Preset> {
@@ -32,7 +33,7 @@ pub fn presets(card: &Card) -> Vec<Preset> {
     let maker = if f.dlss_frames() { "dlss" } else { "fsr" };
     let reflex = if nvidia { "on" } else { "default" };
     let suggested = if small { "performance" } else if eight { "balanced" } else { "quality" };
-    let make = |id, name, kanji, about, series_s, values: [&str; 9]| Preset {
+    let make = |id, name, kanji, about, series_s, values: [&str; 10]| Preset {
         id,
         name,
         kanji,
@@ -49,33 +50,33 @@ pub fn presets(card: &Card) -> Vec<Preset> {
             "low",
             "Low-end PC",
             "軽",
-            "For weak or old cards. Lowest detail, blurrier textures, half the render size.",
+            "For weak or old cards. Lowest detail, blurrier textures, half the render size, a third of the people.",
             Some(true),
-            ["low", up, "performance", "off", maker, reflex, "off", "2 levels down", "off"],
+            ["low", up, "performance", "off", maker, reflex, "off", "2 levels down", "off", "max"],
         ),
         make(
             "performance",
             "Performance",
             "疾",
-            "Most frames a second. Lower detail and a small render size.",
+            "Most frames a second. Lower detail, a small render size, far fewer people and cars.",
             Some(true),
-            ["performance", up, "performance", frames, maker, reflex, "reduced", coarser, "off"],
+            ["performance", up, "performance", frames, maker, reflex, "reduced", coarser, "off", "max"],
         ),
         make(
             "balanced",
             "Balanced",
             "均",
-            "The console's own detail, upscaled from two thirds of your resolution.",
+            "Upscaled from two thirds of your resolution, with FPS mode on: fewer people and cars, shorter draw distance, plain reflections.",
             Some(true),
-            ["default", up, "quality", "off", maker, reflex, if eight { "reduced" } else { "full" }, "full", "default"],
+            ["default", up, "quality", "off", maker, reflex, if eight { "reduced" } else { "full" }, "full", "default", "default"],
         ),
         make(
             "quality",
             "Quality",
             "極",
-            "Best picture this card can be expected to hold.",
+            "Best picture this card can be expected to hold. FPS mode off.",
             Some(eight),
-            ["default", up, if big { "native (DLAA)" } else { "quality" }, "off", maker, reflex, "full", "full", "default"],
+            ["default", up, if big { "native (DLAA)" } else { "quality" }, "off", maker, reflex, "full", "full", "default", "off"],
         ),
         make(
             "pro",
@@ -83,9 +84,9 @@ pub fn presets(card: &Card) -> Vec<Preset> {
             "豪",
             "In the spirit of the PS5 Pro: Series X, ultra detail and full ray tracing. For cards with 12 GB or more.",
             Some(false),
-            ["ultra", if f.dlss() { "dlss-rr" } else { up }, "quality", "off", maker, reflex, "full", "full", "default"],
+            ["ultra", if f.dlss() { "dlss-rr" } else { up }, "quality", "off", maker, reflex, "full", "full", "default", "off"],
         ),
-        make("own", "Game's own", "素", "Puts these options back to the values the game and the layer choose.", None, ["default"; 9]),
+        make("own", "Game's own", "素", "Puts these options back to the values the game and the layer choose.", None, ["default"; 10]),
     ]
 }
 
@@ -96,7 +97,7 @@ mod tests {
     use larp_game::settings::{SETTINGS, parse};
 
     fn card(family: Family, vram_mb: u64) -> Card {
-        Card { name: "x".into(), family, vram_mb }
+        Card { name: "x".into(), family, vram_mb, device: None }
     }
 
     fn value(p: &Preset, key: &str) -> String {
@@ -148,6 +149,15 @@ mod tests {
         assert_eq!(value(low, "ray_tracing"), "off");
         assert_eq!(value(low, "frame_generation"), "off");
         assert_eq!(all[0].id, "low", "listed first");
+    }
+
+    #[test]
+    fn fps_mode_is_at_max_for_weak_pcs_and_off_where_the_picture_comes_first() {
+        let all = presets(&card(Family::Rtx50, 16000));
+        let fps = |id: &str| value(all.iter().find(|p| p.id == id).unwrap(), "fps_mode");
+        for (id, want) in [("low", "max"), ("performance", "max"), ("balanced", "default"), ("quality", "off"), ("pro", "off"), ("own", "default")] {
+            assert_eq!(fps(id), want, "{id}");
+        }
     }
 
     #[test]

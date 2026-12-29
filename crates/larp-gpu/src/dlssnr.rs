@@ -17,6 +17,10 @@
 //! HDR pictures.
 //!
 //! Tuning: `LNX_DLSS_NR_INTENSITY` (0..1, default 1).
+//!
+//! `LNX_DLSS_NR_LAYERS=2`: the model a second time over its own picture, as a
+//! feature of its own with its own history. A stronger change for much more
+//! time and video memory. If the second cannot be made or run, one layer stays.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock};
@@ -57,6 +61,17 @@ fn intensity() -> f32 {
             .filter(|v| v.is_finite())
             .map_or(1.0, |v| v.clamp(0.0, 1.0))
     })
+}
+
+/// `LNX_DLSS_NR_LAYERS`: how many times the model runs over one picture. One
+/// unless two are asked for, which is also the most.
+fn layers_from(said: Option<&str>) -> u32 {
+    said.and_then(|v| v.trim().parse::<u32>().ok()).map_or(1, |n| n.clamp(1, 2))
+}
+
+fn layers() -> u32 {
+    static V: OnceLock<u32> = OnceLock::new();
+    *V.get_or_init(|| layers_from(std::env::var("LNX_DLSS_NR_LAYERS").ok().as_deref()))
 }
 
 fn working_size(full: [u32; 2]) -> [u32; 2] {
@@ -129,10 +144,25 @@ impl Scaled {
     }
 }
 
-/// The feature and its textures for one presentation size.
-struct State {
+/// One instance of the model: NGX's handle, with a history of its own, and its map.
+struct Feature {
     handle: usize,
     params: usize,
+}
+
+/// The model a second time, over the first one's picture.
+struct Second {
+    feature: Feature,
+    /// The first layer's picture, which the second reads. At rest in UNORDERED_ACCESS.
+    between: ID3D12Resource,
+    /// It did not run once, so it is not tried again.
+    failed: bool,
+}
+
+/// The features and their textures for one presentation size.
+struct State {
+    first: Feature,
+    second: Option<Second>,
     size: [u32; 2],
     scaled: Option<Scaled>,
     proxy: ID3D12Resource,
@@ -185,20 +215,13 @@ fn texture(host: &Host, size: [u32; 2], uav: bool, state: D3D12_RESOURCE_STATES)
     }
 }
 
-/// The feature for `size`, made on `list`.
-fn make(host: &Host, list: &ID3D12GraphicsCommandList, full: [u32; 2], size: [u32; 2]) -> Option<State> {
-    let ngx = crate::dlss::ngx()?;
-    let smaller = full != size;
-    let proxy = texture(host, size, smaller, PROXY_REST)?;
-    let output = texture(host, size, true, OUTPUT_REST)?;
-    let scaled = if smaller {
-        Some(Scaled::new(host, full, &proxy, &output).or_else(|| { give_up("could not create the scaling passes"); None })?)
-    } else { None };
+/// An instance of the model for a picture of `size`, made on `list`, or why not.
+fn feature(host: &Host, list: &ID3D12GraphicsCommandList, size: [u32; 2]) -> Result<Feature, String> {
+    let ngx = crate::dlss::ngx().ok_or("NGX is not loaded")?;
     let mut params = std::ptr::null_mut();
     // SAFETY: the core's allocator and its out pointer.
     if !succeeded(unsafe { (ngx.allocate)(&mut params) }) || params.is_null() {
-        give_up("NGX gave no parameter map");
-        return None;
+        return Err("NGX gave no parameter map".into());
     }
     let map = Map { params, layout: ngx.layout };
     map.set_u32(c"DLSSNR.Enabled", 1);
@@ -220,14 +243,34 @@ fn make(host: &Host, list: &ID3D12GraphicsCommandList, full: [u32; 2], size: [u3
     if !succeeded(result) || handle.is_null() {
         // SAFETY: a map from `allocate`.
         unsafe { (ngx.destroy)(params) };
-        give_up(&format!(
+        return Err(format!(
             "the feature was not made ({result:#x}); is nvngx_dlssnr.dll (NVIDIA-signed) in bin\\dlss, \
              and the card an RTX one with a current driver?"
         ));
-        return None;
     }
-    tracing::info!(size = format_args!("{}x{}", size[0], size[1]), intensity = intensity(), "DLSS neural rendering: feature made");
-    Some(State { handle: handle as usize, params: params as usize, size: full, scaled, proxy, output, reset: true })
+    Ok(Feature { handle: handle as usize, params: params as usize })
+}
+
+/// The second layer for a picture of `size`.
+fn second_layer(host: &Host, list: &ID3D12GraphicsCommandList, size: [u32; 2]) -> Result<Second, String> {
+    let between = texture(host, size, true, D3D12_RESOURCE_STATE_UNORDERED_ACCESS).ok_or("no texture between the layers")?;
+    Ok(Second { feature: feature(host, list, size)?, between, failed: false })
+}
+
+/// The features and textures for `size`, made on `list`.
+fn make(host: &Host, list: &ID3D12GraphicsCommandList, full: [u32; 2], size: [u32; 2]) -> Option<State> {
+    let smaller = full != size;
+    let proxy = texture(host, size, smaller, PROXY_REST)?;
+    let output = texture(host, size, true, OUTPUT_REST)?;
+    let scaled = if smaller {
+        Some(Scaled::new(host, full, &proxy, &output).or_else(|| { give_up("could not create the scaling passes"); None })?)
+    } else { None };
+    let first = feature(host, list, size).map_err(|why| give_up(&why)).ok()?;
+    let second = (layers() > 1)
+        .then(|| second_layer(host, list, size))
+        .and_then(|made| made.map_err(|why| tracing::warn!("DLSS neural rendering: one layer only, the second was not made: {why}")).ok());
+    tracing::info!(size = format_args!("{}x{}", size[0], size[1]), intensity = intensity(), layers = 1 + u32::from(second.is_some()), "DLSS neural rendering: feature made");
+    Some(State { first, second, size: full, scaled, proxy, output, reset: true })
 }
 
 fn tune(map: &Map) {
@@ -264,6 +307,11 @@ fn used(said: [u32; 2], texture: [u32; 2]) -> [u32; 2] {
 /// Whether the model was given up for this run.
 pub(crate) fn given_up() -> bool {
     GIVEN_UP.load(Relaxed)
+}
+
+/// Wanted and not given up: the picture still goes through the model.
+pub(crate) fn running() -> bool {
+    wanted() && !given_up()
 }
 
 pub(crate) fn run(host: &Host, list: &ID3D12GraphicsCommandList, picture: &ID3D12Resource) -> Option<ID3D12Resource> {
@@ -303,10 +351,12 @@ pub(crate) fn run(host: &Host, list: &ID3D12GraphicsCommandList, picture: &ID3D1
             if now < at + 8 {
                 return true;
             }
-            // SAFETY: NGX's handle and map, no list in flight names them any more.
-            unsafe {
-                (ngx.release)(old.handle as *mut _);
-                (ngx.destroy)(old.params as *mut _);
+            for f in std::iter::once(&old.first).chain(old.second.as_ref().map(|second| &second.feature)) {
+                // SAFETY: NGX's handle and map, no list in flight names them any more.
+                unsafe {
+                    (ngx.release)(f.handle as *mut _);
+                    (ngx.destroy)(f.params as *mut _);
+                }
             }
             false
         });
@@ -318,26 +368,33 @@ pub(crate) fn run(host: &Host, list: &ID3D12GraphicsCommandList, picture: &ID3D1
         *state = make(host, list, full, size);
     }
     let s = state.as_mut()?;
-    let map = Map { params: s.params as *mut _, layout: ngx.layout };
     let depth = used(guides.render, extent(&guides.depth));
     let vectors = used(guides.vectors_size, extent(&guides.vectors));
-    map.set_resource(c"DLSSNR.Color", s.proxy.as_raw());
-    map.set_resource(c"DLSSNR.Depth", guides.depth.as_raw());
-    map.set_resource(c"DLSSNR.MVec", guides.vectors.as_raw());
-    map.set_resource(c"DLSSNR.Output", s.output.as_raw());
-    map.set_u32(c"DLSSNR.Enabled", 1);
-    map.set_u32(c"DLSSNR.Width", size[0]);
-    map.set_u32(c"DLSSNR.Height", size[1]);
-    map.set_u32(c"DLSSNR.DepthInverted", u32::from(guides.depth_inverted));
-    map.set_u32(c"DLSSNR.Reset", u32::from(s.reset || guides.reset));
-    region(&map, [c"DLSSNR.ColorSubrectBaseX", c"DLSSNR.ColorSubrectBaseY", c"DLSSNR.ColorSubrectWidth", c"DLSSNR.ColorSubrectHeight"], size);
-    region(&map, [c"DLSSNR.OutputSubrectBaseX", c"DLSSNR.OutputSubrectBaseY", c"DLSSNR.OutputSubrectWidth", c"DLSSNR.OutputSubrectHeight"], size);
-    region(&map, [c"DLSSNR.DepthSubrectBaseX", c"DLSSNR.DepthSubrectBaseY", c"DLSSNR.DepthSubrectWidth", c"DLSSNR.DepthSubrectHeight"], depth);
-    region(&map, [c"DLSSNR.MVecSubrectBaseX", c"DLSSNR.MVecSubrectBaseY", c"DLSSNR.MVecSubrectWidth", c"DLSSNR.MVecSubrectHeight"], vectors);
-    let scale = |v: f32| if v == 0.0 { 1.0 } else { v };
-    map.set_f32(c"DLSSNR.MVecScaleX", scale(guides.vectors_scale[0]));
-    map.set_f32(c"DLSSNR.MVecScaleY", scale(guides.vectors_scale[1]));
-    tune(&map);
+    let reset = s.reset || guides.reset;
+    // One run of a layer: `color` in, readable by shaders; `output` in UNORDERED_ACCESS.
+    let evaluate = |f: &Feature, color: &ID3D12Resource, output: &ID3D12Resource| {
+        let map = Map { params: f.params as *mut _, layout: ngx.layout };
+        map.set_resource(c"DLSSNR.Color", color.as_raw());
+        map.set_resource(c"DLSSNR.Depth", guides.depth.as_raw());
+        map.set_resource(c"DLSSNR.MVec", guides.vectors.as_raw());
+        map.set_resource(c"DLSSNR.Output", output.as_raw());
+        map.set_u32(c"DLSSNR.Enabled", 1);
+        map.set_u32(c"DLSSNR.Width", size[0]);
+        map.set_u32(c"DLSSNR.Height", size[1]);
+        map.set_u32(c"DLSSNR.DepthInverted", u32::from(guides.depth_inverted));
+        map.set_u32(c"DLSSNR.Reset", u32::from(reset));
+        region(&map, [c"DLSSNR.ColorSubrectBaseX", c"DLSSNR.ColorSubrectBaseY", c"DLSSNR.ColorSubrectWidth", c"DLSSNR.ColorSubrectHeight"], size);
+        region(&map, [c"DLSSNR.OutputSubrectBaseX", c"DLSSNR.OutputSubrectBaseY", c"DLSSNR.OutputSubrectWidth", c"DLSSNR.OutputSubrectHeight"], size);
+        region(&map, [c"DLSSNR.DepthSubrectBaseX", c"DLSSNR.DepthSubrectBaseY", c"DLSSNR.DepthSubrectWidth", c"DLSSNR.DepthSubrectHeight"], depth);
+        region(&map, [c"DLSSNR.MVecSubrectBaseX", c"DLSSNR.MVecSubrectBaseY", c"DLSSNR.MVecSubrectWidth", c"DLSSNR.MVecSubrectHeight"], vectors);
+        let scale = |v: f32| if v == 0.0 { 1.0 } else { v };
+        map.set_f32(c"DLSSNR.MVecScaleX", scale(guides.vectors_scale[0]));
+        map.set_f32(c"DLSSNR.MVecScaleY", scale(guides.vectors_scale[1]));
+        tune(&map);
+        // SAFETY: an open host list, the feature's own handle and map, and the
+        // textures and guides named above in the states said.
+        unsafe { (ngx.evaluate)(list.as_raw(), f.handle as *const _, map.params, std::ptr::null()) }
+    };
     // SAFETY: an open host list; our textures in their states of rest, the
     // picture readable as a copy source, the guides at frame generation's
     // rest (read by shaders).
@@ -359,7 +416,33 @@ pub(crate) fn run(host: &Host, list: &ID3D12GraphicsCommandList, picture: &ID3D1
             list.CopyResource(&s.proxy, picture);
             list.ResourceBarrier(&[transition(&s.proxy, D3D12_RESOURCE_STATE_COPY_DEST, PROXY_REST)]);
         }
-        let result = (ngx.evaluate)(list.as_raw(), s.handle as *const _, map.params, std::ptr::null());
+        let result = match s.second.as_mut().filter(|second| !second.failed) {
+            None => evaluate(&s.first, &s.proxy, &s.output),
+            Some(second) => {
+                let first = evaluate(&s.first, &s.proxy, &second.between);
+                if succeeded(first) {
+                    list.ResourceBarrier(&[transition(&second.between, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, PROXY_REST)]);
+                    let again = evaluate(&second.feature, &second.between, &s.output);
+                    if succeeded(again) {
+                        list.ResourceBarrier(&[transition(&second.between, PROXY_REST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS)]);
+                    } else {
+                        // The first layer's picture is shown in its place.
+                        second.failed = true;
+                        tracing::warn!("DLSS neural rendering: one layer from here on, the second did not run ({again:#x})");
+                        list.ResourceBarrier(&[
+                            transition(&second.between, PROXY_REST, D3D12_RESOURCE_STATE_COPY_SOURCE),
+                            transition(&s.output, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_DEST),
+                        ]);
+                        list.CopyResource(&s.output, &second.between);
+                        list.ResourceBarrier(&[
+                            transition(&second.between, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS),
+                            transition(&s.output, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS),
+                        ]);
+                    }
+                }
+                first
+            }
+        };
         if let Some(pass) = &s.scaled {
             if succeeded(result) {
                 list.ResourceBarrier(&[
@@ -390,4 +473,20 @@ pub(crate) fn run(host: &Host, list: &ID3D12GraphicsCommandList, picture: &ID3D1
         tracing::info!(runs, working_size = format_args!("{}x{}", size[0], size[1]), skipped = SKIPS.load(Relaxed), "DLSS neural rendering: pictures enhanced so far (skipped: no depth and motion vectors)");
     }
     Some(s.scaled.as_ref().map_or(&s.output, |pass| &pass.result).clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_layer_unless_two_are_asked_for_and_never_more() {
+        assert_eq!(layers_from(None), 1);
+        assert_eq!(layers_from(Some("1")), 1);
+        assert_eq!(layers_from(Some("2")), 2);
+        assert_eq!(layers_from(Some(" 2 ")), 2);
+        assert_eq!(layers_from(Some("7")), 2);
+        assert_eq!(layers_from(Some("0")), 1);
+        assert_eq!(layers_from(Some("many")), 1);
+    }
 }

@@ -53,7 +53,7 @@ cbuffer UserData : register(b0, space0) { uint4 ud[N / 4]; }   // N: the "dwords
 ```
 
 Root constants, `N` dwords (a multiple of 4); declare no more. Dword `i` is the console's user-data dword
-`i` (`i + 16` for a program with a spilled user-data table, the structure builder's; `emit/lower.rs`
+`i` (`i + 16` for a program with a spilled user-data table, the structure builder's; `emit/lower/inputs.rs`
 `user_first`); the dwords the host computes follow the program's own. The interface lists, for each dword
 the program reads, the title's root parameter, its type and the dword within it:
 
@@ -260,6 +260,16 @@ translation over the wave's textures (the console compiler's loop that serves on
 
 Others started from the translation without an entry, its walks left in: the starting point of a replacement
 converted by hand, as `6d7fe7745ab9c6d8`'s was.
+
+## Rules that tests hold
+
+`replacement_guards` in `crates/larp-gpu/src/shader_replace.rs` reads every file here:
+
+- What a ray query says of its committed triangle (`CommittedRayT`, `CommittedInstanceIndex`, ...) is read inside a test
+  of `CommittedStatus() == COMMITTED_TRIANGLE_HIT`. Read of a miss it is undefined, and AMD's RDNA 4 driver crashes.
+- A structure picked from the view heap is traced only `if (shows_structure(slot))` (`trace_shadow_rays.hlsli`).
+- Dwords that lie together are read together: `Load3(at)`, not three `Load<uint>`. The SPIRV-Cross text has them apart.
+- The two lamp shadow atlases have their bytes from `lamp_shadow_byte.hlsli` alone, writers and readers alike.
 
 ## Compiling
 

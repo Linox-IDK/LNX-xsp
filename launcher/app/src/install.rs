@@ -37,7 +37,9 @@ impl Script {
         // `$name = 'D:\folder'`, or `Join-Path $env:APPDATA 'folder'`.
         let path = |name: &str| {
             find(&format!(r"(?m)^\s*\${name}\s*=\s*'([^']+)'"), text).map(PathBuf::from).or_else(|| {
-                find(&format!(r"(?m)^\s*\${name}\s*=\s*Join-Path\s+\$env:APPDATA\s+'([^']+)'"), text).map(|p| appdata.join(p))
+                // Written with Windows' separator, whatever reads it.
+                find(&format!(r"(?m)^\s*\${name}\s*=\s*Join-Path\s+\$env:APPDATA\s+'([^']+)'"), text)
+                    .map(|p| appdata.join(p.replace('\\', std::path::MAIN_SEPARATOR_STR)))
             })
         };
         let home = path("home_").unwrap_or_else(|| appdata.join("GimzzyLarp"));
@@ -57,6 +59,16 @@ pub fn game_config(xml: &str) -> Option<(String, String)> {
     let exe = find(r#"<Executable\b[^>]*?\bName\s*=\s*"([^"/\\:]+)""#, xml)?;
     let id = find(r"<TitleId>\s*([0-9A-Fa-f]{8})\s*</TitleId>", xml)?;
     Some((exe.to_owned(), id.to_ascii_uppercase()))
+}
+
+/// The file of `dir` called `name` in any case, as Windows would find it.
+fn named(dir: &Path, name: &str) -> PathBuf {
+    let plain = dir.join(name);
+    if plain.exists() {
+        return plain;
+    }
+    let other = fs::read_dir(dir).ok().and_then(|all| all.flatten().find(|e| e.file_name().eq_ignore_ascii_case(name)));
+    other.map_or(plain, |e| e.path())
 }
 
 /// A one-line file's path.
@@ -93,7 +105,7 @@ impl Install {
 
     /// The game in `dir`, or why there is none.
     pub fn check_game_dir(dir: &Path) -> Result<(PathBuf, String), String> {
-        let xml = fs::read(dir.join("MicrosoftGame.config"))
+        let xml = fs::read(named(dir, "MicrosoftGame.config"))
             .map_err(|_| format!("{} is not the game's folder: it has no MicrosoftGame.config", dir.display()))?;
         let (exe, id) = game_config(&String::from_utf8_lossy(&xml)).ok_or("MicrosoftGame.config names no game")?;
         let exe = dir.join(exe);
@@ -147,6 +159,7 @@ param([switch]$Intro, [switch]$Safe)
 if ($opt['frame_rate'] -notin '30', '40', '60') {
 $home_ = Join-Path $env:APPDATA 'Layer'
 "#;
+    #[cfg(windows)]
     const TEST: &str = r#"
 $pick = 'X:\t\appdata\cache-dir.txt'
 $opt = @{ frame_rate = '60'; keyboard = 'on' }
@@ -156,6 +169,7 @@ $home_ = 'X:\t\appdata'
 $env:LARP_FRAME_RATE = $opt['frame_rate']
 "#;
 
+    #[cfg(windows)]
     #[test]
     fn the_script_says_where_things_are() {
         let s = Script::read(OURS, Path::new(r"C:\A"));
@@ -195,7 +209,7 @@ $env:LARP_FRAME_RATE = $opt['frame_rate']
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("pkg");
         fs::create_dir_all(root.join("bin")).unwrap();
-        fs::write(root.join(r"bin\launch.ps1"), OURS).unwrap();
+        fs::write(root.join(r"bin/launch.ps1"), OURS).unwrap();
         let i = Install::open(&root, &dir.path().join("roaming")).unwrap();
         (dir, i)
     }
@@ -218,7 +232,7 @@ $env:LARP_FRAME_RATE = $opt['frame_rate']
         fs::write(game.join("title.exe"), "").unwrap();
         fs::write(i.root.join("game-dir.txt"), format!("\u{FEFF}{}\r\n", game.display())).unwrap();
         assert_eq!(i.game().unwrap(), (game.join("title.exe"), "0A1B2C3D".into()));
-        assert_eq!(i.settings_file().unwrap(), i.data().join(r"0A1B2C3D\settings.ini"));
+        assert_eq!(i.settings_file().unwrap(), i.data().join(r"0A1B2C3D/settings.ini"));
     }
 
     #[test]

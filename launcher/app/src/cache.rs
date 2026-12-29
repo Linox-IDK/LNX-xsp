@@ -236,7 +236,10 @@ fn copy(from: &Path, to: &Path, list: &List, p: &Progress) -> Result<(), String>
             made.push(b.clone());
             let said = |e: std::io::Error| format!("could not copy {}: {e}", f.path.display());
             fs::copy(&a, &b).map_err(said)?;
-            File::options().write(true).open(&b).and_then(|f| f.sync_all()).map_err(said)?;
+            // The copy keeps the original's date, which says whether the shaders are built:
+            // Windows' copy does that by itself, Linux's does not.
+            let written = fs::metadata(&a).and_then(|m| m.modified()).map_err(said)?;
+            File::options().write(true).open(&b).and_then(|f| f.set_modified(written).and_then(|()| f.sync_all())).map_err(said)?;
             if !same(&a, &b).map_err(said)? {
                 return Err(format!("the copy of {} is not the same as the original", f.path.display()));
             }
@@ -323,12 +326,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("pkg");
         fs::create_dir_all(root.join("bin")).unwrap();
-        fs::write(root.join(r"bin\launch.ps1"), "").unwrap();
+        fs::write(root.join(r"bin/launch.ps1"), "").unwrap();
         let i = Install::open(&root, &dir.path().join("roaming")).unwrap();
-        fs::create_dir_all(root.join(r"cache\shaders\a")).unwrap();
-        fs::create_dir_all(root.join(r"cache\pipelines")).unwrap();
-        fs::write(root.join(r"cache\shaders\a\one"), vec![7; 3 << 20]).unwrap();
-        fs::write(root.join(r"cache\pipelines\two"), "two").unwrap();
+        fs::create_dir_all(root.join(r"cache/shaders/a")).unwrap();
+        fs::create_dir_all(root.join(r"cache/pipelines")).unwrap();
+        fs::write(root.join(r"cache/shaders/a/one"), vec![7; 3 << 20]).unwrap();
+        fs::write(root.join(r"cache/pipelines/two"), "two").unwrap();
         fs::write(root.join("cache").join(READY), "").unwrap();
         choose(&i, &root.join("cache")).unwrap();
         let other = dir.path().join("other");
@@ -341,12 +344,15 @@ mod tests {
         let (_dir, i, other) = setup();
         let plan = plan(&i, &other).unwrap();
         assert_eq!((plan.kind, plan.files, plan.removable, plan.built), (Kind::Move, 3, true, true));
+        // A day in the past, so that a copy made now cannot carry the same time by chance.
+        let old_time = std::time::SystemTime::now() - std::time::Duration::from_secs(86_400);
+        File::options().write(true).open(i.root.join("cache").join(READY)).unwrap().set_modified(old_time).unwrap();
         let old_time = fs::metadata(i.root.join("cache").join(READY)).unwrap().modified().unwrap();
         let p = Progress::default();
         run(&i, &plan, true, None, &p).unwrap();
         let to = other.join(NAME);
         assert_eq!(i.cache().unwrap(), to);
-        assert_eq!(fs::read(to.join(r"shaders\a\one")).unwrap(), vec![7; 3 << 20]);
+        assert_eq!(fs::read(to.join(r"shaders/a/one")).unwrap(), vec![7; 3 << 20]);
         assert_eq!(fs::metadata(to.join(READY)).unwrap().modified().unwrap(), old_time, "or the game would build again");
         assert!(!i.root.join("cache").exists());
         assert_eq!(p.done.load(Relaxed), p.total.load(Relaxed));
@@ -356,7 +362,7 @@ mod tests {
     fn a_move_may_leave_the_old_folder() {
         let (_dir, i, other) = setup();
         run(&i, &plan(&i, &other).unwrap(), false, None, &Progress::default()).unwrap();
-        assert!(i.root.join(r"cache\pipelines\two").exists() && other.join(NAME).join(r"pipelines\two").exists());
+        assert!(i.root.join(r"cache/pipelines/two").exists() && other.join(NAME).join(r"pipelines/two").exists());
     }
 
     #[test]
@@ -378,9 +384,9 @@ mod tests {
         let from = i.root.join("cache");
         let all = list(&from).unwrap();
         fs::create_dir_all(other.join("pipelines")).unwrap();
-        fs::write(other.join(r"pipelines\two"), "not ours").unwrap();
+        fs::write(other.join(r"pipelines/two"), "not ours").unwrap();
         assert!(copy(&from, &other, &all, &Progress::default()).is_err());
-        assert_eq!(fs::read(other.join(r"pipelines\two")).unwrap(), b"not ours");
+        assert_eq!(fs::read(other.join(r"pipelines/two")).unwrap(), b"not ours");
         assert!(!other.join(READY).exists());
         assert_eq!(list(&from).unwrap().files.len(), 3);
     }
@@ -396,7 +402,7 @@ mod tests {
         let plan = plan(&i, &other).unwrap();
         assert_eq!(plan.kind, Kind::Move);
         run(&i, &plan, true, None, &Progress::default()).unwrap();
-        assert!(is_cache(&to) && to.join(r"pipelines\two").exists());
+        assert!(is_cache(&to) && to.join(r"pipelines/two").exists());
     }
 
     #[test]
@@ -404,10 +410,10 @@ mod tests {
         let (_dir, i, _) = setup();
         let from = i.root.join("cache");
         let all = list(&from).unwrap();
-        fs::write(from.join(r"pipelines\two"), "newer").unwrap();
+        fs::write(from.join(r"pipelines/two"), "newer").unwrap();
         fs::write(from.join("new"), "x").unwrap();
         assert_eq!(clear(&from, &all), 1);
-        assert!(from.join(r"pipelines\two").exists() && from.join("new").exists());
+        assert!(from.join(r"pipelines/two").exists() && from.join("new").exists());
     }
 
     #[test]
@@ -464,12 +470,12 @@ mod tests {
         let odd = dir.path().join("odd");
         fs::create_dir_all(odd.join("shaders")).unwrap();
         fs::create_dir_all(odd.join("saves")).unwrap();
-        fs::write(odd.join(r"saves\1"), "mine").unwrap();
+        fs::write(odd.join(r"saves/1"), "mine").unwrap();
         choose(&i, &odd).unwrap();
         let p = plan(&i, &other).unwrap();
         assert!(!p.removable);
         run(&i, &p, true, None, &Progress::default()).unwrap();
-        assert!(odd.join(r"saves\1").exists());
+        assert!(odd.join(r"saves/1").exists());
         choose(&i, dir.path()).unwrap();
         assert!(!removable(&i, dir.path()), "it holds the package");
     }

@@ -28,11 +28,24 @@ use std::time::SystemTime;
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    source();
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKVersion,DATA");
         println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKPath,DATA");
     }
     replacements();
+}
+
+/// The commit this is built from, for the log's header (`LNX_SOURCE`).
+/// "unknown" outside a git checkout.
+fn source() {
+    // Written at every commit and checkout.
+    if Path::new("../../.git/logs/HEAD").exists() {
+        println!("cargo:rerun-if-changed=../../.git/logs/HEAD");
+    }
+    let said = Command::new("git").args(["rev-parse", "--short", "HEAD"]).output().ok().filter(|o| o.status.success());
+    let commit = said.and_then(|o| String::from_utf8(o.stdout).ok()).map(|s| s.trim().to_owned());
+    println!("cargo:rustc-env=LNX_SOURCE={}", commit.as_deref().unwrap_or("unknown"));
 }
 
 /// A replacement's stage names and dxc's target profiles.

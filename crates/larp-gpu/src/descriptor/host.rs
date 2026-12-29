@@ -2727,7 +2727,7 @@ fn refusal(format: DXGI_FORMAT, first: u64, count: u32, raw: bool, unit: u64, wi
 /// for the typeless formats of 32-bit channels (R32G32B32A32, R32G32B32,
 /// R32G32, R32): its float one. The host takes no typeless typed view;
 /// translated shaders declare every typed buffer they read with float
-/// channels (`larp-shader` `emit/lower.rs`, `buffer_load_format_*`),
+/// channels (`larp-shader` `emit/lower/buffer.rs`, `buffer_load_format_*`),
 /// and a load of 32-bit channels converts nothing whatever the number
 /// format, so the float format gives the shader the title's bits as any
 /// of the family would. Narrower typeless formats (whose number format
@@ -3927,7 +3927,7 @@ pub(crate) fn texture_use(view: &View) -> Option<TextureUse> {
 pub(crate) mod texture_check {
     use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
-    use super::{TextureUse, View, drawstat};
+    use super::{Shifts, TextureUse, View, drawstat, write_shift};
 
     /// `kept`, a staged view's of `view`, against what a use finds now.
     pub(crate) fn compare(view: &View, kept: &TextureUse) {

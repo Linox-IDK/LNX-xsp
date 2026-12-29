@@ -11,6 +11,7 @@ use std::hash::{BuildHasherDefault, Hasher};
 pub mod loops;
 pub mod opt;
 mod pairs;
+pub mod swaps;
 
 /// Fast, deterministic non-cryptographic hasher (FxHash) for internal lookup
 /// tables that are never iterated (so output ordering never depends on hashes).
@@ -916,9 +917,10 @@ impl Module {
         };
         self.push(block, ty, Op::Load(ptr))
     }
-    pub fn store(&mut self, block: usize, ptr: V, value: V) {
+    /// Stores `value`; what it gives back only names the instruction.
+    pub fn store(&mut self, block: usize, ptr: V, value: V) -> V {
         let void = self.void();
-        self.push(block, void, Op::Store(ptr, value));
+        self.push(block, void, Op::Store(ptr, value))
     }
     pub fn atomic(&mut self, block: usize, op: Rmw, ptr: V, value: V) -> V {
         let ty = self.type_of(value);

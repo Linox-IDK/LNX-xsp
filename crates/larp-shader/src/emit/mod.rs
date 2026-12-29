@@ -215,6 +215,18 @@ pub fn shader_opt() -> u32 {
     if by_hash::current_water() == by_hash::Water::Bare { all & 127 } else { all }
 }
 
+/// Whether the needless stops of a console wave's two halves are left out (`bitcode::swaps`):
+/// on, `LARP_SWAP_STOPS=0` leaves every one in. Only hosts with waves of 32 lanes (NVIDIA) run
+/// a console wave in halves. Part of the translation: the shader cache keys on it.
+pub fn swap_stops() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| parse_swap_stops(std::env::var("LARP_SWAP_STOPS").ok().as_deref()))
+}
+
+fn parse_swap_stops(value: Option<&str>) -> bool {
+    !value.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"))
+}
+
 /// How the console's legacy multiplies are translated (`v_mul_legacy_f32`,
 /// `v_mac_legacy_f32`, `v_mad_legacy_f32`: D3D9's rule, `0 × anything = +0`).
 ///
@@ -439,6 +451,9 @@ pub struct HostShader {
     /// those left out where no LDS write can lie since the halves last met
     /// (`lower::lds_left_out`). Zero for every other program.
     pub lds_meetings: [u32; 2],
+    /// Such a program whose two host waves swap values: the group's stops as written for those
+    /// swaps, and as left (`bitcode::swaps`). Zero for every other program.
+    pub swap_stops: [u32; 2],
     /// The tables' constant views the program reads, each one it loads from
     /// a fixed place in a table ([`SLOT_TABLES`]): root parameter, dword of
     /// the view in its table, the end of the bytes it reads there at
@@ -559,6 +574,7 @@ pub fn quad_mask_ps(first: &[u8]) -> Result<HostShader, ShaderError> {
         constant_reads: Vec::new(),
         slot_views: Vec::new(),
         lds_meetings: [0; 2],
+        swap_stops: [0; 2],
     })
 }
 
@@ -1381,6 +1397,7 @@ fn emit_program(
         half_views: l.half_views,
         half_accesses: l.half_accesses,
         lds_meetings: l.lds_meetings,
+        swap_stops: l.swap_stops,
         constant_reads: l.constant_reads,
         slot_views: l.slot_views,
     };

@@ -29,11 +29,17 @@ pub use console_insn::on_memory_query;
 pub use console_insn::patches_start;
 mod crash;
 mod crash_dump;
+mod crash_end;
+pub use crash_end::{Handler as CrashHandler, report_and_end};
 mod detour;
 mod hooks;
 pub mod ps5_rumble;
 pub mod vehicle_notch;
 pub mod prepare;
+mod pool_wait;
+pub use pool_wait::enable as enable_pool_wait;
+mod job_wait;
+pub use job_wait::{enable as enable_job_wait, waits as job_waits};
 mod after;
 mod relocate;
 mod replay;
@@ -47,7 +53,7 @@ mod tls_watch;
 mod windows;
 
 pub use crash::{
-    crash_lines_from, locate, log_crash, log_crashes_to, note_title_output, report_crashes, report_unhandled,
+    crash_lines_from, locate, log_crash, log_crashes_to, note_title_output, report_crashes, report_unhandled, stop,
 };
 pub use after::{after_routine_panics, after_unpaired, call_after};
 pub use detour::{DetourError, call_site, call_stub, detour, near_data, patch, replace};

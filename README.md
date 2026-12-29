@@ -4,11 +4,20 @@
 
 **An improved fork of Gimzzy Larp: an Xbox Series compatibility layer for Windows, written in Rust.**
 
-[Player and developer guide](docs/TUTORIAL.md) &nbsp; | &nbsp; [What's new](docs/CHANGELOG.md) &nbsp; | &nbsp; [Report a bug](https://github.com/Linox-IDK/LNX-xsp/issues) &nbsp; | &nbsp; [Discord for help](https://discord.gg/sogatech) &nbsp; | &nbsp; [Credits](#credits)
+[Player and developer guide](docs/TUTORIAL.md) &nbsp; | &nbsp; [What's new](docs/CHANGELOG.md) &nbsp; | &nbsp; [Warnings](docs/warnings.md) &nbsp; | &nbsp; [Reading the log](docs/log.md) &nbsp; | &nbsp; [Report a bug](https://github.com/Linox-IDK/LNX-xsp/issues) &nbsp; | &nbsp; [Discord for help](https://discord.gg/sogatech) &nbsp; | &nbsp; [Credits](#credits)
 
-[![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4)](docs/TUTORIAL.md) [![Rust 1.98.1](https://img.shields.io/badge/Rust-1.98.1-ce422b)](rust-toolchain.toml) [![License GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-6c47b3)](LICENSE) [![Discord](https://img.shields.io/badge/Discord-help-5865F2?logo=discord&logoColor=white)](https://discord.gg/sogatech) [![Old Discord](https://img.shields.io/badge/Discord-old%20server-5865F2?logo=discord&logoColor=white)](https://discord.gg/aq5DzdxgRJ)
+[![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4)](docs/TUTORIAL.md) [![Rust 1.98.1](https://img.shields.io/badge/Rust-1.98.1-ce422b)](rust-toolchain.toml) [![License GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-6c47b3)](LICENSE) [![Discord](https://img.shields.io/badge/Discord-help-5865F2?logo=discord&logoColor=white)](https://discord.gg/sogatech) [![Old Discord](https://img.shields.io/badge/Discord-old%20server-5865F2?logo=discord&logoColor=white)](https://discord.gg/aq5DzdxgRJ) [![Website](https://img.shields.io/badge/Website-LNX--xsp-c6263e)](https://linox-idk.github.io/LNX-xsp/) [![Support me on Ko-fi](https://img.shields.io/badge/Ko--fi-support%20me-FF5E5B?logo=kofi&logoColor=white)](https://ko-fi.com/lnxidk)
 
 </div>
+
+## Launcher preview
+
+The launcher in LNX-xsp 2.1.0.
+
+![The LNX-XSP launcher](docs/launcher-preview.png)
+
+<sub>Artwork: Feint ([@FeintHeart721](https://x.com/FeintHeart721), pixiv artwork 122596516). Permission requested; it is not covered by this project's licence.</sub>
+
 
 LNX-xsp runs your own copy of a supported Xbox Series title (build 1.0.2.1) on Windows. It is Gimzzy Larp V4.5.2 with fixes ported from other larp-based projects (Vodka, LarpCity, MiniXS), each behind its own switch so it can be turned off. It was tested on an NVIDIA RTX 5060 Ti 8 GB with a 6-core Ryzen.
 
@@ -19,13 +28,25 @@ The previous LNX-xsp code (the VIctory-based one) is kept on the [`deprecated`](
 
 ## What's new
 
-**Test build** (25 Dec 2026, not released). Coming from 1.2.0, the first start builds the shaders once.
+**LNX-xsp 2.1.1** (26 Dec 2026), 2.1.0 with its start-up crash fixed, with a ready-to-run Windows package on the [releases page](https://github.com/Linox-IDK/LNX-xsp/releases). It also has everything from 2.0.0, listed in the changelog. Coming from 1.2.0, the first start builds the shaders once.
 
 - **Smooth sun shadows with DLSS, FSR and XeSS:** the game's own anti-aliasing stays on while an upscaler runs. At 0 it made shadows grainy.
 - **Stutters while driving into new places:** the game no longer waits for the graphics card to read a small table back. Not confirmed in the game yet.
 - **Steadier:** a full recording queue no longer freezes the game, and pipelines written around a driver crash are built again.
 - **Launcher:** pages for a mod menu of your own (**Mods**) and for the photos you took in the game (**Photos**), and a colour wheel for the light bar of a PlayStation controller, which lights up while you pick.
 - **"Sharper textures with upscaler" works now**, on far trees too. Still off unless you choose it.
+
+### New in the 2.2.0 pre-release
+
+Not in 2.1.1, which stays the main download. Built and tested in the cloud, not yet tried on a Windows PC: back up your saves first. Get it on the [releases page](https://github.com/Linox-IDK/LNX-xsp/releases).
+
+- **Warnings before you play:** what the PC is short of, from Low to [Extreme](docs/warnings.md), with a fix button where there is one.
+- **FPS mode on by default**, at max in the Low-end PC and Performance presets. F10 > Extras > FPS mode > off brings everything back.
+- **DLSS model picked by your card** (`Auto`): K on RTX 20 and 30; on newer cards K, M or L by the quality mode.
+- **Built for processors with AVX2**, and the game's per-frame data stays in video memory on a full card. Neither gain is measured yet.
+- **A log you can read:** which build on what PC, every line timed, and [how the run ended](docs/log.md).
+- **Launcher:** updates the package, says why the game crashed, restores a save, copies your PC's details.
+- **Fixes:** crashes at explosions and with parts of things that are gone, saving, sound device setup, Sticky Keys, the Chinese and Japanese input box.
 
 Older updates and every detail: **[full changelog](docs/CHANGELOG.md)**.
 
@@ -81,6 +102,18 @@ No crash happened in any of these sessions.
 | Frame generation: one graphics-queue submit or present at a time (avoids a driver crash) | LarpCity | `LARP_GRAPHICS_QUEUE_LOCK=1` | on |
 | Streamed texture detail steps down while VRAM stays full and back up when there is room (8 GB cards) | MiniXS | `LARP_DYNAMIC_VRAM=1` | off (it blurred cars and nearby textures) |
 | "Fit video memory": less empty space held on the card, then distant textures one level lower, never the nearest | this fork | `LNX_VRAM_FIT=0` turns it off, `1` on for any card | on for cards under 10 GB |
+| FPS mode: fewer people and cars, shorter draw distance, local shadows, reflections and mirrors at their lowest | VIctory Bogdy's idea, this fork | `LNX_FPS_MODE=0` off, `2` max, `3` your own amounts (F10 > Extras) | on (off in 2.1.1) |
+| DLSS model chosen by the card and quality mode (2.2.0 pre-release) | this fork | `LNX_DLSS_AUTO=0` uses M, F10 > Upscaling > DLSS model | on |
+| The title's graphics heap (about 174 MB, read every frame) kept in video memory (2.2.0 pre-release) | Vodka's finding, this fork | `LNX_TITLE_HEAP_HIGH=0` turns it off | on |
+| Particle sprite dispatches capped: a driver crash at explosions (2.2.0 pre-release) | Vodka Continued's finding, this fork | `LNX_PARTICLE_CAP=0` turns it off | on |
+| A part of something that is already gone is passed over, not a crash (2.2.0 pre-release) | larp-more-better's finding, this fork | `LNX_CHILD_GUARD=0` turns it off | on |
+| Crashes of the game's own: very busy scenes, an overloaded processor, too many objects, the title screen, a broken vehicle list, unloaded interiors, missing body parts (not released yet) | larp-more-better, VODKA, PengVIn, tequila and others ([credits](docs/CREDITS.md)), this fork | F10 or launcher > Fixes, one switch each | on |
+| A crashed game closes by itself instead of staying open (not released yet) | DropItLikeItsHot's idea, this fork | `LNX_CRASH_CLOSE=0` turns it off | on |
+| Phone photos without a white veil, steady brightness with the phone, clear glass under water, mission waits without a frame limit (not released yet) | PengVIn, Coroq, Kelvaroq-Resurrectum, this fork | F10 or launcher > Picture effects, Water, Fixes | on |
+| A playback device that cannot be set up: the game runs on without sound (2.2.0 pre-release) | larp-more-better's finding and fix, this fork | `LNX_AUDIO_UNLOCK=0` turns it off | on |
+| Saving is tried again while another program holds the folder (2.2.0 pre-release) | this fork | `LNX_SAVE_RETRY=0` turns it off | on |
+| No Sticky Keys question and no input method box over the game (2.2.0 pre-release) | this fork | `LNX_STICKY_KEYS=0`, `LNX_IME_BLOCK=0` | on |
+| Less RAM: the driver's shader cache out of the working set, the console's memory charged as it is used (2.2.0 pre-release) | larp-more-better, this fork | `LARP_DRIVER_CACHE_TRIM=0`, `LARP_XMEM_LAZY_COMMIT=0` | on |
 | Less RAM: free memory goes back to Windows after a load, shaders are kept compressed, and only the pipeline variants really drawn are made at the start | this fork | `LNX_HEAP_TIDY=0`, `LNX_SHADER_PACK=0`, `LNX_DRAWN_VARIANTS=0` | on |
 | Sharper textures under DLSS/FSR (texture LOD bias from the render scale) | Vodka | `LARP_MIP_BIAS=auto-soft` (or `auto`, or a number) | off |
 | Far trees sharpened with it | this fork | `LNX_FAR_TREES=0` turns it off | on with the line above |
@@ -108,7 +141,7 @@ No crash happened in any of these sessions.
 | No squares of sunlight on the ground; cascade shadows read their tile list as words; no grainy blocks in local RT shadows | LarpCity, Vodka | replacement shaders (`LARP_SHADER_REPLACE=0` turns all off) | on |
 | 8 GB cards: game-data copies held under 72% of the VRAM budget | MiniXS | `LARP_PLACE_LINE=72` | on |
 | 8 GB cards: empty card heaps go back under pressure (under 9 GB, or over budget by 1 GB); 32 MB texture heaps on small cards | MiniXS, Vodka, this fork | `LARP_HEAP_TIGHT=0`, `LARP_FREE_EMPTY_OVER_GB=0`, `LARP_TEX_PACK_AUTO=0` | on |
-| No freeze when the stream pool is full while the game waits for streaming (with a lowered stream budget) | MiniXS | `LARP_STREAM_LOAN=0` | on |
+| No freeze when the stream pool is full while the game waits for streaming (with a lowered or "Dynamic" texture budget) | MiniXS, this fork | `LARP_STREAM_LOAN=0` | on |
 | Ray tracing structures built for faster tracing | MiniXS, LarpCity | `LARP_RT_FAST_TRACE=off` | on |
 | A shader that crashes the translator fails alone, not the whole pipeline worker | LarpCity | always on | on |
 | End task or taskkill closes the game cleanly | Vodka | `LARP_CLOSE_EXTERNAL=0` | on |
@@ -122,7 +155,9 @@ Many of these can also be turned on or off in game: **F10 > Fixes** (it takes ef
 ## Before you start
 
 - **Windows 10 or 11, 64-bit.**
-- **An NVIDIA RTX card (20 series or newer).** That is the tested GPU; AMD and Intel are untested. **GTX cards (1050, 1060, 1660 and others) are not supported:** they have no hardware ray tracing or mesh shaders, so crashes, black screens or very low FPS are expected there.
+- **A processor with AVX2** (Intel from 2013, AMD Ryzen and its last processors before it). On an older one the game does not start.
+- **RAM in two sticks, 16 GB or more.** One stick means about half the memory bandwidth. With 12 GB or less, expect stutter.
+- **An NVIDIA RTX card (20 series or newer).** That is the tested GPU; AMD and Intel are untested. **GTX cards (1050, 1060, 1660 and others) are not supported:** none has ray tracing hardware, and the GTX 10 series also lacks mesh shaders. Expect crashes, black screens or very low FPS there.
 - **Microsoft Edge WebView2 Runtime**, for the launcher's window. Windows 11 has it, and so do most Windows 10 PCs. Without it the launcher says so and opens [Microsoft's download page](https://developer.microsoft.com/microsoft-edge/webview2/).
 - **Your own Xbox Series game files, build 1.0.2.1.** Keep them together in one folder, with its `MicrosoftGame.config`.
 - **A backup of your saves.** This is an experimental build.
@@ -142,7 +177,7 @@ Everything is in `LNX-xsp.exe`. There are no `.cmd` files any more.
 
 | Place | What is there |
 | --- | --- |
-| **Play** | Starts the game: console, resolution, frame cap, intro video, preset. Safe start (every default switch off, no `extra-env.txt`) and a start with a detailed log. |
+| **Play** | Starts the game: console, resolution, frame cap, intro video, preset. From the 2.2.0 pre-release it first says [what the PC is short of](docs/warnings.md), if anything. Safe start (every default switch off, no `extra-env.txt`) and a start with a detailed log. |
 | **Settings** | Six sections, the same as in the F10 menu: Basics (most used settings, presets), Picture, World & light, Speed & memory, Controls (with the key bindings, and the light bar's colour while a DualShock 4 or DualSense is connected) and Fixes (with the switches of `bin\extra-env.txt`). |
 | **Mods** | What a plugin of your own in `bin\mods` can do, and what of it is on from the start. No plugin comes with LNX-xsp, and the game runs the same without one. See [plugins](docs/plugins.md). |
 | **Help & tools** | A guide; checks for this PC, the NVIDIA driver setting, how the last run went, problem reports; folders and versions, shaders and moving their cache, settings as a file to share, the ultrawide mod; and the photos you took with the phone in the game, to look at and export. |
@@ -151,12 +186,22 @@ The search box (Ctrl+F) finds any setting, key or tool. Back (Alt+Left) goes to 
 
 Anything that needs administrator rights asks first and says what it changes. Nothing is sent without a click and a second one to confirm.
 
+### The launcher on Linux
+
+The launcher builds and starts on Linux, for settings, presets, keys, logs and reports. **The game does not start on Linux.** It needs Rust 1.88 or newer and, on Ubuntu:
+
+```sh
+sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libarchive-tools xdg-utils
+cd launcher/app
+cargo run --release -- --root /path/to/the/unzipped/package
+```
+
 ## Keys in the game
 
 | Key | What it does |
 | --- | --- |
 | **F2** | Frees the mouse pointer. |
-| **F6** | First-person view. |
+| **F6** | First-person view. F10 also has `vehicles`: only while you are in one. |
 | **F9** | Performance overlay: full, compact, off. The full view shows FPS and 1% lows, game CPU use, whether the GPU or the CPU limits, hitches per minute, RAM and VRAM (red when over budget), and why frame generation is off while it waits. |
 | **F10** | In-game settings and key bindings. |
 
@@ -173,15 +218,18 @@ The F10 settings are listed in [`crates/larp-game/src/settings.rs`](crates/larp-
 | Grainy or speckled sun shadows with DLSS or FSR | In 1.2.0 and 2.0.0, set F10 > Temporal anti-aliasing above 0 and "Skip the game's TAA" off. Newer builds do it by themselves. |
 | Stutters | The log says at the end what caused most of them: [the stutter recorder](docs/stutters.md). |
 | Memory use rises in long sessions | Restart the game. |
+| A warning appears when you press Play | [What each one means](docs/warnings.md). |
+| Much lower FPS than others with the same card | Check for one stick of RAM, Resizable BAR off, or a card that is not the one you think (Help & tools, Check this PC). |
+| The game closed and you do not know why | Help & tools, Last run. From the 2.2.0 pre-release, `play.log` ends with [how it ended](docs/log.md#the-end-how-it-ended). |
 | F9 says OVER BUDGET, stutters, low 1% lows | Lower texture quality one step, then reflections (F10). |
-| GTX card: crash, black screen or very low FPS | GTX cards are not supported (no ray tracing or mesh shaders). An RTX 20 series or newer is needed. |
+| GTX card: crash, black screen or very low FPS | GTX cards are not supported (no ray tracing hardware). An RTX 20 series or newer is needed. |
 | Antivirus flags the zip (`Heur...Boxter`) | False positive. It is one BitDefender heuristic, and other AVs that use its engine (Arcabit, Emsisoft, GData, VIPRE) repeat it. The exe is unsigned and hooks into the game, which heuristics dislike. The source is public, so you can build it yourself if unsure. |
 
 ## Help
 
 For help with setup, settings or a problem, join the [Discord server](https://discord.gg/sogatech).
 
-For a bug report, use **Help & tools, Report a problem** in the launcher, save the zip and [open an issue](https://github.com/Linox-IDK/LNX-xsp/issues). Give your GPU, driver, settings, the switches in `extra-env.txt` and the steps to reproduce. Review the ZIP for private paths first.
+For a bug report, use **Help & tools, Report a problem** in the launcher, save the zip and [open an issue](https://github.com/Linox-IDK/LNX-xsp/issues). Say what you were doing and how often it happens. The ZIP has your settings and switches, and from the 2.2.0 pre-release the log opens with the build, processor and memory. Review it for private paths first.
 
 ## Build from source
 
@@ -205,6 +253,6 @@ Every source of the newer parts, feature by feature, with licences and what is n
 
 ## License
 
-GPL-3.0-or-later. See [LICENSE](LICENSE), the [Gimzzy copyright notice](docs/COPYRIGHT-GIMZZY.txt) and the [third-party notices](docs/THIRD-PARTY-NOTICES.txt). The frame warp is under GPL version 3 only, and so is a build that contains it.
+GPL-3.0-or-later. See [LICENSE](LICENSE), the [Gimzzy copyright notice](docs/COPYRIGHT-GIMZZY.txt) and the [third-party notices](docs/THIRD-PARTY-NOTICES.txt). The frame warp (experimental) is under GPL version 3 only, and so is a build that contains it.
 
 This project does not distribute game files or assets. It is not affiliated with or endorsed by the game's publisher, Microsoft, NVIDIA, AMD or Intel.

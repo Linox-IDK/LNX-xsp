@@ -120,7 +120,7 @@ void comp_main()
     bool _110 = (_107 >> 31u) != 0u;
     uint _116 = min((_110 ? 606783u : _107), 999999u);
     uint _121 = min((_110 ? (_107 << 4u) : 0u), 2147483584u) >> 2u;
-    float4 _134 = asfloat(uint4(heap_ByteAddressBuffer(_116).Load<uint>(_121 * 4 + 0), heap_ByteAddressBuffer(_116).Load<uint>((_121 + 1u) * 4 + 0), heap_ByteAddressBuffer(_116).Load<uint>((_121 + 2u) * 4 + 0), heap_ByteAddressBuffer(_116).Load<uint>((_121 + 3u) * 4 + 0)));
+    float4 _134 = asfloat(heap_ByteAddressBuffer(_116).Load4(_121 * 4u));
     float _135 = _134.x;
     // (the meeting before the walk's region goes with the walk's stack)
 

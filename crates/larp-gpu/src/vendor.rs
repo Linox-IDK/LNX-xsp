@@ -31,6 +31,8 @@ pub const INTEL: u32 = 0x8086;
 /// The host card's PCI vendor id; 0 until the device is made or where it
 /// cannot be asked.
 static VENDOR: AtomicU32 = AtomicU32::new(0);
+/// The host card's PCI device id; 0 as [`VENDOR`].
+static DEVICE: AtomicU32 = AtomicU32::new(0);
 /// The line [`at_device`] wrote.
 static LINE: OnceLock<String> = OnceLock::new();
 
@@ -49,6 +51,11 @@ pub fn name(id: u32) -> &'static str {
 /// The host card's PCI vendor id (0: not known).
 pub fn vendor() -> u32 {
     VENDOR.load(Relaxed)
+}
+
+/// The host card's PCI device id (0: not known).
+pub fn device_id() -> u32 {
+    DEVICE.load(Relaxed)
 }
 
 /// Ok where NVIDIA's features may be tried: an NVIDIA card, a card not
@@ -118,6 +125,7 @@ pub(crate) fn at_device(device: &ID3D12Device) {
     // SAFETY: the driver package version (as `host::windows_pipeline_identity` asks it).
     let umd = adapter.as_ref().and_then(|a| unsafe { a.CheckInterfaceSupport(&IDXGIDevice::IID) }.ok()).unwrap_or(0) as u64;
     VENDOR.store(desc.VendorId, Relaxed);
+    DEVICE.store(desc.DeviceId, Relaxed);
     crate::pipeline::driver_version(umd);
     // Under Wine the maker is what vkd3d-proton says: the AMD switches stay off there.
     larp_shader::emit::set_host_vendor(if crate::host::on_wine() { 0 } else { desc.VendorId });

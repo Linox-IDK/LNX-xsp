@@ -26,8 +26,8 @@ pub fn run(
     let prepared = larp_loader::prepare(&original)?;
     let hash = prepared.original_hash.to_hex();
     match larp_game::identify(&hash) {
-        Some(build) => println!("build          {} ({hash})", build.label),
-        None => println!("build          unknown ({hash})"),
+        Some(build) => tracing::info!("build: {} ({hash})", build.label),
+        None => tracing::info!("build: unknown ({hash})"),
     }
 
     let images = cfg.cache_subdir("images")?;
@@ -55,8 +55,8 @@ pub fn run(
     drop(original);
     larp_hle::runtime::set_main_image(image.base());
     larp_hle::runtime::set_image_path(image.base(), exe);
-    println!(
-        "mapped at      {:#x} (preferred {:#x})",
+    tracing::info!(
+        "mapped at: {:#x} (preferred {:#x})",
         image.base(),
         image.info().image_base
     );
@@ -72,8 +72,8 @@ pub fn run(
         std::fs::read_to_string(title_dir.join("MicrosoftGame.config")).unwrap_or_default();
     let title = larp_hle::runtime::Title::from_manifest(&manifest);
     let storage = cfg.data_subdir(&format!("{:08X}/storage", title.id))?;
-    println!(
-        "title          {:08X}, storage {} ({} MB)",
+    tracing::info!(
+        "title: {:08X}, storage {} ({} MB)",
         title.id,
         storage.display(),
         title.storage_bytes >> 20
@@ -87,11 +87,11 @@ pub fn run(
         Console::SeriesX => larp_hle::console::Console::SeriesX,
         Console::SeriesS => larp_hle::console::Console::SeriesS,
     });
-    println!("console        {}", larp_hle::console::current().name());
+    tracing::info!("console: {}", larp_hle::console::current().name());
     larp_hle::cardmem::ask(card_budget.map(|mb| mb << 20));
     let dlls = larp_loader::load_title_dlls(image.info(), title_dir, &images, &wanted)?;
     for (name, dll) in &dlls {
-        println!("title dll      {name} at {:#x}", dll.base());
+        tracing::info!("title dll: {name} at {:#x}", dll.base());
         larp_hle::runtime::set_image_path(dll.base(), &title_dir.join(name));
     }
 
@@ -104,15 +104,15 @@ pub fn run(
         dlls: &dlls,
     };
     let show = |name: &str, report: BindReport| {
-        println!(
-            "bound          {name}: {} hle, {} host, {} title, {} missing",
+        tracing::info!(
+            "bound: {name}: {} hle, {} host, {} title, {} missing",
             report.hle,
             report.host,
             report.title,
             report.missing.len()
         );
         for m in &report.missing {
-            println!("  missing      {}!{}", m.dll, m.symbol);
+            tracing::warn!("missing: {}!{}", m.dll, m.symbol);
         }
     };
     for (name, dll) in &dlls {
@@ -121,10 +121,12 @@ pub fn run(
     let exe_name = exe.file_name().unwrap_or_default().to_string_lossy();
     show(&exe_name, image.bind_imports(&with_dlls, policy)?);
     if !execute {
-        println!("not executing (pass --execute to start the title)");
+        tracing::info!("title: not started (pass --execute to start it)");
         return Ok(());
     }
     keep_screen_awake();
+    // No Sticky Keys question over the game (`LNX_STICKY_KEYS=0`).
+    larp_core::shortcuts::start();
     // Which processors title threads run on, before anything starts one.
     larp_hle::modules::placement::start();
     // The settings file before the hooks that read it.
@@ -146,8 +148,21 @@ pub fn run(
     // `LNX_RAW_REFLECTIONS`: reflections cleaned by Ray Reconstruction alone.
     // SAFETY: as above.
     unsafe { larp_hle::rawreflect::install(&hash, image.base()) };
+    // `LNX_CHILD_GUARD`: a part of a thing that is gone is passed over, not a crash.
+    // SAFETY: as above.
+    unsafe { larp_hle::childguard::install(&hash, image.base()) };
+    // `LNX_AUDIO_UNLOCK`: a playback device the game cannot set up costs the sound, not the game.
+    // SAFETY: as above.
+    unsafe { larp_hle::audiolock::install(&hash, image.base()) };
+    // `LNX_POOL_WAIT`: a memory pool asked before it is made is waited for, not a crash.
+    // SAFETY: as above.
+    if unsafe { larp_loader::enable_pool_wait(&hash, image.base()) } {
+        tracing::info!("pool wait: a memory pool asked too early is waited for (LNX_POOL_WAIT=0: off)");
+    }
     larp_hle::hookguard::start();
     larp_loader::crash_lines_from(larp_hle::hookguard::crash_lines);
+    larp_loader::crash_lines_from(larp_hle::childguard::crash_lines);
+    larp_loader::crash_lines_from(larp_hle::gamefix::crash_lines);
     larp_hle::modules::kernel::report_host_aborts();
     larp_hle::runtime::use_console_timers();
     // Every thread's stack when the title stops for good (the stall observer).
@@ -167,6 +182,9 @@ pub fn run(
     // A full recording queue waits for room (`LNX_RECORD_QUEUE=0`: loses the task).
     // SAFETY: as above.
     unsafe { crate::record_queue::install(image.base(), image.info().size_of_image as usize) };
+    // Faults of the game's own, each with its switch (`larp_hle::gamefix`). After the title's arrays have moved.
+    // SAFETY: as above.
+    unsafe { larp_hle::gamefix::install(&hash, image.base()) };
     bvh_builder(&image, &hash)?;
     crate::hooks::constant_uploads(&hash, image.base());
     crate::hooks::capacities(&hash, image.base());
@@ -271,7 +289,7 @@ pub fn run(
     let code = main
         .join()
         .map_err(|_| anyhow::anyhow!("title main thread panicked"))??;
-    println!("title exited with {code}");
+    tracing::info!("title: exited with {code}");
     larp_hle::hookguard::exit_summary();
     Ok(())
 }
@@ -289,7 +307,7 @@ fn keyboard_and_mouse(hash: &str, image: &larp_loader::LoadedImage) {
     }
     // The one executable whose offsets these are.
     if !hash.eq_ignore_ascii_case("b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93") {
-        println!("mouse          not this build of the title: no mouse look or key prompts");
+        tracing::warn!("mouse: not this build of the title: no mouse look or key prompts");
         return;
     }
     // The keys of the stand-in pad, with the mouse's buttons first where they do the same.
@@ -313,8 +331,8 @@ fn keyboard_and_mouse(hash: &str, image: &larp_loader::LoadedImage) {
     };
     // SAFETY: the executable's hash matched, imports are bound and no title thread runs yet.
     match unsafe { prompts::hook::install(image, offsets, if playstation { prompts::Style::PlayStation } else { prompts::Style::KeyCaps }) } {
-        Ok(()) => println!("prompts        keyboard and mouse: hook placed"),
-        Err(refused) => println!("prompts        gamepad pictures: {refused}"),
+        Ok(()) => tracing::info!("prompts: keyboard and mouse: hook placed"),
+        Err(refused) => tracing::warn!("prompts: gamepad pictures: {refused}"),
     }
     // (The older mouse look only where it was asked for; the bindings' own look is `larp_hle::mouselook`.)
     if bound.is_none() && larp_hle::modules::mouselook::enabled() {
@@ -375,7 +393,7 @@ fn dlss(hash: &str, image: &larp_loader::LoadedImage) -> Result<()> {
         return Ok(());
     }
     let not_used = |why: &str| {
-        println!("dlss           not used: {why}");
+        tracing::warn!("dlss: not used: {why}");
         dlss::not_used(why);
     };
     const DLL: &str = "amd_fidelityfx_loader_xbox";
@@ -398,11 +416,11 @@ fn dlss(hash: &str, image: &larp_loader::LoadedImage) -> Result<()> {
     for (upscaler, name, prepared) in [(dlss::DLSS, "DLSS", dlss::prepare()), (dlss::FSR, "FSR", larp_hle::fsr::prepare()), (dlss::XESS, "XeSS", larp_hle::xess::prepare())] {
         match prepared {
             Ok(line) => {
-                println!("dlss           {name}: {line}");
+                tracing::info!("dlss: {name}: {line}");
                 ready = true;
             }
             Err(why) => {
-                println!("dlss           {name} not there: {why}");
+                tracing::info!("dlss: {name} not there: {why}");
                 dlss::missing(upscaler, &why);
             }
         }
@@ -424,7 +442,7 @@ fn dlss(hash: &str, image: &larp_loader::LoadedImage) -> Result<()> {
         // Each generator's answer: DLSS's where Streamline is set up,
         // AMD's where its runtime loads (`larp_hle::ffx::prepare`).
         for line in larp_hle::dlssfg::prepare() {
-            println!("dlss           {line}");
+            tracing::info!("dlss: {line}");
         }
     }
     Ok(())
@@ -522,8 +540,8 @@ impl LateDlls {
                     dlls: &new,
                 };
                 for (name, dll) in &new {
-                    println!(
-                        "title dll      {name} at {:#x} (loaded by the title)",
+                    tracing::info!(
+                        "title dll: {name} at {:#x} (loaded by the title)",
                         dll.base()
                     );
                     show(name, dll.bind_imports(&resolver, self.policy)?);
@@ -608,10 +626,10 @@ fn quiet_title_watchdog(base: usize, hash: &blake3::Hash) {
         return;
     }
     let Some(flag) = larp_loader::watchdog_quit_flag(base, hash) else {
-        eprintln!("LARP_TITLE_WATCHDOG=0: the title's watchdog is not where it is in 1.0.2.1; left alone");
+        tracing::info!("title watchdog: LARP_TITLE_WATCHDOG=0: the title's watchdog is not where it is in 1.0.2.1; left alone");
         return;
     };
-    eprintln!("LARP_TITLE_WATCHDOG=0: the title's 30 s watchdog is told to quit");
+    tracing::info!("title watchdog: LARP_TITLE_WATCHDOG=0: the title's 30 s watchdog is told to quit");
     let started = std::thread::Builder::new().name("larp-watchdog-off".to_owned()).spawn(move || loop {
         // SAFETY: a byte of the image's writable data (the flag the
         // watchdog reads), found by `watchdog_quit_flag`.
@@ -620,7 +638,7 @@ fn quiet_title_watchdog(base: usize, hash: &blake3::Hash) {
         std::thread::sleep(std::time::Duration::from_millis(500));
     });
     if let Err(error) = started {
-        eprintln!("LARP_TITLE_WATCHDOG=0: the title's watchdog could not be told to quit: {error}");
+        tracing::info!("title watchdog: LARP_TITLE_WATCHDOG=0: the title's watchdog could not be told to quit: {error}");
     }
 }
 
@@ -638,5 +656,5 @@ fn keep_screen_awake() {
     }
     // SAFETY: documented flags, no pointers.
     let asked = unsafe { SetThreadExecutionState(CONTINUOUS | SYSTEM_REQUIRED | DISPLAY_REQUIRED) } != 0;
-    println!("screen         kept awake while the game runs: {asked}");
+    tracing::info!("screen: kept awake while the game runs: {asked}");
 }

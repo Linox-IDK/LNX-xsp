@@ -93,6 +93,12 @@ const START: &[StartOption] = &[
         choices: &[],
     },
     StartOption {
+        key: "texture_disk_cache",
+        label: "Textures kept on the drive, limit (GB)",
+        about: "Textures the game has unpacked once are kept on the drive with the shader cache, so they load faster next time. Default is 16. A lower limit gives the room back at the next start. Off keeps none. It always leaves 10 GB of the drive free.",
+        choices: &["default", "off", "4", "8", "16", "32", "64", "128", "256"],
+    },
+    StartOption {
         key: "recording_threads",
         label: "Recording threads",
         about: "Threads the game records its drawing on. Default is 8. If the game freezes for seconds in busy places, try 5.",
@@ -136,6 +142,21 @@ fn read(file: &File, s: &Setting) -> (String, Option<String>) {
         }
     }
     (value, unknown)
+}
+
+/// Frame generation's multiplier in settings.ini's `text`: 0 while it is off
+/// or left to the game.
+pub fn frame_gen(text: &str) -> u32 {
+    let file = File::parse(text);
+    let chosen = file.entries().filter(|e| e.key == "frame_generation").last();
+    chosen.and_then(|e| e.value.trim().strip_suffix('x')?.parse().ok()).unwrap_or(0)
+}
+
+/// Whether settings.ini's `text` has frames generated, and by DLSS.
+pub fn dlss_frame_gen(text: &str) -> bool {
+    let file = File::parse(text);
+    let generator = file.entries().filter(|e| e.key == "frame_generator").last();
+    frame_gen(text) >= 2 && !generator.is_some_and(|e| matches!(e.value.trim(), "fsr" | "skodar" | "mvfg"))
 }
 
 /// What an option left at default does.
@@ -356,6 +377,27 @@ mod tests {
     }
 
     #[test]
+    fn a_start_option_has_no_name_of_the_menus() {
+        for o in START {
+            assert!(SETTINGS.iter().all(|s| s.key != o.key), "{}", o.key);
+        }
+    }
+
+    /// The shipped start script knows the key, or it would leave the choice alone.
+    #[test]
+    fn the_texture_caches_limit_can_be_chosen() {
+        let script = Script::read(include_str!("../../bin/launch.ps1"), std::path::Path::new("h"));
+        let files = Files { options: include_str!("../../options.ini").into(), ..Files::default() };
+        let r = row(&files, &script, "texture_disk_cache");
+        assert_eq!((r.value.as_str(), r.unknown), ("default", None));
+        for v in ["off", "8", "256"] {
+            let new = apply(&files, &one("texture_disk_cache", v), &[], &script).unwrap();
+            assert_eq!(row(&new, &script, "texture_disk_cache").value, v);
+        }
+        assert!(apply(&files, &one("texture_disk_cache", "7.5"), &[], &script).is_err());
+    }
+
+    #[test]
     fn the_frame_rate_goes_where_the_script_takes_it_from() {
         let files = Files { settings: "frame_rate = 30\n".into(), options: "frame_rate = 60\n".into(), env: String::new() };
         assert_eq!(row(&files, &script(true), "frame_rate").value, "60");
@@ -394,5 +436,20 @@ mod tests {
         let new = apply(&files, &[], &[off], &script(false)).unwrap();
         assert_eq!(new.env, "# note\n#LNX_VRAM=1\n");
         assert_eq!(new.settings, "", "nothing written for no change");
+    }
+
+    #[test]
+    fn frame_generation_is_read_as_its_multiplier() {
+        for (text, times) in [("frame_generation = 3x\n", 3), ("frame_generation=4x\r\n", 4), ("frame_generation = off\n", 0), ("frame_generation = default\n", 0), ("; frame_generation = 4x\n", 0), ("", 0)] {
+            assert_eq!(frame_gen(text), times, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn dlss_generates_unless_another_generator_is_chosen() {
+        assert!(dlss_frame_gen("frame_generation = 2x\n"));
+        assert!(dlss_frame_gen("frame_generation = 3x\nframe_generator = dlss\n"));
+        assert!(!dlss_frame_gen("frame_generation = 2x\nframe_generator = fsr\n"));
+        assert!(!dlss_frame_gen("frame_generation = off\n"));
     }
 }

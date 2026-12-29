@@ -879,7 +879,10 @@ const POPS_NOTHING_TO_WAIT_FOR: &[u32] = &[
     // sqrt(v), and every writer and reader of the atlas takes it: the seven replacements of the
     // path (shaders/replace: 96ccb14ef981fd85, 0e64f14fae060d04, 002e93a6cc2aa355,
     // 07c93bfb77fecebb, dbdbf36298727135, b1eb5db361c10621, c07823591d4c66c0) and the two
-    // translated programs below. Found by the instructions the layout is made of, in every
+    // translated programs below. (That is the filters' atlas. In its twin, which the tiled lighting
+    // reads, the replacements write the plain visibility with the class in its low bits, and the
+    // lighting's history reads it so: `lamp_shadow_byte.hlsli`. The two programs below still give
+    // it `round(63 sqrt(v)) << 2`.) Found by the instructions the layout is made of, in every
     // compute program the title built in a run at that setting: the store
     // `v_fma_f32 x, 63.0, sqrt, 0.5` / `v_min_u32 c, 3, k` / `v_lshl_or_b32 d, c, 6, x` (those
     // eight programs and no other) and the read `v_and_b32 v, 63, b` / `v_bfe_u32 b, b, 6, 2`

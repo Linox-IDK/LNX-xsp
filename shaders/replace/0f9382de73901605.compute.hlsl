@@ -247,7 +247,7 @@ void comp_main()
             bool _635 = (_633 >> 31u) != 0u;
             uint _640 = min((_635 ? 606783u : _633), 999999u);
             uint _645 = min(((_635 ? (_633 << 4u) : 0u) + 272u), 2147483584u) >> 2u;
-            float4 _658 = asfloat(uint4(heap_ByteAddressBuffer(_640).Load<uint>(_645 * 4 + 0), heap_ByteAddressBuffer(_640).Load<uint>((_645 + 1u) * 4 + 0), heap_ByteAddressBuffer(_640).Load<uint>((_645 + 2u) * 4 + 0), heap_ByteAddressBuffer(_640).Load<uint>((_645 + 3u) * 4 + 0)));
+            float4 _658 = asfloat(heap_ByteAddressBuffer(_640).Load4(_645 * 4u));
             float _659 = _658.x;
             precise float _663 = _658.y - _659;
             float _666 = asfloat(_623);

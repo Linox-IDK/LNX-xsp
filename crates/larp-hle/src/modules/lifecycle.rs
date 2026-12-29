@@ -82,6 +82,7 @@ pub extern "system" fn CreateWindowExW(
         )
     };
     hook(hwnd);
+    larp_core::shortcuts::no_input_method(hwnd);
     save_on_console_close();
     hwnd
 }
@@ -124,6 +125,7 @@ pub extern "system" fn CreateWindowExA(
         )
     };
     hook(hwnd);
+    larp_core::shortcuts::no_input_method(hwnd);
     hwnd
 }
 
@@ -348,9 +350,12 @@ fn end() {
 }
 
 fn end_with(code: u32) {
+    larp_core::shortcuts::restore();
     crate::modules::gameinput::release_dualsense();
     // The end-of-run summary lines (TerminateProcess runs no exit functions).
     let _ = std::panic::catch_unwind(crate::hookguard::exit_summary);
+    crate::childguard::summary();
+    crate::gamefix::summary();
     // Compiled host pipelines kept for the next run.
     larp_gpu::pipeline::save_pipeline_cache();
     // SAFETY: ends this process, as the console ends a suspended title.

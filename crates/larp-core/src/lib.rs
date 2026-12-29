@@ -10,6 +10,9 @@ pub mod config;
 pub mod logging;
 pub mod pad;
 pub mod policy;
+pub mod runlog;
+pub mod shortcuts;
+pub mod sticks;
 
 pub use config::Config;
 pub use policy::{PolicyError, ensure_outside_repo};

@@ -156,6 +156,27 @@ impl Target {
 }
 
 /// Every whole percent from 10 to 300 ([`Target::Fov`]).
+/// 10 % to 100 %, for FPS mode's own amounts: over 40 choices, so a slider.
+const PERCENT_VALUES: &[&str] = &[
+    "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "33", "34", "35", "36", "37", "38", "39", "40", "41", "42", "43", "44", "45", "46", "47", "48", "49", "50", "51", "52", "53", "54", "55", "56", "57", "58", "59", "60", "61", "62", "63", "64", "65", "66", "67", "68", "69", "70", "71", "72", "73", "74", "75", "76", "77", "78", "79", "80", "81", "82", "83", "84", "85", "86", "87", "88", "89", "90", "91", "92", "93", "94", "95", "96", "97", "98", "99", "100",
+];
+const PERCENT_NAMES: [&str; 91] = [
+    "10%", "11%", "12%", "13%", "14%", "15%", "16%", "17%", "18%", "19%", "20%", "21%", "22%", "23%", "24%", "25%", "26%", "27%", "28%", "29%", "30%", "31%", "32%", "33%", "34%", "35%", "36%", "37%", "38%", "39%", "40%", "41%", "42%", "43%", "44%", "45%", "46%", "47%", "48%", "49%", "50%", "51%", "52%", "53%", "54%", "55%", "56%", "57%", "58%", "59%", "60%", "61%", "62%", "63%", "64%", "65%", "66%", "67%", "68%", "69%", "70%", "71%", "72%", "73%", "74%", "75%", "76%", "77%", "78%", "79%", "80%", "81%", "82%", "83%", "84%", "85%", "86%", "87%", "88%", "89%", "90%", "91%", "92%", "93%", "94%", "95%", "96%", "97%", "98%", "99%", "100%",
+];
+/// The choices from `10 + from` %, each worth its place in [`PERCENT_VALUES`] from there.
+const fn percents<const N: usize>(from: usize) -> [Choice; N] {
+    let mut all = [c("", 0.0); N];
+    let mut i = 0;
+    while i < N {
+        all[i] = c(PERCENT_NAMES[from + i], i as f64);
+        i += 1;
+    }
+    all
+}
+const PERCENT_CHOICES: &[Choice] = &percents::<91>(0);
+/// From 50 %: nearer than that, the title's objects appear in front of the player.
+const DISTANCE_CHOICES: &[Choice] = &percents::<51>(40);
+
 const FOV_CHOICES: &[Choice] = &[
     c("10%", 10.0 / 100.0), c("11%", 11.0 / 100.0), c("12%", 12.0 / 100.0), c("13%", 13.0 / 100.0), c("14%", 14.0 / 100.0), c("15%", 15.0 / 100.0),
     c("16%", 16.0 / 100.0), c("17%", 17.0 / 100.0), c("18%", 18.0 / 100.0), c("19%", 19.0 / 100.0), c("20%", 20.0 / 100.0), c("21%", 21.0 / 100.0),
@@ -540,6 +561,16 @@ pub const SETTINGS: &[Setting] = &[
         env: None,
     },
     Setting {
+        key: "dlss_neural_layers",
+        page: Page::Upscaling,
+        label: "DLSS 5 layers",
+        about: "Experimental. 2 runs DLSS 5 again over its own result: a stronger change for much less FPS and more VRAM. Meant for 12 GB or more; on 8 GB expect stutter or a crash. Takes effect at the next start.",
+        target: Target::Switch("LNX_DLSS_NR_LAYERS", &["1", "2"], "extra-env.txt"),
+        choices: &[c("1", 0.0), c("2", 1.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
         key: "exposure",
         page: Page::Picture,
         label: "Exposure (EV)",
@@ -727,9 +758,49 @@ pub const SETTINGS: &[Setting] = &[
         key: "fps_mode",
         page: Page::Extras,
         label: "FPS mode",
-        about: "For more frames a second (LNX_FPS_MODE): fewer people and cars, local shadows, reflections and mirrors at their lowest, small objects not drawn. On: 60 % of people and cars. Max: 35 % of people, 40 % of cars. An option you set yourself stays. Takes effect at the next start.",
-        target: Target::Switch("LNX_FPS_MODE", &["0", "1", "2"], "off"),
-        choices: &[c("off", 0.0), c("on", 1.0), c("max", 2.0)],
+        about: "For more frames a second (LNX_FPS_MODE), on unless you turn it off: fewer people and cars, shorter draw distance, local shadows, reflections and mirrors at their lowest, small objects not drawn. On: 80 % draw distance, 60 % of people, 55 % of traffic, 40 % of parked cars. Max: 65 % draw distance, 35 % of people and traffic, 20 % of parked cars, and simpler fog, light shafts and tessellation. Draw distance is that share of your own setting; other options you set yourself stay. Takes effect at the next start. custom: as on, with your own amounts from the four FPS custom sliders below.",
+        target: Target::Switch("LNX_FPS_MODE", &["0", "1", "2", "3"], "on"),
+        choices: &[c("off", 0.0), c("on", 1.0), c("max", 2.0), c("custom", 3.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "fps_distance",
+        page: Page::Extras,
+        label: "FPS custom: draw distance",
+        about: "With FPS mode on custom: how far objects and grass are drawn, as a part of your own setting. On uses 80%, max 65%.",
+        target: Target::Switch("LNX_FPS_DISTANCE", PERCENT_VALUES.split_at(40).1, "80%"),
+        choices: DISTANCE_CHOICES,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "fps_traffic",
+        page: Page::Extras,
+        label: "FPS custom: traffic",
+        about: "With FPS mode on custom: how many cars drive around, as a part of the game's own. On uses 55%, max 35%.",
+        target: Target::Switch("LNX_FPS_TRAFFIC", PERCENT_VALUES, "55%"),
+        choices: PERCENT_CHOICES,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "fps_parked",
+        page: Page::Extras,
+        label: "FPS custom: parked cars",
+        about: "With FPS mode on custom: how many cars stand parked, as a part of the game's own. On uses 40%, max 20%.",
+        target: Target::Switch("LNX_FPS_PARKED", PERCENT_VALUES, "40%"),
+        choices: PERCENT_CHOICES,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "fps_people",
+        page: Page::Extras,
+        label: "FPS custom: people",
+        about: "With FPS mode on custom: how many people are about, as a part of the game's own. On uses 60%, max 35%.",
+        target: Target::Switch("LNX_FPS_PEOPLE", PERCENT_VALUES, "60%"),
+        choices: PERCENT_CHOICES,
         when: When::Now,
         env: None,
     },
@@ -1086,9 +1157,9 @@ pub const SETTINGS: &[Setting] = &[
         key: "first_person",
         page: Page::Controls,
         label: "First-person view",
-        about: "The view from the character's eyes, on foot and driving. F6 switches it too.",
+        about: "The view from the character's eyes. on: on foot and driving. vehicles: only while you sit in one, third person on foot (build 1.0.2.1 only). F6 switches it off and back.",
         target: Target::FirstPerson,
-        choices: &[c("off", 0.0), c("on", 1.0)],
+        choices: &[c("off", 0.0), c("on", 1.0), c("vehicles", 2.0)],
         when: When::Now,
         env: Some("LARP_FIRST_PERSON"),
     },
@@ -1106,9 +1177,9 @@ pub const SETTINGS: &[Setting] = &[
         key: "dlss_model",
         page: Page::Upscaling,
         label: "DLSS model",
-        about: "Which DLSS model upscales. Try another if thin wires glow or smear. Takes effect at the next start.",
-        target: Target::Switch("LARP_DLSS_PRESET", &["M", "K", "J", "L"], "M"),
-        choices: &[c("M", 0.0), c("K", 1.0), c("J", 2.0), c("L", 3.0)],
+        about: "Which DLSS model upscales. Auto picks by your card and mode: K on RTX 20 and 30; on newer cards K, M for Performance, L for Ultra Performance. Try another if thin wires glow or smear. Takes effect at the next start.",
+        target: Target::Switch("LARP_DLSS_PRESET", &["M", "K", "J", "L", "auto"], "auto"),
+        choices: &[c("auto", 4.0), c("M", 0.0), c("K", 1.0), c("J", 2.0), c("L", 3.0)],
         when: When::Now,
         env: None,
     },
@@ -1410,6 +1481,126 @@ pub const SETTINGS: &[Setting] = &[
         env: None,
     },
     Setting {
+        key: "fix_busy_scenes",
+        page: Page::Fixes,
+        label: "Busy scenes",
+        about: "Room for twice as many things to draw at once, and no crash (+0x4f3fc13) when even that is full. Uses 8 MB more memory. Takes effect at the next start.",
+        target: Target::Switch("LNX_BUSY_SCENES", &["0", "1"], "on"),
+        choices: &[c("off", 0.0), c("on", 1.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "fix_job_slots",
+        page: Page::Fixes,
+        label: "Overloaded processor",
+        about: "No crash (+0x8f67e7) when the processor falls behind: the game gets more slots for its work, and waits when all are taken. Takes effect at the next start.",
+        target: Target::Switch("LNX_JOB_SLOTS", &["0", "1"], "on"),
+        choices: &[c("off", 0.0), c("on", 1.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "fix_object_list",
+        page: Page::Fixes,
+        label: "Too many objects",
+        about: "Objects past what the game has room for are left out of that frame. Without this the game crashes. Takes effect at the next start.",
+        target: Target::Switch("LNX_OBJECT_LIST", &["0", "1"], "on"),
+        choices: &[c("off", 0.0), c("on", 1.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "fix_title_search",
+        page: Page::Fixes,
+        label: "Title screen crash",
+        about: "A file the game does not find in its tables no longer crashes the title screen on some PCs. Takes effect at the next start.",
+        target: Target::Switch("LNX_TITLE_SEARCH", &["0", "1"], "on"),
+        choices: &[c("off", 0.0), c("on", 1.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "fix_vehicle_list",
+        page: Page::Fixes,
+        label: "Vehicle freeze",
+        about: "A broken list of the vehicles' memory is no longer walked for ever. At worst part of a vehicle is missing for a moment. Takes effect at the next start.",
+        target: Target::Switch("LNX_VEHICLE_LIST", &["0", "1"], "on"),
+        choices: &[c("off", 0.0), c("on", 1.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "fix_interiors",
+        page: Page::Fixes,
+        label: "Unloaded interiors",
+        about: "An interior that is not loaded yet is passed over. Without this the game can crash near buildings. Takes effect at the next start.",
+        target: Target::Switch("LNX_INTERIOR_GUARD", &["0", "1"], "on"),
+        choices: &[c("off", 0.0), c("on", 1.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "fix_body_parts",
+        page: Page::Fixes,
+        label: "Missing body parts",
+        about: "A person or object with a part missing no longer crashes the game. Takes effect at the next start.",
+        target: Target::Switch("LNX_PART_GUARD", &["0", "1"], "on"),
+        choices: &[c("off", 0.0), c("on", 1.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "fix_mission_waits",
+        page: Page::Fixes,
+        label: "Mission waits",
+        about: "Without a frame limit the game tells its missions it runs at 1,000 FPS, and some then wait far too long. They now hear 60. Takes effect at the next start.",
+        target: Target::Switch("LNX_MISSION_WAITS", &["0", "1"], "on"),
+        choices: &[c("off", 0.0), c("on", 1.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "fix_phone_photo",
+        page: Page::Fixes,
+        label: "Phone photos without white veil",
+        about: "A phone photo is taken once the flash has faded. Above 30 FPS photos came out too white. Takes effect at the next start.",
+        target: Target::Switch("LNX_PHONE_PHOTO", &["0", "1"], "on"),
+        choices: &[c("off", 0.0), c("on", 1.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "fix_phone_light",
+        page: Page::Fixes,
+        label: "Steady brightness with the phone",
+        about: "The picture no longer jumps brighter or darker as the phone comes up or goes away. Takes effect at the next start.",
+        target: Target::Switch("LNX_PHONE_LIGHT", &["0", "1"], "on"),
+        choices: &[c("off", 0.0), c("on", 1.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "fix_water_glass",
+        page: Page::Fixes,
+        label: "Clear glass under water",
+        about: "Glass seen with the camera under water shows what is behind it, not black. Takes effect at the next start.",
+        target: Target::Switch("LNX_WATER_GLASS", &["0", "1"], "on"),
+        choices: &[c("off", 0.0), c("on", 1.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "fix_crash_close",
+        page: Page::Fixes,
+        label: "Close after a crash",
+        about: "A crashed game closes by itself after its report, at the latest 15 seconds later. Without this it can stay open, not responding. Takes effect at the next start.",
+        target: Target::Switch("LNX_CRASH_CLOSE", &["0", "15"], "on"),
+        choices: &[c("off", 0.0), c("on", 1.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
         key: "fix_backbuffer_tag",
         page: Page::Fixes,
         label: "Frame gen screen area",
@@ -1512,36 +1703,179 @@ pub const SETTINGS: &[Setting] = &[
     untested(Page::Engine, "sharpen_intensity", "Sharpening strength (adv.)", "A second sharpening strength, of the advanced part; no reader of it was found.", 0x5b4, Kind::F32, &[c("0", 0.0), c("0.25", 0.25), c("0.5", 0.5), c("0.75", 0.75), c("1", 1.0), c("1.25", 1.25), c("1.5", 1.5), c("2", 2.0)], When::Now),
 ];
 
-/// `LNX_FPS_MODE`: the part of the people and of the cars kept (`None`: the
-/// mode is off).
-pub fn fps_factors(asked: Option<&str>) -> Option<(f32, f32)> {
+/// The share of the title's people and cars FPS mode keeps. Parked cars go
+/// first: they are drawn like any other and a street misses them least.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FpsFactors {
+    pub people: f32,
+    pub traffic: f32,
+    pub parked: f32,
+}
+
+/// What FPS mode's `custom` takes from the player's sliders, as parts of 1.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FpsCustom {
+    distance: f64,
+    people: f32,
+    traffic: f32,
+    parked: f32,
+}
+
+/// The sliders' variables, read with `read`: a percentage, `on`'s own where one is not set.
+pub fn fps_custom(read: impl Fn(&str) -> Option<String>) -> FpsCustom {
+    let part = |name: &str, least: u32, start: u32| {
+        let asked = read(name).and_then(|v| v.trim().trim_end_matches('%').parse::<u32>().ok());
+        f64::from(asked.unwrap_or(start).clamp(least, 100)) / 100.0
+    };
+    FpsCustom {
+        distance: part("LNX_FPS_DISTANCE", 50, 80),
+        people: part("LNX_FPS_PEOPLE", 10, 60) as f32,
+        traffic: part("LNX_FPS_TRAFFIC", 10, 55) as f32,
+        parked: part("LNX_FPS_PARKED", 10, 40) as f32,
+    }
+}
+
+/// `LNX_FPS_MODE` as asked: `1` on, `2` max, `3` custom.
+fn fps_level(asked: Option<&str>) -> Option<u8> {
     match asked.map(str::trim) {
-        Some("1") => Some((0.6, 0.6)),
-        Some("2") => Some((0.35, 0.4)),
+        Some("1") => Some(1),
+        Some("2") => Some(2),
+        Some("3") => Some(3),
+        _ => None,
+    }
+}
+
+/// People and cars under FPS mode, `None` while it is off.
+pub fn fps_factors(asked: Option<&str>, custom: FpsCustom) -> Option<FpsFactors> {
+    Some(match fps_level(asked)? {
+        1 => FpsFactors { people: 0.6, traffic: 0.55, parked: 0.4 },
+        3 => FpsFactors { people: custom.people, traffic: custom.traffic, parked: custom.parked },
+        _ => FpsFactors { people: 0.35, traffic: 0.35, parked: 0.2 },
+    })
+}
+
+/// The draw distance `key` under FPS mode, from `base` (what is chosen, else
+/// the title's own): 80 % of it when on, 65 % at max. Object detail is not
+/// taken below half, where far things start to pop.
+pub fn fps_distance(asked: Option<&str>, key: &str, base: f64, custom: FpsCustom) -> Option<f64> {
+    let share = match fps_level(asked)? {
+        1 => 0.8,
+        2 => 0.65,
+        _ => custom.distance,
+    };
+    match key {
+        "lod_scale" => Some((base * share).max(base.min(0.5))),
+        "grass_lod" => Some(base * share),
         _ => None,
     }
 }
 
 /// The value FPS mode gives the title's option `key`, while the settings file
-/// leaves it at default.
-pub fn fps_option(key: &str) -> Option<f64> {
+/// leaves it at default. Max also takes work off the graphics card.
+pub fn fps_option(asked: Option<&str>, key: &str) -> Option<f64> {
+    let max = fps_level(asked)? == 2;
     match key {
         "local_shadow_quality" | "reflection_quality" | "mirror_quality" => Some(0.0),
-        "small_cull_threshold" => Some(1.0),
+        "small_cull_threshold" => Some(if max { 2.0 } else { 1.0 }),
+        "volumetrics_quality" | "volumetrics_lighting_quality" | "tessellation" | "tree_tessellation_enabled" if max => Some(0.0),
         _ => None,
     }
 }
 
 #[cfg(test)]
 mod fps_tests {
+    use super::{Target, fps_custom};
+    use super::{FpsFactors, SETTINGS, fps_distance, fps_factors, fps_option};
+
     #[test]
     fn fps_mode_follows_the_switch() {
-        use super::{fps_factors, fps_option};
-        assert_eq!(fps_factors(None), None);
-        assert_eq!(fps_factors(Some("0")), None);
-        assert_eq!(fps_factors(Some("1")), Some((0.6, 0.6)));
-        assert_eq!(fps_factors(Some(" 2 ")), Some((0.35, 0.4)));
-        assert_eq!(fps_option("mirror_quality"), Some(0.0));
-        assert_eq!(fps_option("tree_quality"), None);
+        assert_eq!(fps_factors(None, fps_custom(|_| None)), None);
+        assert_eq!(fps_factors(Some("0"), fps_custom(|_| None)), None);
+        assert_eq!(fps_factors(Some("1"), fps_custom(|_| None)), Some(FpsFactors { people: 0.6, traffic: 0.55, parked: 0.4 }));
+        assert_eq!(fps_factors(Some(" 2 "), fps_custom(|_| None)), Some(FpsFactors { people: 0.35, traffic: 0.35, parked: 0.2 }));
+    }
+
+    #[test]
+    fn fps_mode_takes_a_share_of_the_draw_distances() {
+        assert_eq!(fps_distance(Some("1"), "lod_scale", 1.0, fps_custom(|_| None)), Some(0.8));
+        assert_eq!(fps_distance(Some("1"), "grass_lod", 1.0, fps_custom(|_| None)), Some(0.8));
+        assert_eq!(fps_distance(Some("2"), "lod_scale", 1.0, fps_custom(|_| None)), Some(0.65));
+        // Of what was chosen, not in place of it.
+        assert_eq!(fps_distance(Some("1"), "lod_scale", 2.0, fps_custom(|_| None)), Some(1.6));
+        // Object detail is not taken below half, nor raised where it is already lower.
+        assert_eq!(fps_distance(Some("2"), "lod_scale", 0.6, fps_custom(|_| None)), Some(0.5));
+        assert_eq!(fps_distance(Some("2"), "lod_scale", 0.25, fps_custom(|_| None)), Some(0.25));
+        assert_eq!(fps_distance(None, "lod_scale", 1.0, fps_custom(|_| None)), None);
+        assert_eq!(fps_distance(Some("1"), "tree_quality", 1.0, fps_custom(|_| None)), None);
+    }
+
+    #[test]
+    fn max_also_saves_graphics_card_work() {
+        assert_eq!(fps_option(None, "mirror_quality"), None);
+        assert_eq!(fps_option(Some("1"), "mirror_quality"), Some(0.0));
+        assert_eq!(fps_option(Some("1"), "small_cull_threshold"), Some(1.0));
+        assert_eq!(fps_option(Some("2"), "small_cull_threshold"), Some(2.0));
+        for key in ["volumetrics_quality", "volumetrics_lighting_quality", "tessellation", "tree_tessellation_enabled"] {
+            assert!(SETTINGS.iter().any(|s| s.key == key), "there is no option {key}");
+            assert_eq!(fps_option(Some("1"), key), None, "{key}");
+            assert_eq!(fps_option(Some("2"), key), Some(0.0), "{key}");
+        }
+    }
+
+    #[test]
+    fn fps_mode_is_on_unless_turned_off() {
+        let s = SETTINGS.iter().find(|s| s.key == "fps_mode").unwrap();
+        let super::Target::Switch(_, _, from) = s.target else { panic!("not a switch") };
+        assert_eq!(from, "on");
+    }
+
+    #[test]
+    fn custom_takes_the_players_amounts_and_starts_like_on() {
+        let none = |_: &str| None;
+        let start = fps_custom(none);
+        assert_eq!(fps_factors(Some("3"), start), fps_factors(Some("1"), start));
+        assert_eq!(fps_distance(Some("3"), "lod_scale", 1.0, start), Some(0.8));
+        for key in ["local_shadow_quality", "small_cull_threshold", "tessellation"] {
+            assert_eq!(fps_option(Some("3"), key), fps_option(Some("1"), key), "{key}");
+        }
+        let mine = fps_custom(|name| {
+            Some(match name { "LNX_FPS_DISTANCE" => "70", "LNX_FPS_TRAFFIC" => "100", "LNX_FPS_PARKED" => "25%", "LNX_FPS_PEOPLE" => "1000", _ => return None }.to_owned())
+        });
+        assert_eq!(fps_factors(Some("3"), mine), Some(FpsFactors { people: 1.0, traffic: 1.0, parked: 0.25 }));
+        assert_eq!(fps_distance(Some("3"), "grass_lod", 2.0, mine), Some(1.4));
+        assert_eq!(fps_factors(Some("1"), mine), fps_factors(Some("1"), start), "on takes no amounts of the player's");
+    }
+
+    #[test]
+    fn custom_amounts_are_sliders_in_the_settings() {
+        for (key, var, shown) in [("fps_distance", "LNX_FPS_DISTANCE", "80%"), ("fps_traffic", "LNX_FPS_TRAFFIC", "55%"), ("fps_parked", "LNX_FPS_PARKED", "40%"), ("fps_people", "LNX_FPS_PEOPLE", "60%")] {
+            let s = SETTINGS.iter().find(|s| s.key == key).expect(key);
+            let Target::Switch(of, values, from) = s.target else { panic!("{key}") };
+            assert_eq!((of, from), (var, shown));
+            // Over 40 choices are drawn as a slider, in F10 and in the launcher.
+            assert!(s.choices.len() > 40, "{key}");
+            for (i, choice) in s.choices.iter().enumerate() {
+                assert_eq!((choice.value as usize, format!("{}%", values[i])), (i, choice.text.to_owned()), "{key}");
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod dlss_model_tests {
+    use super::{SETTINGS, Target};
+
+    #[test]
+    fn the_dlss_model_is_auto_unless_picked_and_old_picks_keep_their_meaning() {
+        let s = SETTINGS.iter().find(|s| s.key == "dlss_model").unwrap();
+        let Target::Switch(var, values, from) = s.target else { panic!("not a switch") };
+        assert_eq!((var, from), ("LARP_DLSS_PRESET", "auto"));
+        // A pick is saved as its number: these four must stay what they were.
+        for (text, number) in [("M", 0), ("K", 1), ("J", 2), ("L", 3), ("auto", 4)] {
+            let choice = s.choices.iter().find(|c| c.text == text).unwrap();
+            assert_eq!(choice.value as usize, number, "{text}");
+            assert_eq!(values[number], text);
+        }
+        assert_eq!(s.choices[0].text, "auto", "offered first");
     }
 }

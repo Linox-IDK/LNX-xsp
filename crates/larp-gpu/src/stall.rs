@@ -295,6 +295,7 @@ pub fn exit_summaries() {
     if DONE.swap(true, Relaxed) {
         return;
     }
+    crate::fpsrun::summary();
     let fns = EXIT_FNS.lock().unwrap_or_else(|e| e.into_inner()).clone();
     for f in fns {
         let _ = std::panic::catch_unwind(f);

@@ -236,7 +236,7 @@ pub const USER_GROUP_BASE: u32 = 0x104;
 /// (`sites::USER_RTAS` takes 0x105 to 0x108.)
 pub const USER_QUAD_MASK: u32 = 0x109;
 /// `RootType::Other` code of a user-data dword the host sets to 0. Every
-/// other user-data read adds it to its row (`lower.rs` `user_at`), so the
+/// other user-data read adds it to its row (`lower/inputs.rs` `user_at`), so the
 /// row is one the driver cannot know: NVIDIA drivers return stale root
 /// constants in some pixel programs of mesh-shader pipelines otherwise
 /// (objects drawn black or flashing; larp #433, #2811, by cafeoh).
@@ -484,6 +484,11 @@ impl Shader {
         let g = self.m.global("lds", arr, 3);
         self.lds = Some(g);
         g
+    }
+
+    /// The thread-group shared memory, if the program has any use of it yet.
+    pub fn lds_made(&self) -> Option<V> {
+        self.lds
     }
 
     /// Calls `dx.op.<name>` (class and overload) with `opcode` and `args`.

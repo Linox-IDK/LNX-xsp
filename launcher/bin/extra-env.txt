@@ -29,5 +29,9 @@ LARP_DYNAMIC_VRAM=0
 
 # LNX-xsp 1.2.0: texture memory in 32 MB blocks, also with tight packing (less half-empty memory on 8 GB cards)
 LNX_TEX_BLOCK_MB=32
+# The graphics card rearranges large streamed textures instead of the processor (experimental, less processor work while driving fast)
+#LNX_CARD_DETILE=1
 # DLSS 5 Neural Rendering (RTX 50, experimental): turn on in F10 > Upscaling, or remove the # below
 #LNX_DLSS_NR=1
+# DLSS 5 a second time over its own result (experimental, much heavier, for 12 GB or more)
+#LNX_DLSS_NR_LAYERS=2

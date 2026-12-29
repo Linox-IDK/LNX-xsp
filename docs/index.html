@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LNX-xsp: Xbox Series games on your Windows PC</title>
+<meta name="description" content="A free, open source compatibility layer that runs your own copy of a supported Xbox Series game on Windows, with its own launcher.">
+<meta property="og:title" content="LNX-xsp: Xbox Series games on your Windows PC">
+<meta property="og:description" content="A free, open source compatibility layer that runs your own copy of a supported Xbox Series game on Windows, with its own launcher.">
+<meta property="og:image" content="https://linox-idk.github.io/LNX-xsp/site/img/card.png">
+<meta property="og:url" content="https://linox-idk.github.io/LNX-xsp/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0b0a0e">
+<link rel="icon" href="site/img/icon.png">
+<link rel="preload" href="site/fonts/bodoni-moda-800.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site/style.css">
+<script src="site/site.js" defer></script>
+</head>
+<body>
+<header class="top wrap">
+  <a class="mark" href="./">LNX-XSP</a>
+  <nav class="pages" aria-label="Pages">
+    <a href="./" aria-current="page">Home</a>
+    <a href="performance.html">Performance</a>
+    <a href="changelog.html">Changelog</a>
+    <a href="tutorial.html">Tutorial</a>
+  </nav>
+  <nav class="out" aria-label="Elsewhere">
+    <a href="https://discord.gg/sogatech">Discord</a>
+    <a href="https://ko-fi.com/lnxidk">Ko-fi</a>
+    <a href="https://github.com/Linox-IDK/LNX-xsp">GitHub</a>
+  </nav>
+</header>
+
+<main>
+<section class="hero">
+  <div class="wrap">
+    <h1 class="name" aria-label="LNX-xsp">
+      <span class="half over" aria-hidden="true">LNX-XSP</span>
+      <span class="half under" aria-hidden="true">LNX-XSP</span>
+      <span class="blade" aria-hidden="true"><i></i></span>
+    </h1>
+    <p class="pitch">Run your own copy of a supported Xbox Series game on your Windows PC.</p>
+    <div class="actions">
+      <a class="cut" id="download" href="https://github.com/Linox-IDK/LNX-xsp/releases/latest">Download for Windows</a>
+      <a class="quiet" href="#run">Check your PC first</a>
+    </div>
+    <p class="note" id="version">Free and open source. The download is on GitHub.</p>
+    <div class="extra">
+      <a href="#downloads" id="hero-count">1,123 downloads so far</a>
+      <details class="share">
+        <summary>Share</summary>
+        <div class="share-list">
+          <button type="button" id="share-app" hidden>Share with an app</button>
+          <button type="button" id="share-copy" hidden>Copy link</button>
+          <a href="mailto:?subject=LNX-xsp&amp;body=https%3A%2F%2Flinox-idk.github.io%2FLNX-xsp%2F">Email it to my PC</a>
+          <a href="https://wa.me/?text=https%3A%2F%2Flinox-idk.github.io%2FLNX-xsp%2F">WhatsApp</a>
+          <a href="https://t.me/share/url?url=https%3A%2F%2Flinox-idk.github.io%2FLNX-xsp%2F&amp;text=LNX-xsp">Telegram</a>
+          <a href="https://twitter.com/intent/tweet?url=https%3A%2F%2Flinox-idk.github.io%2FLNX-xsp%2F&amp;text=LNX-xsp">X</a>
+          <a href="https://www.reddit.com/submit?url=https%3A%2F%2Flinox-idk.github.io%2FLNX-xsp%2F&amp;title=LNX-xsp">Reddit</a>
+        </div>
+      </details>
+    </div>
+  </div>
+</section>
+
+<section class="wrap" id="run">
+  <h2>Will it run on your PC?</h2>
+  <p>Pick your graphics card.</p>
+  <div class="seg" role="group" aria-label="Your graphics card">
+    <button type="button" aria-pressed="false" data-card="rtx">GeForce RTX</button>
+    <button type="button" aria-pressed="false" data-card="gtx">GeForce GTX</button>
+    <button type="button" aria-pressed="false" data-card="other">AMD or Intel</button>
+  </div>
+  <div class="verdict" aria-live="polite">
+    <p data-for="none">The answer shows here.</p>
+    <div data-for="rtx" hidden>
+      <p class="yes">Yes, with an RTX 20 series card or newer.</p>
+      <p>See <a href="performance.html">Performance</a> for the numbers from the test PC.</p>
+    </div>
+    <div data-for="gtx" hidden>
+      <p class="no">No. GTX cards are not supported.</p>
+      <p>They have no ray tracing hardware. Expect crashes, a black screen or very low FPS.</p>
+    </div>
+    <div data-for="other" hidden>
+      <p class="maybe">Not known.</p>
+      <p>Only NVIDIA RTX has been tested. AMD and Intel cards may or may not work.</p>
+    </div>
+  </div>
+  <p class="next">You also need Windows 10 or 11 and your own game files. <a href="tutorial.html#need">See everything you need and how to start</a></p>
+</section>
+
+<section class="wrap" id="launcher">
+  <h2>Everything is in one launcher</h2>
+  <p>Settings, presets for your card, keys, PC checks and problem reports. No script files to run.</p>
+  <div class="seg" role="group" aria-label="Launcher page shown">
+    <button type="button" aria-pressed="true" data-shot="play">Play</button>
+    <button type="button" aria-pressed="false" data-shot="settings">Settings</button>
+    <button type="button" aria-pressed="false" data-shot="presets">Presets</button>
+    <button type="button" aria-pressed="false" data-shot="controls">Controls</button>
+  </div>
+  <figure>
+      <picture>
+        <source id="shot-phone" media="(max-width: 600px)" srcset="site/img/phone-play.webp" width="880" height="1200">
+        <img id="shot" src="site/img/play.webp" width="1770" height="1080" alt="The launcher's Play page: the Play button, console, resolution and frame cap">
+      </picture>
+    <figcaption>The launcher in LNX-xsp 2.1.1, with an example PC.</figcaption>
+  </figure>
+</section>
+
+<section class="wrap" id="downloads">
+  <h2>Downloads</h2>
+  <p class="total"><b id="total">1,123</b> downloads since the first release.</p>
+  <table>
+    <thead><tr><th scope="col">Version</th><th scope="col">Released</th><th scope="col">Downloads</th></tr></thead>
+    <tbody id="rows">
+      <tr><th scope="row">2.1.1</th><td>26 Dec 2026</td><td>26</td></tr>
+      <tr><th scope="row">2.1.0 <small>removed, it did not start</small></th><td>26 Dec 2026</td><td>17</td></tr>
+      <tr><th scope="row">1.2.0</th><td>15 Dec 2026</td><td>180</td></tr>
+      <tr><th scope="row">1.1.0 <small>pre-release</small></th><td>15 Dec 2026</td><td>85</td></tr>
+      <tr><th scope="row">1.0.5</th><td>14 Dec 2026</td><td>192</td></tr>
+      <tr><th scope="row">1.0.41</th><td>13 Dec 2026</td><td>149</td></tr>
+      <tr><th scope="row">1.0.4</th><td>13 Dec 2026</td><td>142</td></tr>
+      <tr><th scope="row">1.0.3</th><td>11 Dec 2026</td><td>202</td></tr>
+      <tr><th scope="row">1.0.2</th><td>11 Dec 2026</td><td>130</td></tr>
+    </tbody>
+  </table>
+  <p class="dim after" id="count-note">Counted on 27 Dec 2026. These are downloads of each version's zip, not people.</p>
+</section>
+</main>
+
+<footer class="wrap">
+  <p class="official">The only official download is the <a href="https://github.com/Linox-IDK/LNX-xsp/releases">releases page on GitHub</a>. LNX-xsp is made by Linox (GitHub: Linox-IDK, Discord: reubeuparterre). Anyone else who says they made or own this port is lying.</p>
+  <p class="links">
+    <a href="https://discord.gg/sogatech">Discord</a>
+    <a href="https://ko-fi.com/lnxidk">Support on Ko-fi</a>
+    <a href="changelog.html">What's new</a>
+    <a href="https://github.com/Linox-IDK/LNX-xsp/blob/main/docs/TUTORIAL.md">Developer guide</a>
+    <a href="https://github.com/Linox-IDK/LNX-xsp/blob/main/docs/CREDITS.md">Credits</a>
+  </p>
+  <p class="legal">A fork of Gimzzy Larp with fixes from other larp-based projects, under <a href="https://github.com/Linox-IDK/LNX-xsp/blob/main/LICENSE">GPL-3.0-or-later</a>. No game files or assets are distributed. Not affiliated with or endorsed by the game's publisher, Microsoft, NVIDIA, AMD or Intel.</p>
+</footer>
+</body>
+</html>

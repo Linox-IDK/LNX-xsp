@@ -562,7 +562,8 @@ pub fn discard_mouse() {
     }
 }
 
-/// Called from `bogdy-hle::mouselook` when `LookInputBlock` locks or unlocks camera look.
+/// For when the title locks camera look (a cutscene, a minigame). Not called in LNX-xsp yet:
+/// the look block's lock fields need checking in the game first.
 #[inline]
 pub fn set_look_locked(locked: bool) {
     if BLOCK_LOCKED.swap(locked, Ordering::AcqRel) != locked {
@@ -1302,10 +1303,15 @@ unsafe impl Send for NgxLatewarpState {}
 
 impl NgxLatewarpState {
     fn new() -> Option<Self> {
+        // Asked once: without a line here the switch does nothing and says nothing.
         if latewarp_dll_path().is_none() {
+            tracing::warn!("frame warp: nvngx_latewarp.dll is not beside the program or in its dlss or streamline folder; nothing is warped");
             return None;
         }
-        let ngx = crate::dlss::ngx()?;
+        let Some(ngx) = crate::dlss::ngx() else {
+            tracing::warn!("frame warp: NVIDIA's NGX did not start (see the DLSS line at the start); nothing is warped");
+            return None;
+        };
         let _guard = crate::dlss::lock();
         let mut params = std::ptr::null_mut();
         // SAFETY: NGX core export, writes valid parameter block pointer.

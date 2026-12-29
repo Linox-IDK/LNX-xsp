@@ -164,6 +164,9 @@ extern "system" fn open_file(_: Factory, path: *const u16, iid: *const Guid, out
     // SAFETY: a handle we just opened and nobody else owns.
     let file = unsafe { std::fs::File::from_raw_handle(handle) };
     let id = store::FileId::of(&name, &file);
+    if let Some(id) = &id {
+        store::opened(id);
+    }
     let file = Instance::create(Object::new("dstorage file", &FILE_VTABLE), File::new(file, id, name.into()));
     put(out, file)
 }

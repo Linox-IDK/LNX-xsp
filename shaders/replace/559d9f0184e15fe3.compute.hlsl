@@ -755,13 +755,13 @@ void comp_main()
                         uint _814 = min(asuint(asfloat(_47.Load<uint>((min((((_120 + 992u) >> 5u) << 2u), 2147483584u) >> 2u) * 4 + 0))), 999999u);
                         uint _815 = _797 * 32u;
                         uint _818 = min(_815, 2147483584u) >> 2u;
-                        float3 _829 = asfloat(uint3(heap_srv_raw(_814).Load<uint>(shifted(_814, _818 * 4 + 0)), heap_srv_raw(_814).Load<uint>(shifted(_814, (_818 + 1u) * 4 + 0)), heap_srv_raw(_814).Load<uint>(shifted(_814, (_818 + 2u) * 4 + 0))));
+                        float3 _829 = asfloat(heap_srv_raw(_814).Load3(shifted(_814, _818 * 4u)));
                         float _830 = _829.x;
                         float _831 = _829.y;
                         float _832 = _829.z;
                         uint _833 = asuint(_832);
                         uint _836 = min((_815 + 12u), 2147483584u) >> 2u;
-                        float3 _846 = asfloat(uint3(heap_srv_raw(_814).Load<uint>(shifted(_814, _836 * 4 + 0)), heap_srv_raw(_814).Load<uint>(shifted(_814, (_836 + 1u) * 4 + 0)), heap_srv_raw(_814).Load<uint>(shifted(_814, (_836 + 2u) * 4 + 0))));
+                        float3 _846 = asfloat(heap_srv_raw(_814).Load3(shifted(_814, _836 * 4u)));
                         float _847 = _846.x;
                         uint _848 = asuint(_847);
                         float _849 = _846.y;
@@ -1823,14 +1823,17 @@ void comp_main()
                 float rq_t = 0.0f;
                 if ((0.0f < rq_tmax) && !any(isnan(rq_origin)) && !any(isnan(rq_direction)))
                 {
-                    RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq;
+                    RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
                     RayDesc rq_ray = { rq_origin, 0.0f, rq_direction, rq_tmax };
-                    rq.TraceRayInline(scene, RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0xC0u, rq_ray);
+                    rq.TraceRayInline(scene, RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xC0u, rq_ray);
                     while (rq.Proceed())
                     {
                     }
                     rq_hit = rq.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
-                    rq_t = rq.CommittedRayT();
+                    if (rq_hit)
+                    {
+                        rq_t = rq.CommittedRayT();
+                    }
                 }
                 uint _5017 = rq_hit ? asuint(rq_t) : _2224;
                 uint _5018 = rq_hit ? 1u : 0u;

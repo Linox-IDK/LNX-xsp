@@ -76,7 +76,7 @@ pub const LOADS: u32 = 16;
 pub const FIXED: u32 = 64;
 /// Not a pass over the module: the lowering of a first-lane read in a
 /// wave64 program run as two host waves skips the exchange that asks which
-/// half has a lane where every lane is in EXEC (`lower.rs`,
+/// half has a lane where every lane is in EXEC (`lower/vector.rs`,
 /// `v_readfirstlane_b32`).
 pub const FIRST: u32 = 32;
 /// Unsigned address bounds and integer cast chains.
@@ -795,7 +795,7 @@ impl Module {
         }
     }
 
-    fn barrier_mode(&self, inst_idx: u32) -> Option<u32> {
+    pub(super) fn barrier_mode(&self, inst_idx: u32) -> Option<u32> {
         let Op::Call(f, args) = &self.insts[inst_idx as usize].op else {
             return None;
         };
@@ -3357,7 +3357,7 @@ impl Module {
     }
 
     /// What kind of instruction `i` is for merging.
-    fn class(&self, effects: &[Effect], i: u32) -> Effect {
+    pub(super) fn class(&self, effects: &[Effect], i: u32) -> Effect {
         match &self.insts[i as usize].op {
             Op::Bin(..)
             | Op::Cast(..)
@@ -3381,8 +3381,10 @@ impl Module {
             }
             Op::Store(..) | Op::AtomicRmw(..) | Op::CmpXchg(..) => Effect::Writes,
             Op::Phi(_) => Effect::Lanes,
-            Op::Call(f, _) => {
-                if self.is_host_table_read(i) {
+            Op::Call(f, args) => {
+                if self.is_derivative(*f, args) {
+                    Effect::Lanes
+                } else if self.is_host_table_read(i) {
                     Effect::Pure
                 } else {
                     effects
@@ -3392,6 +3394,15 @@ impl Module {
                 }
             }
         }
+    }
+
+    /// Whether a call of function `f` takes a derivative (`dx.op.unary` 83 to 86: coarse and
+    /// fine, x and y): the difference to the neighbouring pixel, so its result depends on
+    /// which pixels of the quad run it. It shares its function with plain arithmetic, so only
+    /// the operation number tells them apart.
+    fn is_derivative(&self, f: u32, args: &[V]) -> bool {
+        self.funcs.get(f as usize).is_some_and(|f| f.name.starts_with("dx.op.unary."))
+            && args.first().and_then(|&code| self.int_value(code)).is_some_and(|code| matches!(code, 83..=86))
     }
 
     /// Whether the program holds a store to a buffer or an atomic (texture
@@ -6005,9 +6016,6 @@ impl Module {
             Op::Call(f, args) => {
                 let name = self.funcs[*f as usize].name.as_str();
                 let short = name.strip_prefix("dx.op.").unwrap_or(name);
-                if short.starts_with("deriv") {
-                    return false;
-                }
                 if name == "dx.op.createHandleFromHeap" {
                     let non_uniform = args
                         .get(3)
@@ -6496,7 +6504,7 @@ impl Module {
                                     V::Const(c) if matches!(self.consts[c as usize].1, Const::Undef)
                                 ) || is_u(off)
                             })
-                    } else if short.starts_with("unary.")
+                    } else if (short.starts_with("unary.") && !self.is_derivative(*f, args))
                         || short.starts_with("unaryBits.")
                         || short.starts_with("binary.")
                         || short.starts_with("tertiary.")
@@ -9223,7 +9231,9 @@ mod tests {
             s.m.extract(b, first, 0);
             let ptr = s.m.global("may_alias", s.t.i32, 3);
             match hazard {
-                0 => s.m.store(b, ptr, four),
+                0 => {
+                    s.m.store(b, ptr, four);
+                }
                 1 => {
                     s.m.atomic(b, super::super::Rmw::Add, ptr, four);
                 }
@@ -10696,6 +10706,58 @@ mod pr3145_tests {
             .unwrap();
         assert_eq!(m.int_k(heap_args[1]), Some((32, 75)));
         assert_eq!(m.int_k(heap_args[3]), Some((1, 0)));
+    }
+
+    /// A derivative compares a pixel with its neighbours, so its result depends on which of
+    /// them run it: it stays in its loop, and one block's never stands in for another's.
+    #[test]
+    fn a_derivative_stays_where_the_program_takes_it() {
+        for opcode in [83, 84, 85, 86] {
+            let Kit { mut m, b: pre, writes, .. } = kit();
+            let (i32t, f32t) = (m.int(32), m.float());
+            let unary_ty = m.func_ty(f32t, vec![i32t, f32t]);
+            let unary = m.function("dx.op.unary.f32", unary_ty, Some(Attr::ReadNone), false);
+            let input_ty = m.func_ty(f32t, vec![i32t]);
+            let input = m.function("dx.op.loadInput.f32", input_ty, Some(Attr::ReadNone), false);
+            let (hdr, exit) = (m.new_block(), m.new_block());
+            let (zero, one, limit) = (m.i32(0), m.i32(1), m.i32(4));
+            let (deriv, sqrt) = (m.i32(opcode), m.i32(24));
+            let x = m.call(pre, input, vec![zero]);
+            let before = m.call(pre, unary, vec![deriv, x]);
+            let before = m.cast(pre, Cast::Bitcast, before, i32t);
+            m.call(pre, writes, vec![zero, before]);
+            m.terminate(pre, Term::Br(hdr));
+            let iv = m.phi(hdr, i32t);
+            // (the same operand twice in one block: one is enough)
+            let d = m.call(hdr, unary, vec![deriv, x]);
+            let again = m.call(hdr, unary, vec![deriv, x]);
+            let root = m.call(hdr, unary, vec![sqrt, x]);
+            for v in [d, again, root] {
+                let bits = m.cast(hdr, Cast::Bitcast, v, i32t);
+                m.call(hdr, writes, vec![iv, bits]);
+            }
+            let next = m.bin(hdr, Bin::Add, iv, one);
+            m.set_phi(iv, vec![(zero, pre), (next, hdr)]);
+            let more = m.cmp(hdr, pred::IULT, next, limit);
+            m.terminate(hdr, Term::CondBr(more, hdr, exit));
+            m.terminate(exit, Term::Ret);
+
+            m.optimise(ALL);
+
+            let count = |b: usize, code: u32| {
+                m.blocks[b]
+                    .body
+                    .iter()
+                    .filter(|&&i| match &m.insts[i as usize].op {
+                        Op::Call(f, args) => m.funcs[*f as usize].name.starts_with("dx.op.unary") && m.int_value(args[0]) == Some(i64::from(code)),
+                        _ => false,
+                    })
+                    .count()
+            };
+            assert_eq!((count(pre, opcode), count(hdr, opcode)), (1, 1), "derivative {opcode}");
+            // (arithmetic still leaves the loop)
+            assert_eq!((count(pre, 24), count(hdr, 24)), (1, 0));
+        }
     }
 
     #[test]

@@ -786,10 +786,7 @@ unsafe extern "C" fn left(rax: u64, slot: *mut u64) {
     let Some(f) = OPEN.try_with(|o| o.try_borrow_mut().ok().and_then(|mut v| v.pop())).ok().flatten() else {
         // Never expected (every entry pushed one): nowhere to go back to.
         UNPAIRED.fetch_add(1, Relaxed);
-        let text = "recset check: a return reached the stub with no open operation on this thread (unpaired returns 1); ending the process";
-        eprintln!("{text}");
-        tracing::error!("{text}");
-        std::process::abort();
+        larp_loader::stop("recset check: a return reached the stub with no open operation on this thread (unpaired returns 1)");
     };
     // SAFETY: the stub's slot for the return address.
     unsafe { *slot = f.ret };

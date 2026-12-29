@@ -538,6 +538,46 @@ pub(crate) fn bound_split(list: &HostList, src: (&ID3D12Resource, u64)) -> Optio
     clamp_into_at(list, c, (&dst, at), budget, src, None, spec, IN_PARTS).then_some((dst, at))
 }
 
+/// The clamp of one dispatch record, not in parts, into a place of `list`'s
+/// scratch buffer. See [`capped`].
+pub(crate) fn bound_one(list: &HostList, src: (&ID3D12Resource, u64)) -> Option<(ID3D12Resource, u64)> {
+    let spec = (2, 12, 1);
+    validate_layout(spec, src.1, None)?;
+    let (c, budget) = (clamp()?, list.budget()?);
+    let (dst, at) = list.indirect_slot(PART_BYTES)?;
+    clamp_into_at(list, c, (&dst, at), budget, src, None, spec, 0).then_some((dst, at))
+}
+
+/// `ptfx_CS_PreRenderViewportSprite`, which prepares the sprites of particle
+/// effects. In an explosion it can be asked for more groups than the card
+/// gets through before Windows resets it, so its dispatches are held to the
+/// clamp's limits, direct ones included. Found by the Vodka Continued
+/// project (their issue 17).
+const PARTICLES: &str = "186de5778eb555c8";
+/// The most groups of one dispatch (`GROUPS` in [`SOURCE`]).
+const MOST_GROUPS: u64 = 1 << 20;
+
+/// Whether dispatches of program `hash` are held to the limits, while the
+/// cap is `on`.
+pub(crate) fn capped(hash: &str, on: bool) -> bool {
+    on && hash == PARTICLES
+}
+
+/// `LNX_PARTICLE_CAP`: on unless `0`.
+pub(crate) fn cap_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("LNX_PARTICLE_CAP").is_ok_and(|v| v.trim() == "0"))
+}
+
+/// What the clamp makes of an indirect record, for a direct dispatch: at
+/// most [`PART`] groups a dimension, and none at all past [`MOST_GROUPS`].
+pub(crate) fn cap(groups: [u32; 3]) -> [u32; 3] {
+    let groups = groups.map(|n| n.min(PART));
+    // Three numbers of 16 bits: the product fits.
+    let all: u64 = groups.into_iter().map(u64::from).product();
+    if all > MOST_GROUPS { [0; 3] } else { groups }
+}
+
 /// Bits of the clamp's `has_count`.
 const IN_PARTS: u32 = 4;
 /// The check of a record executed as made ([`record_check`]).
@@ -850,5 +890,38 @@ fn record_passes(c: &Clamp, l: &ID3D12GraphicsCommandList, budget: u64, passes: 
             l.SetComputeRootUnorderedAccessView(3, dst_gpu);
             l.Dispatch(records.div_ceil(64), 1, 1);
         }
+    }
+}
+
+/// The particle cap's tests; the card's side of it is the clamp's.
+#[cfg(test)]
+mod particle_tests {
+    use super::*;
+
+    #[test]
+    fn only_the_particle_program_is_held_and_only_while_on() {
+        assert!(capped(PARTICLES, true));
+        assert!(!capped(PARTICLES, false));
+        assert!(!capped("9a33a94e28209a2f", true));
+        assert!(!capped("", true));
+    }
+
+    #[test]
+    fn a_dispatch_within_the_limits_runs_as_asked() {
+        for kept in [[0, 1, 1], [64, 1, 1], [65_535, 1, 1], [65_535, 16, 1], [1024, 1024, 1]] {
+            assert_eq!(cap(kept), kept);
+        }
+    }
+
+    #[test]
+    fn a_dispatch_past_them_is_cut_as_the_clamp_cuts_an_indirect_one() {
+        // Each dimension first.
+        assert_eq!(cap([1 << 24, 1, 1]), [65_535, 1, 1]);
+        // Then the whole: more than 2^20 groups runs empty.
+        assert_eq!(cap([2000, 600, 1]), [0, 0, 0]);
+        assert_eq!(cap([65_535, 65_535, 1]), [0, 0, 0]);
+        assert_eq!(cap([u32::MAX; 3]), [0, 0, 0]);
+        assert!(SOURCE.contains("static const uint GROUPS = 1u << 20;"));
+        assert!(SOURCE.contains("min(given, uint3(65535u, 65535u, 65535u))"));
     }
 }

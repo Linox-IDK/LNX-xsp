@@ -1,10 +1,10 @@
 # Puts a Windows package together: a folder that starts from LNX-xsp.exe (the launcher), and its zip.
 #
-#   powershell -ExecutionPolicy Bypass -File launcher\package.ps1 -Version 1.3.0 -Runtime D:\runtime -Out D:\release
+#   powershell -ExecutionPolicy Bypass -File launcher\package.ps1 -Version 2.1.0 -Runtime D:\runtime -Out D:\release
 #
 # Before it: build the program (cargo build --release -p larp).
 # -Runtime  a folder with what comes from others and is not in this repository, laid out as in bin\:
-#           SDL3.dll, D3D12\D3D12Core.dll, dlss\, fsr\, the Visual C++ files. It is copied as it is.
+#           SDL3.dll, D3D12\D3D12Core.dll, streamline\, dlss\, fsr\, the Visual C++ files. It is copied as it is.
 # -Target   where cargo put the program (target\ in the repository, or CARGO_TARGET_DIR).
 # -Exe      the program itself, if it is not in -Target.
 # It builds the launcher, checks that nothing needed is missing and nothing private is in, and writes only to -Out.
@@ -16,6 +16,9 @@ $repo = Split-Path -Parent $from
 if (-not $Target) { $Target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $repo 'target' } }
 if (-not $Exe) { $Exe = Join-Path $Target 'release\lnx.exe' }
 if ($Version -notmatch '^[\w.-]+$') { throw "not a version: $Version" }
+# The launcher offers an update when GitHub's newest release has a higher number than the program's own.
+$own = [regex]::Match((Get-Content -Raw -LiteralPath (Join-Path $repo 'crates\larp-gpu\src\overlay.rs')), 'LNX_VERSION: &str = "([^"]+)"').Groups[1].Value
+if ($Version -match '^\d+(\.\d+)+$' -and $Version -ne $own) { throw "-Version is $Version but LNX_VERSION in crates\larp-gpu\src\overlay.rs is $own : set it and build again" }
 $name = "LNX-xsp-$Version-windows-x64"
 $pkg = Join-Path $Out $name
 if (Test-Path -LiteralPath $pkg) { throw "$pkg is there already: remove it first" }

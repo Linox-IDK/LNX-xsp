@@ -40,7 +40,7 @@ if (-not $title -or -not $titleId) { throw "no game in ${gameDir}: choose its fo
 
 # options.ini: `key = value` lines, `;` starts a comment. A key left out keeps the value below.
 $ini = Join-Path $here 'options.ini'
-$opt = @{ frame_rate = '60'; stream_budget = 'default'; recording_threads = 'default'; keyboard = 'on'; shader_wait = 'full'; ray_tracing = 'full'; graphics = 'default'; detailed_log = 'off' }
+$opt = @{ frame_rate = '60'; stream_budget = 'default'; recording_threads = 'default'; texture_disk_cache = 'default'; keyboard = 'on'; shader_wait = 'full'; ray_tracing = 'full'; graphics = 'default'; detailed_log = 'off' }
 if (Test-Path $ini) {
     foreach ($line in Get-Content $ini) {
         $t = ($line -replace '[;#].*$', '').Trim()
@@ -60,6 +60,9 @@ if ($opt['stream_budget'] -notmatch '^(default|[1-9][0-9]{0,6})$') {
 
 if ($opt['recording_threads'] -notmatch '^(default|[5-8])$') {
     throw "${ini}: recording_threads is default or 5 to 8, not $($opt['recording_threads'])"
+}
+if ($opt['texture_disk_cache'] -notmatch '^(default|off|[1-9][0-9]{0,3})$') {
+    throw "${ini}: texture_disk_cache is default, off or a number of GB (as 32), not $($opt['texture_disk_cache'])"
 }
 
 
@@ -104,6 +107,7 @@ if ($opt['recording_threads'] -ne 'default') { $env:LARP_SUBRENDER_WORKERS = $op
 # Intel Core Ultra (Arrow Lake / Meteor Lake) freeze for seconds with the default 8 recording threads: 5 fixes it
 # (a tester's report). Only when options.ini leaves recording_threads at default.
 if ($opt['recording_threads'] -eq 'default' -and (Get-CimInstance Win32_Processor | Select-Object -First 1 -ExpandProperty Name) -match 'Core\(TM\) Ultra') { if (-not $env:LARP_SUBRENDER_WORKERS) { $env:LARP_SUBRENDER_WORKERS = '5' } }
+if ($opt['texture_disk_cache'] -ne 'default') { $env:LARP_DSTORAGE_CACHE_GB = $opt['texture_disk_cache'] -replace 'off', '0' }
 if ($opt['keyboard'] -eq 'on') { $env:LARP_MNK_BINDINGS = Join-Path $bin 'bindings.ini' }
 if ($opt['shader_wait'] -eq 'skip') { $env:LARP_PIPELINE_WAIT = '0' }
 if ($opt['ray_tracing'] -in 'reduced', 'off') { $env:LARP_RAY_TRACING = $opt['ray_tracing'] }
@@ -191,6 +195,20 @@ if ($env:LARP_NO_REBAR_CHECK -ne '1') {
     catch { }
 }
 
+# The log's last lines say how the run ended, in words: the exit number alone tells a reader little.
+function Add-Ending([int]$code, [TimeSpan]$ran, [string]$meaning) {
+    $how = if ($code -eq 0) { 'the game closed normally' } elseif ($code -eq -1073741510) { 'the game''s window was closed' }
+        elseif ($code -eq 199) { 'the game closed to start again (asked in the F10 menu)' } else { 'THE GAME CRASHED or stopped with an error' }
+    $lines = @(
+        ''
+        "how it ended: $how"
+        "  ended    : $((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm:ss')) UTC, after $([int][Math]::Floor($ran.TotalMinutes)) min $($ran.Seconds) s"
+        "  exit code: $code (0x$('{0:X8}' -f $code))"
+    )
+    if ($meaning) { $lines += "  meaning  : $($meaning -replace "`n", "`n             ")" }
+    Add-Content -LiteralPath $log -Value $lines
+}
+
 # Exit code 199 is F10 > Misc > Restart now: start the game again.
 do {
     # The saves and settings, copied before each start; the last 5 copies are kept.
@@ -224,26 +242,48 @@ do {
             Select-Object -Skip 10 | Remove-Item -Force
     }
     catch { Write-Host "keeping the last log failed: $($_.Exception.Message)" -ForegroundColor Yellow }
+$since = Get-Date
 $p = Start-Process -FilePath $program -ArgumentList $args_ -NoNewWindow -PassThru `
     -RedirectStandardOutput $log -RedirectStandardError "$log.err"
 $null = $p.Handle
 $p.WaitForExit()
-Get-Content "$log.err" | Add-Content $log
-Remove-Item -LiteralPath "$log.err"
+# The program's own lines, each with its time, are the log; anything the game's code printed by
+# itself follows them. Moved, not rewritten: a detailed log can be very large.
+$printed = @(Get-Content -LiteralPath $log)
+Move-Item -LiteralPath "$log.err" -Destination $log -Force
+if ($printed.Count) { Add-Content -LiteralPath $log -Value (@('', 'printed by the game itself (no times):') + $printed) }
 Write-Host "exit $($p.ExitCode)"
     $again = $p.ExitCode -eq 199
+    $ran = (Get-Date) - $since
+    # A run that ended badly gets its last lines below, once the reason is worked out.
+    if ($p.ExitCode -in 0, 199, -1073741510) { Add-Ending $p.ExitCode $ran '' }
     if ($again) { Copy-Item -LiteralPath $log -Destination (Join-Path $logs 'play-before-restart.log') -Force; Write-Host 'restarting the game'; Start-Sleep -Seconds 2 }
 } while ($again)
 # The game died: say what the number means. (-1073741510: the window was closed.)
 if ($p.ExitCode -ne 0 -and $p.ExitCode -ne -1073741510) {
     $why = switch ($p.ExitCode) {
         -1073741819 { 'Memory access crash. Try the NVIDIA setting (Help & tools), no ultrawide mod, no overlays (Afterburner, ReShade, recorders), then a safe start.' }
-        -1073740791 { 'The graphics driver stopped the game. See Help & tools, Check this PC.' }
+        -1073740791 { 'Something in the game stopped it at once, without saying what. Close overlays (Afterburner, ReShade, recorders); if it comes back, make a report.' }
         -2147483645 { 'Stopped at start or on an internal check. Turn the ultrawide mod off, and try Series X.' }
         -2005270523 { 'The graphics card was reset (device removed). Update the driver, remove any overclock.' }
         -2005270522 { 'The graphics card hung. Update the driver, remove any overclock, lower the settings.' }
+        -1073741795 { 'This processor is too old: the game needs AVX2 (Intel 2013 or newer, any AMD Ryzen). If yours has it, make a report.' }
         -1073741515 { 'A file the game needs is missing. Unzip the whole download again.' }
         default { 'No known explanation for this number.' }
+    }
+    # LNX-xsp: two of these numbers do not say who stopped the game; the log's last lines do. The same
+    # words as in the launcher (app/src/crash.rs).
+    $end = @(Get-Content -LiteralPath $log -Tail 400 -ErrorAction SilentlyContinue)
+    if ($p.ExitCode -eq -1073740791 -and ($end -match '; ending the process|larp: unimplemented import|panicked at')) {
+        $why = 'The program hit an error of its own and stopped. This is not your PC''s fault: make a report.'
+    }
+    # That failure can take several lines.
+    $failed = $end -join "`n"
+    $at = $failed.LastIndexOf('host GPU failure: ')
+    $failed = if ($at -ge 0) { $failed.Substring($at) }
+    if ($p.ExitCode -eq -2005270523 -and $failed -and $failed -cnotmatch 'device removed|DEVICE_REMOVED|0x887A00(05|06|07|20)') {
+        $why = if ($failed -match '0x8007000E') { 'The game ran out of video memory. Pick a lighter preset, and close other programs that use the graphics card.' }
+        else { 'The program could not finish a step on the graphics card, and stopped. This is likely a fault of the program, not of your PC: make a report.' }
     }
     # LNX-xsp: the game's own file check stops it with this number when its files were changed (mods).
     # Archives written after the game was installed, or common mod loaders in its folder, give it away.
@@ -264,9 +304,10 @@ if ($p.ExitCode -ne 0 -and $p.ExitCode -ne -1073741510) {
         catch { }
     }
     # Out of memory ends the game with the same numbers as a driver fault: the log's last lines tell them apart.
-    $oom = Get-Content -LiteralPath $log -Tail 400 -ErrorAction SilentlyContinue |
+    $oom = $end |
         Select-String -Quiet -Pattern 'paging file is too small|LLVM ERROR: out of memory|memory allocation of \d+ bytes failed|refused to commit pages'
     if ($oom) { $why = 'Your PC ran out of memory (not the graphics driver). Close browsers and other big programs, and make the Windows page file bigger (32768 MB), then restart the PC.' }
+    Add-Ending $p.ExitCode $ran $why
     # LNX-xsp: crash logs are kept apart (the last 5), so later good runs do not rotate them away.
     try {
         $crashes = Join-Path $logs 'crashes'

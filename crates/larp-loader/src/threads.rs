@@ -84,6 +84,8 @@ const DETACH_DEADLINE: Duration = Duration::from_secs(5);
 /// `DLL_PROCESS_DETACH`, DLLs in reverse initialisation order, then the
 /// exe's TLS callbacks; then the CRT ends the process.
 extern "C" fn detach_all() {
+    // Before the threads end: one of them may hold what it needs.
+    larp_core::shortcuts::restore();
     let attached: Vec<_> = images()
         .iter_mut()
         .filter(|m| m.attached)

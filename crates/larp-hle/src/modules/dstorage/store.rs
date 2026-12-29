@@ -23,9 +23,15 @@
 //! that fails is dropped from the index and decoded again.
 //!
 //! Entries are written by one thread from a queue of at most 256 MiB of
-//! decoded bytes; a result that does not fit is not stored (counted). The
-//! store stops taking entries at `LARP_DSTORAGE_CACHE_GB` of data
-//! (256 by default).
+//! decoded bytes; a result that does not fit is not stored (counted).
+//!
+//! The store stops taking entries at `LARP_DSTORAGE_CACHE_GB` of data (16 by
+//! default; the launcher's "Textures kept on the drive", 0 for none), and while the drive
+//! has less than 10 GB free. A store past its limit (the limit was lowered)
+//! is cut down to it at the next start: the entries stored last go, as the
+//! file's end is all that can be given back without copying the rest. A full
+//! store is emptied during play only if a quarter of it is of files that were
+//! replaced since (a game update): nothing asks for those again.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
@@ -59,7 +65,11 @@ const RECORD_MAGIC: u32 = u32::from_le_bytes(*b"LDSR");
 const RECORD_HEAD: usize = 4 + 4 + KEY;
 /// Decoded bytes waiting for the writer.
 const QUEUE_BYTES: u64 = 256 << 20;
-const DEFAULT_CAP_GB: u64 = 256;
+const DEFAULT_CAP_GB: u64 = 16;
+/// What the store leaves free on its drive.
+const KEEP_FREE: u64 = 10 << 30;
+/// Written at most between two looks at what the drive has free.
+const FREE_EVERY: u64 = 256 << 20;
 /// Largest thread-local read/write scratch buffer retained between requests.
 const SCRATCH_RETAIN_CAP: usize = 8 << 20;
 /// Payloads up to this size are merged with their record header into one write.
@@ -77,7 +87,7 @@ const LOADING: u8 = 1;
 const READY: u8 = 2;
 const FAILED: u8 = 3;
 static STATE: AtomicU8 = AtomicU8::new(OFF);
-/// Cleared when a write fails or the cap is reached: nothing more is stored.
+/// Cleared when a write fails: nothing more is stored.
 static WRITING: AtomicBool = AtomicBool::new(true);
 static FULL: AtomicBool = AtomicBool::new(false);
 static PENDING: AtomicU64 = AtomicU64::new(0);
@@ -134,6 +144,11 @@ struct Store {
     index: RwLock<IndexMap>,
     queue: Mutex<VecDeque<Entry>>,
     wake: Condvar,
+    /// The size and time of each file the title opened in this run, by its
+    /// path's hash: what tells an entry of a replaced file.
+    opened: Mutex<HashMap<u64, (u64, u64)>>,
+    /// What the drive of the store has free ([`open`] gives the real answer).
+    free: fn(&Path) -> u64,
 }
 
 impl Store {
@@ -144,7 +159,39 @@ impl Store {
             index: RwLock::new(IndexMap::default()),
             queue: Mutex::new(VecDeque::new()),
             wake: Condvar::new(),
+            opened: Mutex::new(HashMap::new()),
+            free: |_| u64::MAX,
         }
+    }
+}
+
+impl Store {
+    /// The title opened `file`. True if it was not known as it is now.
+    fn note(&self, file: &FileId) -> bool {
+        let now = (file.size, file.time);
+        let mut opened = self.opened.lock().unwrap_or_else(|e| e.into_inner());
+        opened.insert(file.path_hash, now) != Some(now)
+    }
+
+    /// The bytes of entries of files that were replaced since.
+    fn outdated(&self) -> u64 {
+        let opened = self.opened.lock().unwrap_or_else(|e| e.into_inner());
+        let index = self.index.read().unwrap_or_else(|e| e.into_inner());
+        index
+            .iter()
+            .filter(|(key, _)| {
+                let (path, size, time) = key.file();
+                opened.get(&path).is_some_and(|&now| now != (size, time))
+            })
+            .map(|(_, loc)| loc.record_len())
+            .sum()
+    }
+}
+
+/// The title opened `file`: a full store may have room again.
+pub(crate) fn opened(file: &FileId) {
+    if STORE.get().is_some_and(|store| store.note(file)) {
+        FULL.store(false, Relaxed);
     }
 }
 
@@ -180,7 +227,8 @@ fn parse_cap_bytes(raw: Option<&str>) -> u64 {
 /// store is read on a thread of its own; until it is, nothing is served.
 pub(crate) fn open(dir: PathBuf) {
     let cap = parse_cap_bytes(std::env::var("LARP_DSTORAGE_CACHE_GB").ok().as_deref());
-    let store = Store::new(&dir, cap);
+    let mut store = Store::new(&dir, cap);
+    store.free = crate::modules::storage::disk_free;
     if STORE.set(store).is_err() {
         return;
     }
@@ -232,6 +280,55 @@ struct Files {
     index: std::fs::File,
     data_end: u64,
     index_end: u64,
+    /// What may be written before the next look at the drive's free space.
+    room: u64,
+}
+
+impl Files {
+    /// Leaves nothing but the headers. The index goes first: a data file
+    /// longer than its index is cut at the next start, not the reverse.
+    fn empty(&mut self) -> std::io::Result<()> {
+        self.index.set_len(HEADER)?;
+        self.data.set_len(HEADER)?;
+        (self.data_end, self.index_end) = (HEADER, HEADER);
+        Ok(())
+    }
+}
+
+/// Cuts a store of more than `cap` bytes down to it: drops the entries that
+/// end past it from `map` and from both files. The index is written over in
+/// place, each record at or before the place it had, so a run killed here
+/// leaves whole records; the data is cut after it.
+fn trim(files: &mut Files, map: &mut IndexMap, cap: u64) -> std::io::Result<()> {
+    map.retain(|_, loc| loc.offset + loc.record_len() <= cap);
+    let mut kept: Vec<_> = map.iter().map(|(key, loc)| (*key, *loc)).collect();
+    if kept.is_empty() {
+        return files.empty();
+    }
+    kept.sort_unstable_by_key(|(_, loc)| loc.offset);
+    let mut at = HEADER;
+    for chunk in kept.chunks(INDEX_CHUNK_RECORDS) {
+        let bytes: Vec<u8> = chunk.iter().flat_map(|(key, loc)| index_record(key, loc)).collect();
+        write_all_at(&files.index, &bytes, at)?;
+        at += bytes.len() as u64;
+    }
+    files.index.set_len(at)?;
+    files.index_end = at;
+    files.data_end = kept.last().map_or(HEADER, |(_, loc)| loc.offset + loc.record_len());
+    files.data.set_len(files.data_end)
+}
+
+/// An entry's record in the index file.
+fn index_record(key: &Key, loc: &Loc) -> [u8; INDEX_RECORD] {
+    let mut record = [0u8; INDEX_RECORD];
+    record[..KEY].copy_from_slice(&key.0);
+    record[KEY..KEY + 8].copy_from_slice(&loc.offset.to_le_bytes());
+    record[KEY + 8..KEY + 12].copy_from_slice(&loc.path_len.to_le_bytes());
+    record[KEY + 12..KEY + 16].copy_from_slice(&loc.len.to_le_bytes());
+    record[KEY + 16..KEY + 20].copy_from_slice(&loc.crc.to_le_bytes());
+    let own = zlib_rs::crc32::crc32(0, &record[..INDEX_RECORD - 4]);
+    record[INDEX_RECORD - 4..].copy_from_slice(&own.to_le_bytes());
+    record
 }
 
 fn read_all_at(file: &std::fs::File, mut out: &mut [u8], mut at: u64) -> std::io::Result<()> {
@@ -297,6 +394,7 @@ fn load(store: &Store, dir: &Path) -> std::io::Result<Files> {
             index,
             data_end: HEADER,
             index_end: HEADER,
+            room: 0,
         });
     }
     let data_len = data.metadata()?.len();
@@ -342,12 +440,24 @@ fn load(store: &Store, dir: &Path) -> std::io::Result<Files> {
     if data_len > data_end {
         data.set_len(data_end)?;
     }
+    let mut files = Files { data, index, data_end, index_end, room: 0 };
+    if data_end > store.cap.max(HEADER) {
+        let entries = map.len();
+        trim(&mut files, &mut map, store.cap)?;
+        tracing::info!(
+            cap_gb = store.cap >> 30,
+            mb_before = data_end >> 20,
+            mb = files.data_end >> 20,
+            entries_dropped = entries - map.len(),
+            "dstorage store: cut down to its limit (LARP_DSTORAGE_CACHE_GB)"
+        );
+    }
     ENTRIES.store(map.len() as u64, Relaxed);
-    DATA_END.store(data_end, Relaxed);
+    DATA_END.store(files.data_end, Relaxed);
     tracing::info!(
         dir = %dir.display(),
         entries = map.len(),
-        mb = data_end >> 20,
+        mb = files.data_end >> 20,
         cap_gb = store.cap >> 30,
         bad_records = bad,
         torn_index_bytes = index_len - index_end,
@@ -355,12 +465,7 @@ fn load(store: &Store, dir: &Path) -> std::io::Result<Files> {
         "dstorage store: read"
     );
     *store.index.write().unwrap_or_else(|e| e.into_inner()) = map;
-    Ok(Files {
-        data,
-        index,
-        data_end,
-        index_end,
-    })
+    Ok(files)
 }
 
 enum WriteOutcome {
@@ -368,6 +473,8 @@ enum WriteOutcome {
     Duplicate,
     OverCap,
     Oversized,
+    /// The drive is nearly full.
+    NoRoom,
 }
 
 /// Appends one entry to `files` and publishes it into `store.index`, reusing
@@ -386,14 +493,33 @@ fn append_entry(
     let (Ok(path_len), Ok(len)) = (u32::try_from(entry.path.len()), u32::try_from(bytes.len())) else {
         return Ok(WriteOutcome::Oversized);
     };
-    let loc = Loc {
+    let mut loc = Loc {
         offset: files.data_end,
         path_len,
         len,
         crc: zlib_rs::crc32::crc32(0, bytes),
     };
-    if files.data_end.saturating_add(loc.record_len()) > store.cap {
-        return Ok(WriteOutcome::OverCap);
+    let need = loc.record_len();
+    if files.data_end.saturating_add(need) > store.cap {
+        let outdated = store.outdated();
+        if outdated < files.data_end / 4 || HEADER + need > store.cap {
+            return Ok(WriteOutcome::OverCap);
+        }
+        tracing::info!(
+            mb = files.data_end >> 20,
+            outdated_mb = outdated >> 20,
+            "dstorage store: full, and much of it is of files replaced since; it starts again"
+        );
+        store.index.write().unwrap_or_else(|e| e.into_inner()).clear();
+        files.empty()?;
+        loc.offset = files.data_end;
+    }
+    if need > files.room {
+        let free = store.data.parent().map_or(u64::MAX, store.free).saturating_sub(KEEP_FREE);
+        if need > free {
+            return Ok(WriteOutcome::NoRoom);
+        }
+        files.room = free.min(FREE_EVERY.max(need));
     }
     let head_len = RECORD_HEAD + entry.path.len();
     let merge = bytes.len() <= WRITE_MERGE_MAX;
@@ -406,14 +532,7 @@ fn append_entry(
     if merge {
         write_buf.extend_from_slice(bytes);
     }
-    let mut record = [0u8; INDEX_RECORD];
-    record[..KEY].copy_from_slice(&entry.key.0);
-    record[KEY..KEY + 8].copy_from_slice(&loc.offset.to_le_bytes());
-    record[KEY + 8..KEY + 12].copy_from_slice(&loc.path_len.to_le_bytes());
-    record[KEY + 12..KEY + 16].copy_from_slice(&loc.len.to_le_bytes());
-    record[KEY + 16..KEY + 20].copy_from_slice(&loc.crc.to_le_bytes());
-    let own = zlib_rs::crc32::crc32(0, &record[..INDEX_RECORD - 4]);
-    record[INDEX_RECORD - 4..].copy_from_slice(&own.to_le_bytes());
+    let record = index_record(&entry.key, &loc);
 
     if merge {
         write_all_at(&files.data, write_buf, loc.offset)?;
@@ -425,7 +544,8 @@ fn append_entry(
     if write_buf.capacity() > SCRATCH_RETAIN_CAP {
         *write_buf = Vec::new();
     }
-    files.data_end += loc.record_len();
+    files.data_end += need;
+    files.room -= need;
     files.index_end += INDEX_RECORD as u64;
     let entries = {
         let mut index = store.index.write().unwrap_or_else(|e| e.into_inner());
@@ -468,6 +588,15 @@ fn write(store: &Store, mut files: Files) {
                     tracing::debug!(
                         cap_gb = store.cap >> 30,
                         "dstorage store: full (LARP_DSTORAGE_CACHE_GB); nothing more is stored"
+                    );
+                }
+                OVER_CAP.fetch_add(1, Relaxed);
+            }
+            Ok(WriteOutcome::NoRoom) => {
+                if !FULL.swap(true, Relaxed) {
+                    tracing::info!(
+                        keep_gb = KEEP_FREE >> 30,
+                        "dstorage store: the drive is nearly full; nothing more is stored in this run"
                     );
                 }
                 OVER_CAP.fetch_add(1, Relaxed);
@@ -526,6 +655,12 @@ impl Hash for Key {
 }
 
 impl Key {
+    /// The path's hash, the size and the time of the file it is of.
+    fn file(&self) -> (u64, u64, u64) {
+        let word = |i: usize| u64::from_le_bytes(self.0[i * 8..i * 8 + 8].try_into().unwrap_or_default());
+        (word(0), word(1), word(2))
+    }
+
     fn of(file: &FileId, request: &Request) -> Key {
         let mut key = [0u8; KEY];
         let decoding = request.options & (ZLIB | BCPACK);
@@ -906,6 +1041,123 @@ mod tests {
         assert_eq!(parse_cap_bytes(Some(" 64 ")), 64 << 30);
         assert_eq!(parse_cap_bytes(Some("not-a-number")), DEFAULT_CAP_GB << 30);
         assert_eq!(parse_cap_bytes(Some("18446744073709551615")), u64::MAX);
+    }
+
+    /// `n` entries of `len` bytes each of `file`, from offset `from` on.
+    fn fill(store: &Store, files: &mut Files, file: &FileId, from: u64, n: u64, len: usize) -> Vec<WriteOutcome> {
+        let mut buf = Vec::new();
+        (from..from + n)
+            .map(|i| append_entry(store, files, &make_entry(file, i, vec![i as u8; len]), &mut buf).expect("append"))
+            .collect()
+    }
+
+    fn served(store: &Store, file: &FileId, i: u64, len: usize) -> bool {
+        let wanted = Wanted { key: fake_key(file, i, len as u32), file };
+        wanted.get_from(store).is_some_and(|s| s.bytes() == vec![i as u8; len])
+    }
+
+    fn on_disk(dir: &TempDir) -> u64 {
+        std::fs::metadata(dir.0.join("data.bin")).expect("data.bin").len()
+    }
+
+    const LEN: usize = 64 << 10;
+
+    /// The limit was lowered in the settings (or a release lowered it): the
+    /// drive gets the room back at the next start, and what stays is served.
+    #[test]
+    fn a_lower_limit_cuts_the_store_down_at_the_next_start() {
+        let dir = TempDir::new("lower");
+        let file = fake_file("G:\\data\\a.rpf");
+        {
+            let store = Store::new(&dir.0, 64 << 20);
+            let mut files = load(&store, &dir.0).expect("new");
+            fill(&store, &mut files, &file, 0, 10, LEN);
+        }
+        let cap = 5 * LEN as u64;
+        // Twice: the second start finds a store that is right already.
+        for start in 0..2 {
+            READER.with(|c| c.borrow_mut().open = None);
+            let store = Store::new(&dir.0, cap);
+            let mut files = load(&store, &dir.0).expect("reload");
+            assert!(on_disk(&dir) <= cap, "start {start}: {} bytes on the drive", on_disk(&dir));
+            assert_eq!(files.data_end, on_disk(&dir));
+            let there: Vec<u64> = (0..10).filter(|&i| served(&store, &file, i, LEN)).collect();
+            assert_eq!(there, [0, 1, 2, 3], "start {start}");
+            assert!(matches!(fill(&store, &mut files, &file, 50, 1, LEN)[..], [WriteOutcome::OverCap]));
+        }
+    }
+
+    #[test]
+    fn a_limit_of_nothing_empties_the_store() {
+        let dir = TempDir::new("off");
+        let file = fake_file("G:\\data\\a.rpf");
+        {
+            let store = Store::new(&dir.0, 64 << 20);
+            let mut files = load(&store, &dir.0).expect("new");
+            fill(&store, &mut files, &file, 0, 3, LEN);
+        }
+        let store = Store::new(&dir.0, 0);
+        load(&store, &dir.0).expect("reload");
+        assert_eq!(on_disk(&dir), HEADER);
+        assert!(!served(&store, &file, 0, LEN));
+    }
+
+    /// A game update replaces the archives: what a full store holds of the
+    /// old ones is never asked for again and would keep the new out for good.
+    #[test]
+    fn a_full_store_of_replaced_files_starts_again() {
+        let dir = TempDir::new("update");
+        let store = Store::new(&dir.0, 5 * LEN as u64);
+        let mut files = load(&store, &dir.0).expect("new");
+        let old = fake_file("G:\\data\\a.rpf");
+        store.note(&old);
+        assert!(matches!(fill(&store, &mut files, &old, 0, 5, LEN).last(), Some(WriteOutcome::OverCap)));
+        assert!(served(&store, &old, 0, LEN), "a full store of the files in use stays");
+
+        let new = FileId { time: old.time + 1, ..fake_file("G:\\data\\a.rpf") };
+        store.note(&new);
+        assert!(matches!(fill(&store, &mut files, &new, 20, 1, LEN)[..], [WriteOutcome::Stored]));
+        assert!(served(&store, &new, 20, LEN));
+        assert!(!served(&store, &old, 0, LEN));
+        assert_eq!(files.data_end, on_disk(&dir));
+        // And it is whole at the next start.
+        drop(files);
+        READER.with(|c| c.borrow_mut().open = None);
+        let store = Store::new(&dir.0, 5 * LEN as u64);
+        load(&store, &dir.0).expect("reload");
+        assert!(served(&store, &new, 20, LEN));
+    }
+
+    /// One small file of many replaced (a mod): the rest is worth more.
+    #[test]
+    fn a_full_store_keeps_what_is_mostly_in_use() {
+        let dir = TempDir::new("mod");
+        let store = Store::new(&dir.0, 11 * LEN as u64);
+        let mut files = load(&store, &dir.0).expect("new");
+        let (big, small) = (fake_file("G:\\data\\big.rpf"), fake_file("G:\\data\\small.rpf"));
+        store.note(&big);
+        store.note(&FileId { time: 1, ..fake_file("G:\\data\\small.rpf") });
+        fill(&store, &mut files, &small, 0, 1, LEN);
+        assert!(matches!(fill(&store, &mut files, &big, 10, 10, LEN).last(), Some(WriteOutcome::OverCap)));
+        assert!(served(&store, &big, 10, LEN));
+    }
+
+    #[test]
+    fn the_store_leaves_the_drive_room() {
+        let dir = TempDir::new("room");
+        let mut store = Store::new(&dir.0, 64 << 20);
+        store.free = |_| KEEP_FREE - 1;
+        let mut files = load(&store, &dir.0).expect("new");
+        let file = fake_file("G:\\data\\a.rpf");
+        assert!(matches!(fill(&store, &mut files, &file, 0, 1, LEN)[..], [WriteOutcome::NoRoom]));
+        assert_eq!(on_disk(&dir), HEADER);
+        store.free = |_| KEEP_FREE + (1 << 30);
+        assert!(matches!(fill(&store, &mut files, &file, 0, 1, LEN)[..], [WriteOutcome::Stored]));
+    }
+
+    #[test]
+    fn the_limit_is_16_gb_unless_said() {
+        assert_eq!(parse_cap_bytes(None), 16 << 30);
     }
 
     #[test]

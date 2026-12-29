@@ -103,12 +103,13 @@ const MOVED: &[(Group, &[&str])] = &[
         Group::Effects,
         &[
             "lens_flare", "less_bloom", "aim_vignette", "no_vignette", "depth_of_field", "dark_edges", "heat_haze", "luma_sharpen",
-            "vibrance", "motion_blur", "motion_blur_limit", "motion_blur_scale", "sharpen_intensity",
+            "vibrance", "motion_blur", "motion_blur_limit", "motion_blur_scale", "sharpen_intensity", "fix_phone_photo", "fix_phone_light",
         ],
     ),
     (Group::RayTracing, &["ray_tracing", "raw_reflections", "rt_fast_trace", "rt_struct_cache"]),
     (Group::Textures, &["anisotropic_filtering"]),
     (Group::Interface, &["key_icons", "intro_video"]),
+    (Group::Water, &["fix_water_glass"]),
     (Group::Fixes, &["weather_fix"]),
 ];
 
@@ -231,6 +232,20 @@ mod tests {
     }
 
     #[test]
+    fn dlss5_layers_is_an_upscaling_option_that_starts_at_one() {
+        let s = SETTINGS.iter().find(|s| s.key == "dlss_neural_layers").expect("no layers option");
+        assert_eq!(Group::of(s), Group::Upscaling);
+        assert_eq!(s.choices.iter().map(|c| c.text).collect::<Vec<_>>(), ["1", "2"]);
+        assert!(matches!(s.target, super::super::Target::Switch("LNX_DLSS_NR_LAYERS", ["1", "2"], "extra-env.txt")));
+    }
+
+    #[test]
+    fn a_new_settings_file_caps_at_60() {
+        let text = super::super::file::default_text();
+        assert!(text.contains("\nframe_rate = 60\n"), "a new file does not say 60");
+    }
+
+    #[test]
     fn options_kept_in_mixed_sections_of_the_file_go_where_a_player_looks() {
         let of = |key: &str| Group::of(SETTINGS.iter().find(|s| s.key == key).unwrap());
         assert_eq!(of("reflex"), Group::Frames);
@@ -245,6 +260,9 @@ mod tests {
         assert_eq!(of("compile_threads"), Group::Performance);
         assert_eq!(of("menu_language"), Group::Interface);
         assert_eq!(of("fix_save_newest"), Group::Fixes);
+        assert_eq!(of("fix_busy_scenes"), Group::Fixes);
+        assert_eq!(of("fix_water_glass"), Group::Water);
+        assert_eq!(of("fix_phone_photo"), Group::Effects);
     }
 
     #[test]

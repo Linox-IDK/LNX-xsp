@@ -66,14 +66,14 @@ fn matches(base: usize, size: usize, at: usize, bytes: &[u8]) -> bool {
 /// title runs.
 pub fn install(base: usize, size: usize) {
     if asked("LARP_NO_AIM_VIGNETTE") {
-        println!("title patch    {}", aim_vignette(base, size));
+        tracing::info!("title patch: {}", aim_vignette(base, size));
     }
     let flare = asked("LARP_NO_LENS_FLARE");
     let bloom = bloom_strength();
     let _ = FLARE_OFF.set(flare);
     let _ = BLOOM_LESS.set(bloom);
     if flare || bloom > 0.0 {
-        println!("title patch    {}", lens_flare(base, size));
+        tracing::info!("title patch: {}", lens_flare(base, size));
     }
 }
 

@@ -1603,7 +1603,7 @@ struct Lanes<'a> {
     /// The block defining each value.
     defs: HashMap<Value, usize>,
     /// The first-lane reads of the proven per-lane resource loops: each lane's own value
-    /// (`lower.rs`).
+    /// (`lower/across.rs`).
     own: HashSet<Value>,
     /// Per block: the site whose walk holds it.
     walk_of: Vec<Option<usize>>,
@@ -1614,7 +1614,7 @@ struct Lanes<'a> {
 impl<'a> Lanes<'a> {
     /// The conditions of `st`, the structurised `p`, with the compares of the per-lane
     /// resource loops that resource tracking proved (`res`) true in every lane: so
-    /// `lower.rs` `valu` emits them, and each lane that enters such a loop runs its body once
+    /// `lower/vector.rs` `valu` emits them, and each lane that enters such a loop runs its body once
     /// and leaves (its retry mask is empty).
     fn new(p: &'a Program, st: &Structured, res: Option<&crate::resource::Resources>) -> Result<Self, String> {
         let mut b = st.bools.clone();

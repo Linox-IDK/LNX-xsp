@@ -64,6 +64,7 @@ pub mod pager;
 pub mod recorder;
 pub mod pieces;
 /// Streamed mip levels on the card, under handles (in the title's memory's place).
+mod carddetile;
 pub mod mips;
 mod bufobj;
 /// The title's freed view slots, held back from its pool while lists in flight can name them.
@@ -75,10 +76,12 @@ mod shows;
 pub mod tableslots;
 pub mod bvh;
 pub mod dlss;
+mod dlssmodel;
 pub mod dlssfg;
 pub mod fartrees;
 pub mod framewarp;
 mod dlssnr;
+mod fpsrun;
 mod gbuffer;
 mod rrdecode;
 pub mod ffx;

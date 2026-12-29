@@ -20,12 +20,16 @@ What could not be established is [listed at the end](#not-established), not gues
 | Gimzzy Larp V4.5.2, the base of this program | GIMZZY | GPL-3.0-or-later | [notice](COPYRIGHT-GIMZZY.txt) |
 | larp / LarpCity | larpcity and contributors | GPL-3.0-or-later | `larpcity/larp` |
 | VODKA | skuza-oss and contributors | GPL-3.0-or-later | `skuza-oss/vodka` |
+| Vodka Continued | ClemEsBot1 and contributors | GPL-3.0-or-later | `codefloe.com/ClemEsBot1/vodka-continued` |
+| Suspect | DKSus17 and contributors; the parts used here come from Coroq and others, named below | GPL-3.0-or-later | `DKSus17/suspect` |
 | larp-more-better (LMB, LarpMoreBetter) | larp-more-better, on larp-frontier by CuddlyBlanket | GPL-3.0-or-later | `larp-more-better/larp-more-better` |
 | VIctory Bogdy | victory-bogdy | **GPL-3.0-only** | `victory-bogdy/victory-bogdy` |
 | PengVIn | PengVIn project (`joshdude/PengVIn`, `lobomfz/pengvin`) | GPL-3.0-or-later | as named |
 | vodka-fw, a frame warp patch for VODKA | tomk134 | GPL-3.0-or-later | `tomk134/vodka-fw` |
 | reflex2-framewarp-reshade | chasmlol | MIT, copyright (c) 2026 chasmlol | `chasmlol/reflex2-framewarp-reshade` |
 | SHADDER | shadder6 | GPL-3.0-or-later | `shadder6/SHADDER` |
+| tequila | recompdev | GPL-3.0-or-later | `recompdev/tequila` |
+| Clancy, Polka, Coroq, Kelvaroq-Resurrectum, DropItLikeItsHot, mythical-larp, VIne-xmem | ka1qux, tomk134, ParkerMcI (DropItLikeItsHot) and others | GPL-3.0-or-later, as Suspect and PengVIn name them | findings only, read in Suspect and PengVIn |
 
 VIctory Bogdy is offered under version 3 of the GPL only. Code taken from it (the frame warp) is therefore under
 version 3 only here too, and so is a program built with it, whatever "or later" other files say.
@@ -49,6 +53,13 @@ Written for LNX-xsp: the wiring to the frames shown, the filled border (`edges.r
 and the measurements. The three ideas of the steady lead were reached first by larp-more-better and VODKA, both after
 tomk134/vodka-fw.
 
+### Less RAM
+
+- **larp-more-better** v0.9.1, `8e9044a` (GPL-3.0-or-later): both ideas, written here on this program's own code. The
+  pause of the driver's shader-cache trim while pipelines are made (`drivercache.rs`), and charging the console's
+  physical memory as it is first mapped, on by default (`xmem.rs`). The trim itself and the commit on mapping were
+  here already.
+
 ### Road without rings under headlights
 
 - **VODKA** `1951ae2f` (GPL-3.0-or-later): `shaders/replace/d4f7cbbbf181e452.pixel.hlsl`. Comments were added here;
@@ -61,10 +72,35 @@ source; our working notes, written before that work, do.
 
 | Feature | From | What |
 |---|---|---|
+| The title's graphics heap kept at high residency priority (`LNX_TITLE_HEAP_HIGH`) | Vodka Continued, after Darner pull request 1180 by Baphomet | the finding and the fix; here as a tier of our own priorities |
+| DLSS model by card and mode (`LNX_DLSS_AUTO`) | Vodka Continued | the rule: K for cards without FP8, else K, M or L by the mode; here the card is told by its PCI device id |
 | FPS mode (`LNX_FPS_MODE`) | VIctory Bogdy, after upstream larp #2563 | the idea, the factors and the addresses of the density functions |
 | Hair shadow in the sun (`LNX_HAIR_SHADOWS`) | larp-more-better (`hair.rs`, its issue 12) | the finding of the draw flag the shadow hangs on; patched another way here |
 | Textures discarded read zero (`LNX_ALIAS_ZERO`, `LNX_ALIAS_ZERO_MIPS`) | larp-more-better and VIctory Bogdy; Bogdy's notice credits larp #6026 and #6271 (aptenstudio, yahiake, mihalij and another) | that such textures must read zero, and mip by mip |
 | Which of them need it | PengVIn | its measurements of each class of texture |
+| A memory pool asked too early is waited for (`LNX_POOL_WAIT`) | paales (Darner `94172d25ee`, reported by trustno1-coder), by way of Vodka Continued 1.1.3 | the fault, the place and that waiting gets past it; our own code |
+| Fewer stops where two halves of a console wave swap values (`LARP_SWAP_STOPS`) | larp-more-better and Vodka | that the stops around these swaps can be left out in part; here a pass of our own that proves it for each one |
+| Lamp shadows whose age is kept in the lighting's own picture | DexterZoo (JaxeMaster/Jaxe pull 364) | that the readers need the age; the byte's layout is ours |
+| No question about the triangle of a ray that missed (AMD RDNA 4) | slashkeyvalue (vodka-rdna), ddxsuperman, FrancescoGrazioso and Vados2343, by way of Vodka Continued | the crash and its cause |
+| Only slots marked as structures are traced (AMD RDNA 2) | larp-amd, by way of Vodka Continued | the mark and the check |
+| Lamp shadow rays: reads joined, one look-up a view | ZerefDragnee1l (larpcity/larp pull 3765), by way of Vodka Continued | that it is worth doing there; written anew, and done in the other replacements too |
+| Differences between neighbouring pixels stay in their loop | Nik1313132 (Vodka pull 4695) | the fault |
+| Cap on the particle sprites' dispatches (`LNX_PARTICLE_CAP`) | Vodka Continued (its issue 17, the fix by samblian) | which program ends in a driver crash during explosions, and that it must be held whether run directly or indirectly; our own code |
+| No Sticky Keys question over the game (`LNX_STICKY_KEYS`) | Coroq, by way of Suspect | to turn the three shortcuts off while the game is in front, leave features in use alone, and repair what a killed game left; our own code, watching the window in front |
+| A save tried again while another program holds its folder (`LNX_SAVE_RETRY`) | Suspect | that antivirus makes the rename fail, and waiting about a second; our own code |
+| No input method box over the game (`LNX_IME_BLOCK`) | larp-more-better | that the box of a Chinese input method takes the game's keys, and that the window needs none; our own code |
+| A part that is gone is passed over (`LNX_CHILD_GUARD`) | larp-more-better (`crashguard.rs`) | the fault, the two places and the way past them; our own code, with a count of how often it happens |
+| Very busy scenes (`LNX_BUSY_SCENES`) | larp-more-better (`poolfix.rs`); sanleesam, VODKA pull request 3802, by way of Suspect | the larger pools and their limit; what to do when they are full; our own code |
+| An overloaded processor (`LNX_JOB_SLOTS`) | larp-more-better (`jobpool.rs`); mythical-larp, by way of PengVIn; tequila and VODKA (`frame_batch_take.rs`) | the larger pool, 16 as its least, and that waiting gets past an empty one; our own code |
+| Too many visible objects (`LNX_OBJECT_LIST`) | grosterr and sanleesam, VODKA pull requests 96 and 3217 (reported by 0-afk620), by way of Suspect | the two functions and the lists' sizes; our own code, which also counts what other threads are about to add |
+| The title screen (`LNX_TITLE_SEARCH`) | tomk134 (Polka) and ka1qux (Clancy), by way of Suspect | the search, its second reader, and the caller to leave alone; our own code |
+| A broken vehicle list (`LNX_VEHICLE_LIST`) | larp-more-better (`vehfree.rs`) | how the game walks the list; our own code, without its repairs |
+| Interiors and body parts (`LNX_INTERIOR_GUARD`, `LNX_PART_GUARD`) | PengVIn (`x3d_fixes.rs`), the interiors after mythical-larp and VIne-xmem | the places and what to answer; our own code, with a count |
+| A crashed game closes (`LNX_CRASH_CLOSE`) | ParkerMcI (DropItLikeItsHot), by way of Suspect | to end the process from a thread made beforehand; our own code |
+| The phone (`LNX_PHONE_PHOTO`, `LNX_PHONE_LIGHT`) | PengVIn (`photo_flash.rs`, `phone_exposure.rs`) | both faults and their places; our own code, with a longer wait for the flash above 225 FPS |
+| Glass under water (`LNX_WATER_GLASS`) | Kelvaroq-Resurrectum, after Coroq, by way of Suspect | the test and the eight bytes in its place |
+| Mission waits (`LNX_MISSION_WAITS`) | Coroq, by way of Suspect | the question scripts ask and that 60 is the answer; our own code |
+| No stall without a usable playback device (`LNX_AUDIO_UNLOCK`) | larp-more-better (`hooks.rs`, `audio_mix_unlock`) | the leaked lock, the offsets and the way out that gives it back; our own code, and what the log advises |
 | Exact multiply for reflection filters (`LNX_REFLECT_EXACT`) | larp-more-better | which 57 programs these are |
 | Values taken out of a loop (`LNX_UNIFORM_LOOPS`) | VODKA and larp-more-better | comparing with their analysis showed the fault |
 | First bind of a pipeline (`LNX_FIRST_BIND_LOCK`) | VODKA `42d8d128` | the driver fault and the way around it |

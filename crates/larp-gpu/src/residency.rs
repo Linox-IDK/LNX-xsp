@@ -182,3 +182,63 @@ fn set_pageable(device: &ID3D12Device, pageable: &ID3D12Pageable, priority: Prio
         }
     }
 }
+
+/// The tier of a heap made for a buffer of its own. The card's copy of the
+/// title's graphics heap (`Pool::FedHeap`, some 174 MB) is read by every
+/// frame's shaders: below `HIGH`, Windows can move it to the PC's memory when
+/// a nearly full card takes a new heap at `HIGH`, and leave it there. Seen
+/// and fixed in Vodka Continued (after Darner pull request 1180 by Baphomet,
+/// GPL-3.0-or-later); written again here on our tiers.
+fn heap_tier(pool: crate::hostmem::Pool, raise: bool) -> Priority {
+    if raise && pool == crate::hostmem::Pool::FedHeap { Priority::Critical } else { Priority::Elevated }
+}
+
+/// `LNX_TITLE_HEAP_HIGH`: on unless it is `0`.
+fn raise_wanted(value: Option<&str>) -> bool {
+    value.map(str::trim) != Some("0")
+}
+
+/// [`set_heap`] for a heap made for a buffer of its own, at its pool's tier.
+pub(crate) fn set_buffer_heap(device: &ID3D12Device, heap: &ID3D12Heap, pool: crate::hostmem::Pool) {
+    static RAISE: OnceLock<bool> = OnceLock::new();
+    let raise = *RAISE.get_or_init(|| raise_wanted(std::env::var("LNX_TITLE_HEAP_HIGH").ok().as_deref()));
+    let tier = heap_tier(pool, raise);
+    if tier == Priority::Critical && enabled() {
+        // Said once: a tester's log shows it is on.
+        static SAID: std::sync::Once = std::sync::Once::new();
+        SAID.call_once(|| tracing::info!("residency: the title's graphics heap is kept at HIGH (LNX_TITLE_HEAP_HIGH)"));
+    }
+    set_heap(device, heap, tier);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hostmem::Pool;
+
+    #[test]
+    fn the_titles_heap_is_kept_as_firmly_as_the_render_targets() {
+        assert_eq!(heap_tier(Pool::FedHeap, true), Priority::Critical);
+        assert_eq!(heap_tier(Pool::FedHeap, true).raw(), D3D12_RESIDENCY_PRIORITY_HIGH);
+    }
+
+    #[test]
+    fn switched_off_it_stays_where_it_was() {
+        assert_eq!(heap_tier(Pool::FedHeap, false), Priority::Elevated);
+    }
+
+    #[test]
+    fn no_other_heap_is_raised() {
+        for pool in [Pool::Copies, Pool::Geometry, Pool::RayTracing, Pool::Bind] {
+            assert_eq!(heap_tier(pool, true), Priority::Elevated);
+        }
+    }
+
+    #[test]
+    fn it_is_on_unless_turned_off() {
+        assert!(raise_wanted(None));
+        assert!(raise_wanted(Some("1")));
+        assert!(!raise_wanted(Some("0")));
+        assert!(!raise_wanted(Some(" 0 ")));
+    }
+}

@@ -251,16 +251,20 @@ pub unsafe fn install(blake3_hex: &str, base: usize) {
     let ac_mode = configured_mode();
     // LARP Winner: keyboard driving (`gameinput::mnk`) reads the seat too.
     let driving = crate::modules::gameinput::mnk::keyboard_driving();
-    if ac_mode == AutoCenterMode::On && !driving {
-        return;
-    }
+    let asked = ac_mode != AutoCenterMode::On || driving;
     if !blake3_hex.to_ascii_lowercase().starts_with(BUILD_1_0_2_1) {
-        tracing::warn!(
-            "vehicle controls: not for this build, keyboard driving and the auto-center switch stay off"
-        );
+        if asked {
+            tracing::warn!(
+                "vehicle controls: not for this build, keyboard driving and the auto-center switch stay off"
+            );
+        }
         return;
     }
+    // LNX-xsp: the seat can be read whatever is on: first person in vehicles may be chosen at any time.
     BASE.store(base, Ordering::Release);
+    if !asked {
+        return;
+    }
     tracing::info!(keyboard_driving = driving, auto_center = ac_mode.as_str(), "vehicle controls: on");
     if ac_mode == AutoCenterMode::On {
         return;
@@ -319,7 +323,7 @@ unsafe extern "C" fn ac_entered(regs: *mut Regs) {
 
 unsafe extern "C" fn ac_returned(_rax: u64, slot: *mut u64) {
     let Some((ret, ac, h, p)) = AC_CALLS.with(|c| c.borrow_mut().pop()) else {
-        std::process::abort();
+        larp_loader::stop("vehicle camera (vehicle.rs): an auto-center update returned that was not entered on this thread");
     };
     // SAFETY: the after stub's return-address slot on the stack.
     unsafe { *slot = ret };
@@ -402,8 +406,15 @@ fn in_play(base: usize) -> bool {
     }
 }
 
-/// Where the local player sits: none on foot, out of play, or when neither
-/// feature is on.
+/// Whether the player is in a vehicle; `None` where that cannot be told (a
+/// pause, a menu, the map, another build).
+pub fn in_vehicle() -> Option<bool> {
+    let base = BASE.load(Ordering::Acquire);
+    (base != 0 && in_play(base)).then(|| seat() != Seat::None)
+}
+
+/// Where the local player sits: none on foot, out of play, or on a build this
+/// cannot be read on.
 pub fn seat() -> Seat {
     static LAST: AtomicU8 = AtomicU8::new(0);
     let base = BASE.load(Ordering::Acquire);

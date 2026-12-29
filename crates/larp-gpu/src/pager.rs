@@ -88,7 +88,7 @@
 //! loudly ([`breach`]).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::{self, Relaxed}};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::{self, Relaxed}};
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -146,6 +146,9 @@ pub struct Title {
     pub pause: usize,
 }
 
+/// LNX-xsp: a budget lowered by following the card ([`follow`]) lends the
+/// same way, up to the title's own.
+///
 /// MiniXS 2.2 (the 8 GB teleport deadlock): bit 1 of `g_sys_pause_q` is held
 /// while the title holds the game for the streaming around a point. With a
 /// budget lowered by `--stream-budget` and the pool full, nothing it waits
@@ -163,6 +166,8 @@ static LOWERED: AtomicU64 = AtomicU64::new(0);
 /// The ceiling of the pause held now; 0 outside one.
 static CEILING: AtomicU64 = AtomicU64::new(0);
 static LOANS: AtomicU64 = AtomicU64::new(0);
+/// Said once that a hand-out was refused in this pause.
+static REFUSED_IN_PAUSE: AtomicBool = AtomicBool::new(false);
 
 fn loan_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
@@ -567,14 +572,26 @@ impl Locked {
     /// A hand-out of `asked` bytes past the budget: lent in the title's
     /// streaming pause (true), refused otherwise.
     fn lend(&self, asked: u64) -> bool {
-        if !loan_on() || LOWERED.load(Relaxed) == 0 || !self.streaming_pause() {
+        if !self.streaming_pause() {
             return false;
         }
+        let limit = loan_limit(LOWERED.load(Relaxed), OWN.load(Relaxed), FOLLOW_POOL.load(Relaxed), BASE.get().map_or(0, |b| b.0));
+        let lent = loan_on() && limit != 0 && self.borrow(asked, limit);
+        if !lent && !REFUSED_IN_PAUSE.swap(true, Relaxed) {
+            tracing::warn!(
+                "streamed memory: the title waits for streaming with its pool full at {} MB: a hand-out is refused",
+                self.budget() >> 20
+            );
+        }
+        lent
+    }
+    /// A loan of `asked` bytes, the budget at most `limit` with it.
+    fn borrow(&self, asked: u64, limit: u64) -> bool {
         let budget = self.budget();
         let mut ceiling = CEILING.load(Relaxed);
         if ceiling == 0 {
             let room = crate::cardmem::room();
-            ceiling = loan_ceiling(budget, OWN.load(Relaxed), room);
+            ceiling = loan_ceiling(budget, limit, room);
             CEILING.store(ceiling, Relaxed);
             tracing::info!(
                 "streamed memory: the title waits for streaming with its pool full at {} MB: hand-outs are lent \
@@ -590,11 +607,11 @@ impl Locked {
     }
     /// Outside the pause, a lent budget steps back down with the use.
     fn repay(&self) {
-        let lowered = match (LOWERED.load(Relaxed), FOLLOW_POOL.load(Relaxed)) {
-            (0, _) => 0,
-            (l, 0) => l,
-            (_, f) => f,
-        };
+        if REFUSED_IN_PAUSE.load(Relaxed) && !self.streaming_pause() {
+            REFUSED_IN_PAUSE.store(false, Relaxed);
+            tracing::info!("streamed memory: the streaming pause is over after a refused hand-out");
+        }
+        let lowered = repay_to(LOWERED.load(Relaxed), FOLLOW_POOL.load(Relaxed));
         if lowered == 0 || (CEILING.load(Relaxed) == 0 && self.budget() <= lowered) || self.streaming_pause() {
             return;
         }
@@ -1554,6 +1571,23 @@ fn loan_ceiling(budget: u64, own: u64, room: u64) -> u64 {
     own.min(budget.saturating_add(room.max(EMERGENCY_PAUSE_LOAN))).max(budget) & !0xFFFF
 }
 
+/// The most a budget lowered by the launch or by following the card may be
+/// lent up to (the title's own); 0: the budget is the title's own.
+fn loan_limit(lowered: u64, own: u64, follow: u64, base: u64) -> u64 {
+    if lowered != 0 {
+        own
+    } else if follow != 0 && follow < base {
+        base
+    } else {
+        0
+    }
+}
+
+/// What a loan is repaid down to; 0: nothing was lowered.
+fn repay_to(lowered: u64, follow: u64) -> u64 {
+    if follow != 0 { follow } else { lowered }
+}
+
 /// The budget after the pause: down to the use or the `lowered` one, never up.
 fn repaid(budget: u64, lowered: u64, used: u64) -> u64 {
     budget.min(lowered.max(used.saturating_add(0xFFFF) & !0xFFFF))
@@ -1812,6 +1846,27 @@ mod follow_tests {
 mod loan_tests {
     use super::*;
     const MB: u64 = 1 << 20;
+
+    #[test]
+    fn a_budget_that_followed_the_card_down_lends_too() {
+        let (own, lowered, followed) = (3977 * MB, 3600 * MB, 2400 * MB);
+        // The title's own budget: nothing is lent.
+        assert_eq!(loan_limit(0, 0, 0, own), 0);
+        // Followed all the way back up: the title's own again.
+        assert_eq!(loan_limit(0, 0, own, own), 0);
+        // Lowered by the launch, by following the card, or both.
+        assert_eq!(loan_limit(lowered, own, 0, lowered), own);
+        assert_eq!(loan_limit(0, 0, followed, own), own);
+        assert_eq!(loan_limit(lowered, own, followed, lowered), own);
+    }
+
+    #[test]
+    fn a_loan_is_repaid_down_to_what_the_budget_was_lowered_to() {
+        assert_eq!(repay_to(0, 0), 0);
+        assert_eq!(repay_to(3600 * MB, 0), 3600 * MB);
+        assert_eq!(repay_to(3600 * MB, 2400 * MB), 2400 * MB);
+        assert_eq!(repay_to(0, 2400 * MB), 2400 * MB);
+    }
 
     #[test]
     fn a_loan_is_the_need_and_a_step_within_the_ceiling() {

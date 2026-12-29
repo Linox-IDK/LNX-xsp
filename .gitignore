@@ -22,3 +22,4 @@ launcher-art/
 launcher/app/**/*.jpg
 launcher/app/**/*.webp
 launcher/app/gen/
+launcher/app/target/

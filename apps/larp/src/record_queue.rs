@@ -110,7 +110,7 @@ fn fnv1a64(bytes: &[u8]) -> u64 {
 /// has it).
 pub unsafe fn install(base: usize, size: usize) {
     if std::env::var("LNX_RECORD_QUEUE").is_ok_and(|v| v.trim() == "0") {
-        println!("title patch    a full recording queue loses tasks, as the title has it (LNX_RECORD_QUEUE=0)");
+        tracing::info!("title patch: a full recording queue loses tasks, as the title has it (LNX_RECORD_QUEUE=0)");
         return;
     }
     // SAFETY: read only when inside the mapped image.
@@ -119,7 +119,7 @@ pub unsafe fn install(base: usize, size: usize) {
             at + len <= size && fnv1a64(unsafe { std::slice::from_raw_parts((base + at) as *const u8, len) }) == fnv
         });
     if !known {
-        println!("title patch    recording queue left as it is: the title's bytes are not the ones expected (another build?)");
+        tracing::warn!("title patch: recording queue left as it is: the title's bytes are not the ones expected (another build?)");
         return;
     }
     BASE.store(base, Relaxed);
@@ -127,11 +127,11 @@ pub unsafe fn install(base: usize, size: usize) {
         // SAFETY: the caller's promise; the call is checked there. One alone
         // is still right: each put waits for itself.
         if let Err(e) = unsafe { callhook::redirect_call(base + put, base + LOCK, putting) } {
-            println!("title patch    recording queue: title+{put:#x} left as it is: {e}");
+            tracing::warn!("title patch: recording queue: title+{put:#x} left as it is: {e}");
             return;
         }
     }
-    println!("title patch    a full recording queue waits for room (LNX_RECORD_QUEUE=0 turns it off)");
+    tracing::info!("title patch: a full recording queue waits for room (LNX_RECORD_QUEUE=0 turns it off)");
 }
 
 #[cfg(test)]

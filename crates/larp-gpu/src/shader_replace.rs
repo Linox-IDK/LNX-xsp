@@ -863,6 +863,7 @@ pub fn apply(hash: &str, stage: &str, host: &mut HostShader) -> Option<&'static 
         .collect();
     // (nor are the translation's meetings its)
     host.lds_meetings = [0; 2];
+    host.swap_stops = [0; 2];
     REPLACED.fetch_add(1, Relaxed);
     if file.heap {
         let mut heap = HEAP.lock().unwrap_or_else(|e| e.into_inner());
@@ -946,6 +947,7 @@ pub fn without_translation(hash: &str, stage: &str, native: &NativeProgram) -> O
         half_views: Vec::new(),
         half_accesses: 0,
         lds_meetings: [0; 2],
+        swap_stops: [0; 2],
         constant_reads: Vec::new(),
         slot_views: Vec::new(),
     };
@@ -1106,6 +1108,138 @@ mod replacement_guards {
         let s_1f1f = include_str!("../../../shaders/replace/1f1fbd86759b3da2.compute.hlsl");
         assert!(s_1f1f.contains("tree_sum()"));
         assert!(s_1f1f.contains("sqrt(max(far2, 0.0f))"));
+    }
+
+    /// The seven replacements that write or read the lamps' shadow atlases have both bytes from
+    /// `lamp_shadow_byte.hlsli`: one that kept the console's own would read the others' wrong.
+    #[test]
+    fn the_lamp_shadow_atlases_have_one_layout() {
+        for (name, text, tracer) in [
+            ("07c9", include_str!("../../../shaders/replace/07c93bfb77fecebb.compute.hlsl"), true),
+            ("96cc", include_str!("../../../shaders/replace/96ccb14ef981fd85.compute.hlsl"), true),
+            ("0e64", include_str!("../../../shaders/replace/0e64f14fae060d04.compute.hlsl"), true),
+            ("002e", include_str!("../../../shaders/replace/002e93a6cc2aa355.compute.hlsl"), true),
+            ("dbdb", include_str!("../../../shaders/replace/dbdbf36298727135.compute.hlsl"), true),
+            ("b1eb", include_str!("../../../shaders/replace/b1eb5db361c10621.compute.hlsl"), false),
+            ("c078", include_str!("../../../shaders/replace/c07823591d4c66c0.compute.hlsl"), false),
+        ] {
+            assert!(text.contains("#include \"lamp_shadow_byte.hlsli\""), "{name}");
+            // (the console's code: the age on top of six bits of the root)
+            assert!(!text.lines().any(|l| l.contains("<< 6u) | ") && l.contains("63.0f")), "{name} packs");
+            let count = |what: &str| text.matches(what).count();
+            if tracer {
+                assert_eq!(count("lamp_pack("), count("lamp_lit("), "{name}: a store of each for a pixel");
+                assert_eq!(count("lamp_history("), count("lamp_history_age("), "{name}");
+                assert!(count("lamp_history(") > 0 && count("lamp_lit(") > 0, "{name}");
+            } else {
+                assert_eq!(count("lamp_lit("), 2, "{name}");
+                assert_eq!((count(">> 6u) & 3u"), count(">> 2u)) & 255u")), (0, 9), "{name} unpacks");
+            }
+        }
+    }
+
+    /// The text of every shipped replacement (and what they include), by file name.
+    fn shipped() -> Vec<(String, String)> {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shaders/replace");
+        let mut all = Vec::new();
+        for file in std::fs::read_dir(&folder).expect("the replacements' folder") {
+            let path = file.expect("a file of the folder").path();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            if name.ends_with(".hlsl") || name.ends_with(".hlsli") {
+                all.push((name, std::fs::read_to_string(&path).expect("a replacement's text")));
+            }
+        }
+        assert!(all.len() > 90, "{} files", all.len());
+        all
+    }
+
+    /// What a ray query says of its committed triangle is read only where it has one. Read of a
+    /// miss it is undefined, and AMD's RDNA 4 driver crashes on it, whether or not the program
+    /// then uses the value. Every getter must stand in an `if` or behind a `?` that asks.
+    #[test]
+    fn a_ray_that_misses_is_asked_for_no_triangle() {
+        let mut getters = 0;
+        for (name, text) in shipped() {
+            let lines: Vec<&str> = text.lines().map(|l| l.split("//").next().unwrap()).collect();
+            for (at, line) in lines.iter().enumerate() {
+                let asks = line.match_indices(".Committed").any(|(i, _)| !line[i..].starts_with(".CommittedStatus"));
+                if !asks || line.trim_start().starts_with("#define") {
+                    continue;
+                }
+                getters += 1;
+                if line.contains(" ? ") {
+                    continue;
+                }
+                // The `if` whose block this line is in.
+                let (mut depth, mut open) = (0i32, at);
+                while depth >= 0 && open > 0 {
+                    open -= 1;
+                    depth += lines[open].matches('}').count() as i32 - lines[open].matches('{').count() as i32;
+                }
+                let test = [lines[open.saturating_sub(1)], lines[open]].join(" ");
+                let flag = |c: &str| {
+                    // (a name given the status, or the status' test, just above)
+                    lines[open.saturating_sub(60)..open]
+                        .iter()
+                        .any(|l| l.contains(&format!("{c} = ")) && l.contains(".CommittedStatus()"))
+                };
+                let asked = test.contains("CommittedStatus() == COMMITTED_TRIANGLE_HIT")
+                    || test
+                        .split_once("if (")
+                        .is_some_and(|(_, c)| flag(c.split([' ', ')']).next().unwrap()));
+                assert!(asked, "{name}:{}: {}", at + 1, line.trim());
+            }
+        }
+        assert!(getters > 200, "{getters} getters found");
+    }
+
+    /// A light record names the structure its shadow rays go through by a slot of the view heap.
+    /// The slot is traced only when the layer marked it as one: AMD's RDNA 2 follows any other
+    /// view's bytes as addresses, and the card faults.
+    #[test]
+    fn only_a_slot_marked_as_a_structure_is_traced() {
+        let mark = format!("SHIFT_STRUCTURE = 0x{:x}u;", larp_shader::emit::SHIFT_STRUCTURE);
+        let mut picked = 0;
+        for (name, text) in shipped() {
+            if name == "trace_shadow_rays.hlsli" {
+                assert!(text.contains(&mark), "{name} has another mark than {mark}");
+            }
+            let lines: Vec<&str> = text.lines().collect();
+            for (at, line) in lines.iter().enumerate() {
+                if line.contains("RaytracingAccelerationStructure ") && line.contains("ResourceDescriptorHeap[") {
+                    picked += 1;
+                    assert!(lines[at - 2].contains("if (shows_structure("), "{name}:{}", at + 1);
+                }
+            }
+        }
+        assert_eq!(picked, 6);
+    }
+
+    /// Dwords that lie together are read together: `uint3(b.Load<uint>(_1 * 4 + 0), b.Load<uint>((_1 + 1u)
+    /// * 4 + 0), ..)` is one `Load3`.
+    #[test]
+    fn values_that_lie_together_are_read_at_once() {
+        for (name, text) in shipped() {
+            for (at, line) in text.lines().enumerate() {
+                for n in 2..=4 {
+                    for (k, open) in line.match_indices(&format!("uint{n}(")) {
+                        let Some((view, rest)) = line[k + open.len()..].split_once(".Load<uint>(") else { continue };
+                        let Some((base, _)) = rest.split_once(" * 4") else { continue };
+                        let one = |i: usize| match i {
+                            0 => format!("{view}.Load<uint>({base} * 4 + 0)"),
+                            _ => format!("{view}.Load<uint>(({base} + {i}u) * 4 + 0)"),
+                        };
+                        let apart = (0..n).map(one).collect::<Vec<_>>().join(", ");
+                        // (a base that is not capped may wrap, and stays as it was)
+                        let capped = text.lines().any(|l| {
+                            l.contains(&format!("uint {base} = min(")) && l.ends_with(") >> 2u;")
+                        });
+                        let found = line[k + open.len()..].starts_with(&apart);
+                        assert!(!(found && capped), "{name}:{}: {}", at + 1, line.trim());
+                    }
+                }
+            }
+        }
     }
 }
 

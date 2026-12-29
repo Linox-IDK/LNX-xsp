@@ -7,6 +7,8 @@ const MOST = 'Most used', PRESETS = 'Presets', KEYS = 'Keybinds', SWITCHES = 'Sw
 const SHORT = { presets: PRESETS, keys: KEYS, tools: 'Check this PC', log: 'Last run', files: 'Files', shaders: 'Shaders', report: 'Report a problem', photos: 'Photos' }
 
 let S = null // the backend's state
+let newer = null // a release newer than this one
+let updating = false
 let at = 'play'
 let cat = MOST // the page open in Settings
 let inTool = 'Guide' // the page open in Help & tools
@@ -50,13 +52,13 @@ async function ask(name, args) {
 }
 
 /** A question in the window's middle. Gives 'yes', 'other', or null for Cancel. */
-function question(title, body, yes, other) {
+function question(title, body, yes, other, no = 'Cancel') {
   const d = document.getElementById('ask')
   return new Promise(done => {
     const end = v => { d.oncancel = null; d.close(); done(v) }
     d.replaceChildren(el('h1', null, title), ...[body].flat(9).filter(Boolean).map(b => typeof b === 'string' ? el('p', null, b) : b),
       el('div.foot', null, el('button.blade', { onclick: () => end('yes') }, yes), other && el('button.plain', { onclick: () => end('other') }, other),
-        el('button.link', { onclick: () => end(null) }, 'Cancel')))
+        el('button.link', { onclick: () => end(null) }, no)))
     d.oncancel = () => end(null)
     d.showModal()
   })
@@ -101,12 +103,24 @@ function shaderText() {
 }
 const building = () => status.running && status.left > 50
 function headline() {
+  if (!S.can_play) return ['This is Linux: settings, presets, keys, logs and reports work here. The game itself starts on Windows only.']
   if (S.game_problem) return [say(S.game_problem) + '.', true]
   if (building()) return ['Stay in the menu until the shaders are built, or the world stays black.' + (status.minutes ? ` About ${status.minutes} min left.` : '')]
   if (status.running) return ['The game is running. Settings can be saved again when it is closed.']
-  if (status.run.code) return [(/^NOT STARTED: /m.test(status.run.said) ? 'The game was not started. ' : `The game closed with error ${status.run.code}. `) + why(status.run.said), true]
+  const reason = status.run.reason
+  if (reason) return [`${reason.title} ${reason.todo}`, true]
+  if (status.run.code) return [(/^NOT STARTED: /m.test(status.run.said) ? 'The game was not started. ' : 'The game closed with an error. ') + why(status.run.said), true]
   if (S.problem) return [S.problem, true]
   return ['Settings are read at the start. Change them here first, or with F10 in the game.']
+}
+/** The button that goes with why the game stopped. */
+const CURES = {
+  memory: ["Open Windows' memory settings", async () => { const said = await ask('fix', { what: 'memory' }); if (said) toast(said) }],
+  presets: ['Choose a lighter preset', () => to(PRESETS)],
+  nvidia: ['Open the NVIDIA setting', () => to('NVIDIA setting')],
+  driver: ['Get the newest driver', () => ask('open_page', { what: 'driver' })],
+  check: ['Check this PC', () => to('Check this PC')],
+  report: ['Make a report', () => to('Report a problem')]
 }
 /** The start script's own explanation, where it gave one. */
 function why(said) {
@@ -147,16 +161,24 @@ async function start(how) {
 async function begin(how) {
   if (!S.cache && !await moveCache(false)) return
   if (!await save()) return
-  const nv = await ask('nvidia_status')
-  if (nv?.state === 'missing' && !nv.refused) {
-    const v = await question('One NVIDIA setting is missing', [NVIDIA, 'A clean driver install removes it. ' + ADMIN], 'Set it, then play', 'Play without it')
-    if (!v) return
-    if (v === 'other') await ask('nvidia_refuse')
-    else if (await ask('nvidia_write', { remove: false }) === undefined) return
-  }
+  if (!await warned()) return
   most = 0
   if (await ask('play_game', { launch: S.launch, how }) === undefined) return
   status = { ...status, running: true, left: null, minutes: null, run: { going: true, code: null, said: '' } }
+}
+const LEVELS = { low: 'Low', medium: 'Medium', high: 'High', extreme: 'Extreme' }
+const warnList = all => el('ul.warns', null, all.map(w => el('li', null, el('b', { class: w.level }, LEVELS[w.level]), el('span', null, w.text))))
+/** Says what the PC is short of, if anything; false when the player cancels the start. */
+async function warned() {
+  const all = await ask('warnings')
+  if (!all?.length) return true
+  const list = warnList(all)
+  const heading = all.length === 1 ? 'One warning before you play' : `${all.length} warnings before you play`
+  if (!all.some(w => w.fix === 'nvidia')) return await question(heading, list, 'Start anyway', null, 'Cancel start') === 'yes'
+  // What can be put right here comes first: its page has the button that sets it.
+  const v = await question(heading, list, 'Fix NVIDIA setting', 'Start anyway', 'Cancel start')
+  if (v === 'yes') to('NVIDIA setting')
+  return v === 'other'
 }
 async function launch(change) {
   Object.assign(S.launch, change)
@@ -174,6 +196,7 @@ function playPage() {
   const kinds = [...new Set(S.runtimes.filter(r => r.there && !r.unused).map(r => r.kind))]
   const fact = (name, ...what) => [el('dt', null, name), el('dd', null, ...what)]
   const button = building() ? ring(status.left)
+    : !S.can_play ? el('button.draw', { disabled: true }, el('b', null, '抜刀'), 'WINDOWS ONLY')
     : S.game_problem ? el('button.draw', { onclick: () => chooseGame(false) }, el('b', null, '蔵'), 'CHOOSE THE GAME')
     : el('button.draw', { disabled: busy, onclick: () => start('usual') }, el('b', null, '抜刀'), starting ? 'ONE MOMENT' : busy ? 'DRAWN · RUNNING' : 'DRAW · PLAY')
   return el('section.play', null, title(), el(bad ? 'p.say.bad' : 'p.say', null, text), button,
@@ -191,13 +214,43 @@ function playPage() {
       el('span', null, 'Preset'),
       el('button.plain', { onclick: () => to(PRESETS) }, S.presets.find(usedPreset)?.name || 'Your own settings')),
     el('dl.facts', null,
+      newer && !busy && fact('New version', el('button.blade', { onclick: updateNow }, `Update to ${newer.version}`)),
       fact('Card', S.card.name ? `${S.card.name}, ${Math.round(S.card.vram_mb / 1024)} GB` : 'Not found'),
       fact('Upscalers', kinds.length ? kinds.join(' and ') + ' ready' : 'None found', missing > 0 && `, ${missing} ${missing === 1 ? 'file' : 'files'} missing`),
       fact('Shaders', shaderText(), !S.cache && el('button.link', { onclick: () => moveCache(false) }, 'Choose the folder')),
       S.launch.wide && fact('Ultrawide', 'The mod is on. ', el('button.link', { onclick: () => to('Ultrawide mod') }, 'Change')),
       S.driver && fact('Driver', S.driver + ' ', el('button.link', { onclick: () => ask('open_page', { what: 'driver' }) }, "Open NVIDIA's page")),
-      !busy && !S.game_problem && fact('Trouble?', S.safe && [el('button.link', { onclick: () => start('safe') }, 'Safe start'), ', '], el('button.link', { onclick: () => start('detailed') }, 'start with a detailed log'), ', ', el('button.link', { onclick: () => to('Check this PC') }, 'check this PC')),
+      !busy && S.can_play && !!status.run.reason?.fix && fact('What to do', el('button.plain', { onclick: CURES[status.run.reason.fix][1] }, CURES[status.run.reason.fix][0])),
+      !busy && S.can_play && !S.game_problem && fact('Trouble?', S.safe && [el('button.link', { onclick: () => start('safe') }, 'Safe start'), ', '], el('button.link', { onclick: () => start('detailed') }, 'start with a detailed log'), ', ', el('button.link', { onclick: () => to('Check this PC') }, 'check this PC'), ', ', el('button.link', { onclick: copyInfo }, 'copy my PC info')),
       !busy && !!status.run.code && fact('Last run', el('button.link', { onclick: () => to('Last run') }, 'Read the log'))))
+}
+/** Asks, downloads and puts in the newer release, then starts the launcher again. */
+async function updateNow() {
+  const v = await question(`Update to ${newer.version}?`, [
+    `The new package is downloaded from GitHub (${Math.round(newer.size / 2 ** 20)} MB), checked, and put into this folder.`,
+    "Your game folder, settings, keys, saves and shader cache stay. The files it replaces are kept in update-backup, in the package's folder.",
+  ], 'Update')
+  if (v !== 'yes') return
+  const d = document.getElementById('ask'), line = el('p', null, 'Downloading…')
+  d.replaceChildren(el('h1', null, 'Updating'), line, el('p', null, 'Leave this window open.'))
+  d.oncancel = e => e.preventDefault()
+  d.showModal()
+  updating = true
+  const watch = setInterval(async () => {
+    const got = await invoke('update_progress')
+    if (got) line.textContent = got < newer.size ? `Downloading: ${Math.floor(got * 100 / newer.size)}%` : 'Putting it in…'
+  }, 500)
+  try {
+    await invoke('update_install')
+    line.textContent = 'Done. The launcher starts again now.'
+    await invoke('update_restart')
+  } catch (e) {
+    d.close()
+    toast(say(e) + '.', true)
+  } finally {
+    clearInterval(watch)
+    updating = false
+  }
 }
 const tooBig = size => { const [w, h] = size.split('x'); const d = window.devicePixelRatio; return w > Math.round(screen.width * d) + 1 || h > Math.round(screen.height * d) + 1 }
 async function chooseGame(program) { if (await ask('choose_game', { program })) await load() }
@@ -244,7 +297,7 @@ function control(row, off) {
     // Steps of a scale: a slider, and a way back to the default.
     const i = row.choices.indexOf(value)
     const shown = el('span', null, nice(value))
-    const slider = el('input', { type: 'range', min: 0, max: row.choices.length - 1, value: i < 0 ? Math.max(0, row.choices.indexOf('100%')) : i, 'aria-label': row.label, disabled: locked,
+    const slider = el('input', { type: 'range', min: 0, max: row.choices.length - 1, value: i >= 0 ? i : [row.default, '100%'].map(v => row.choices.indexOf(v)).find(at => at >= 0) ?? 0, 'aria-label': row.label, disabled: locked,
       oninput: e => { const v = row.choices[e.target.value]; shown.textContent = v; set(row, v); mark(e.target, row) } })
     return el('div.scale', null, shown, slider, el('button.link', { disabled: locked, onclick: () => { set(row, 'default'); draw() } }, 'Default'))
   }
@@ -419,7 +472,7 @@ function split(rail, ...body) {
 
 // ---- Search ----
 /** Words a page of Help & tools is looked for by, besides its name. */
-const WORDS = { Guide: 'help start first how', 'Check this PC': 'crash closes gpu card resizable bar fix', Mods: 'acheron menu god mode money weapons weather wanted cheat trainer', 'NVIDIA setting': 'driver profile heap crash reset', 'Last run': 'log errors fps', 'Report a problem': 'bug issue send logs', Shaders: 'cache move compile build folder', Files: 'folder saves game package backup copies dlss fsr', Photos: 'pictures camera phone snapshot selfie gallery export jpg', 'Share settings': 'export import friend', 'Ultrawide mod': '21:9 32:9 wide' }
+const WORDS = { Guide: 'help start first how', 'Check this PC': 'crash closes gpu card resizable bar fix copy info specs discord', 'Restore a save': 'backup copy lost progress undo saves', Mods: 'acheron menu god mode money weapons weather wanted cheat trainer', 'NVIDIA setting': 'driver profile heap crash reset', 'Last run': 'log errors fps', 'Report a problem': 'bug issue send logs', Shaders: 'cache move compile build folder', Files: 'folder saves game package backup copies dlss fsr', Photos: 'pictures camera phone snapshot selfie gallery export jpg', 'Share settings': 'export import friend', 'Ultrawide mod': '21:9 32:9 wide' }
 function resultsPage() {
   const words = find.toLowerCase().split(/\s+/).filter(Boolean)
   const hit = t => words.every(w => t.toLowerCase().includes(w))
@@ -579,13 +632,15 @@ const FIX = {
   unblock: ['Remove the marks', () => repair('unblock')], driver: ["Open NVIDIA's page", () => ask('open_page', { what: 'driver' })],
   card: ['Use the strong card', async () => { if (await question('Use the strong graphics card?', ['Windows is told to start LNX-xsp\'s own program and the game on the high-performance card.', 'This is the setting under Windows Settings, Display, Graphics. It is for your account only and needs no administrator.'], 'Set it')) await repair('card') }]
 }
-async function repair(what) { const said = await ask('fix', { what }); if (said) { toast(said); await look('check_pc', 'pc') } }
+const lookAtPc = () => Promise.all([look('check_pc', 'pc'), look('warnings', 'warns')])
+async function repair(what) { const said = await ask('fix', { what }); if (said) { toast(said); await lookAtPc() } }
 function checkTool() {
-  const all = known.pc
+  const all = known.pc, warns = known.warns?.length ? known.warns : null
   return [p('For a game that closes at once. It looks at Windows, the package\'s files, your graphics cards and their settings. Looking changes nothing; each fix is a button of its own.'),
+    ...(warns ? [el('h2', null, 'Warnings before you play'), warnList(warns), el('h2', null, 'Checks')] : []),
     !all ? p('Looking…') : all.error ? p(all.error) : el('ul.found', null, all.map(f => el(`li.${f.mark}`, null, el(`i.${f.mark}`), f.text, f.fix && button(FIX[f.fix][0], FIX[f.fix][1])))),
-    all && !all.error && !all.some(f => f.mark === 'bad') && p('Nothing wrong was found. If the game still closes, make a report.'),
-    el('div.tools', null, button('Look again', () => look('check_pc', 'pc')), button('NVIDIA setting', () => to('NVIDIA setting')), button('Report a problem', () => to('Report a problem')))]
+    all && !all.error && !warns && !all.some(f => f.mark === 'bad') && p('Nothing wrong was found. If the game still closes, make a report.'),
+    el('div.tools', null, button('Look again', lookAtPc), button('NVIDIA setting', () => to('NVIDIA setting')), button('Copy my PC info', copyInfo), button('Report a problem', () => to('Report a problem')))]
 }
 function nvidiaTool() {
   const s = known.nvidia
@@ -782,17 +837,18 @@ function enlarge(all, i) {
 /** The pages of Help & tools: what draws each, and what it looks up when it is opened. */
 const TOOLS = {
   Guide: [guidePage],
-  'Check this PC': [checkTool, () => look('check_pc', 'pc')],
+  'Check this PC': [checkTool, lookAtPc],
   'NVIDIA setting': [nvidiaTool, () => look('nvidia_status', 'nvidia')],
   'Last run': [logPage, () => { logText = null; loadLog() }],
   'Report a problem': [reportTool],
+  'Restore a save': [restoreTool, () => look('save_copies', 'saves')],
   Files: [filesPage],
   Photos: [photosTool, lookAtPhotos],
   Shaders: [shaderTool, () => look('shader_outlook', 'shaders')],
   'Share settings': [shareTool],
   'Ultrawide mod': [wideTool]
 }
-const HELP = [['Start here', ['Guide']], ['Something is wrong', ['Check this PC', 'NVIDIA setting', 'Last run', 'Report a problem']], ['This package', ['Files', 'Shaders', 'Share settings', 'Ultrawide mod']], ['From the game', ['Photos']]]
+const HELP = [['Start here', ['Guide']], ['Something is wrong', ['Check this PC', 'NVIDIA setting', 'Last run', 'Restore a save', 'Report a problem']], ['This package', ['Files', 'Shaders', 'Share settings', 'Ultrawide mod']], ['From the game', ['Photos']]]
 function helpPage() {
   return el('section.sheet', null, split(
     el('nav.rail', { 'aria-label': 'Help & tools' }, HELP.map(([group, names]) => [el('h2', null, group),
@@ -821,9 +877,9 @@ function guidePage() {
       row('Game folder', link('Files', 'Files')), row('Shader cache', link('Shaders', 'Shaders')),
       row('Fixes', 'Every line of bin\\extra-env.txt is under ', link('Settings, Fixes, Switches', SWITCHES), '.'),
       row('How it went', link('Last run', 'Last run'), ' sums it up: frame rate, memory, errors.'),
-      row('Your saves', 'The start copies them first; the last 5 copies are in ', link('save-backups', () => ask('open', { what: 'backups' })), '. The launcher never writes them.')),
+      row('Your saves', 'The start copies them first, and the last 5 copies stay. ', link('Restore a save', 'Restore a save'), ' puts one back.')),
     el('h2', null, 'This launcher'),
-    p('It works on this PC only. It goes online for two things, each after a click that says so: the ultrawide mod and sending a report. The start script also asks GitHub once a day whether there is a newer version (LARP_NO_UPDATE_CHECK=1 turns that off). ', link('All versions', () => ask('open_page', { what: 'releases' })))]
+    p('It works on this PC only. It asks GitHub whether there is a newer version when it opens, and the start script asks once a day (LARP_NO_UPDATE_CHECK=1 turns both off). Anything else it does online comes after a click that says so: an update, the ultrawide mod and sending a report. ', link('All versions', () => ask('open_page', { what: 'releases' })))]
 }
 
 // ---- Log ----
@@ -865,12 +921,45 @@ function runName(n) {
 async function copyLog() {
   const l = await ask('read_log', { which: logName, whole: true })
   if (!l) return
-  try { await navigator.clipboard.writeText(l.text) } catch {
+  await toClipboard(l.text)
+  toast('Log copied, without names: its start and its last 3,000 lines.')
+}
+async function toClipboard(text) {
+  try { await navigator.clipboard.writeText(text) } catch {
     const t = el('textarea', { style: 'position:fixed;opacity:0' })
-    t.value = l.text
+    t.value = text
     document.body.append(t); t.select(); document.execCommand('copy'); t.remove()
   }
-  toast('Log copied, without names: its start and its last 3,000 lines.')
+}
+async function copyInfo() {
+  const text = await ask('pc_info', { launch: S.launch })
+  if (!text) return
+  await toClipboard(text)
+  toast('PC info copied. Paste it where you ask for help.')
+}
+
+// ---- Restore a save ----
+const savedAt = secs => new Date(secs * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+/** The day and time a copy was made, from its folder's name. */
+const madeAt = name => {
+  const [, y, mo, d, h, mi] = name.match(/(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})\d{2}$/)
+  return savedAt(new Date(y, mo - 1, d, h, mi) / 1000)
+}
+const size = n => n < 2 ** 20 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 2 ** 20).toFixed(1)} MB`
+async function restoreSave(c) {
+  if (!await question('Restore this save?', [`Your saves go back to how they were on ${madeAt(c.name)}. Close the game first.`, 'Your saves of now are copied before, and show up here, so you can go back. Settings are not changed.'], 'Restore')) return
+  if (await ask('save_restore', { name: c.name }) === undefined) return
+  toast('Saves restored.')
+  await look('save_copies', 'saves')
+}
+function restoreTool() {
+  const all = known.saves
+  return [p('The game\'s saves are copied before each start, and the last 5 copies stay. So restore soon after something goes wrong: every start pushes the oldest one out.'),
+    !all ? p('Looking…') : all.error ? p(all.error) : !all.length ? p('No copies yet. The first one is made the second time you start the game.') : el('div', null, all.map(c => el('div.copy', null,
+      el('div', null, el('strong', null, madeAt(c.name)),
+        el('span', null, `${c.before_restore ? 'Before a restore' : 'Before a start'} · ${many(c.files, 'file')}, ${size(c.bytes)}`, c.changed && ` · last saved ${savedAt(c.changed)}`)),
+      button('Restore', () => restoreSave(c))))),
+    el('div.tools', null, button('Look again', () => look('save_copies', 'saves')), button('Open the copies', () => ask('open', { what: 'backups' })))]
 }
 
 // ---- Files ----
@@ -888,8 +977,8 @@ function filesPage() {
     place('Package', S.root, 'package', link('Change', choosePackage)),
     place('Game', S.game, S.game && 'game', [link(S.game ? 'Change' : 'Choose', () => chooseGame(false)), link('Pick its program', () => chooseGame(true))]),
     place('Shader cache', S.cache, S.cache && 'cache', link(S.cache ? 'Move' : 'Choose', () => moveCache(false))),
-    place('Saves', 'The launcher never writes your saves', 'saves'),
-    place('Save copies', 'Your saves before each of the last 5 starts', 'backups'),
+    place('Saves', 'The game\'s own progress', 'saves'),
+    place('Save copies', 'Your saves before each of the last 5 starts', 'backups', el('button.link', { onclick: () => to('Restore a save') }, 'Restore')),
     place('Copies', 'Settings files as they were before your last 20 saves here', 'copies'),
     place('Keys', 'bin\\bindings.ini', 'keys'),
     place('Start options', 'options.ini', 'options'),
@@ -1088,12 +1177,14 @@ document.getElementById('undo').addEventListener('click', () => { drop(); draw()
 document.querySelector('#job button').addEventListener('click', () => ask('cache_stop'))
 document.getElementById('window').addEventListener('click', e => {
   const what = e.target.closest('button')?.dataset.do
+  if (what === 'close' && updating) { toast('The update is being put in. Wait for it.', true); return }
   if (what === 'close' && status.job?.going) { toast('The shader cache is being moved. Wait for it, or press Stop first.', true); return }
   if (what) window.__TAURI__.window.getCurrentWindow()[what]()
 })
 const field = document.getElementById('find')
 field.addEventListener('input', () => search(field.value))
 document.getElementById('return').addEventListener('click', goBack)
+for (const what of ['site', 'kofi']) document.getElementById(what).addEventListener('click', () => ask('open_page', { what }))
 // The mouse's back button.
 document.addEventListener('mouseup', e => { if (e.button === 3 && !document.getElementById('ask').open) { e.preventDefault(); goBack() } })
 document.addEventListener('keydown', e => {
@@ -1113,4 +1204,5 @@ load().then(() => {
   if (at !== 'play') { draw(); if (at === 'help') TOOLS[inTool][1]?.() }
   picture().catch(() => {})
   poll()
+  if (S.root) invoke('update_check').then(found => { newer = found; if (newer && at === 'play') draw() }).catch(() => {})
 })

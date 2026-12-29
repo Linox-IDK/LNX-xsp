@@ -10,7 +10,6 @@ use crate::win;
 use regex::Regex;
 use std::fs;
 use std::io::Write;
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -58,8 +57,12 @@ pub fn lacking(text: &str, words: usize, letters: usize, what: &str) -> Option<S
 
 /// Names and the IDs of owned add-ons out of a text.
 fn clean(scrub: &Scrubber, text: &str) -> String {
-    let owned = Regex::new(r"LARP_OWNED[^\r\n)]*").unwrap();
-    owned.replace_all(&scrub.clean(text), "LARP_OWNED (removed)").into_owned()
+    // The second form is the store's own line, up to 2.1.1: the ids come after
+    // the name's closing bracket.
+    let owned = Regex::new(r"LARP_OWNED(?:\) owned=\[[^\]\r\n]*\]|[^\r\n)]*)").unwrap();
+    let asked = Regex::new(r"(durable licence asked)[^\r\n]*owned=[^\r\n]*").unwrap();
+    let text = owned.replace_all(&scrub.clean(text), "LARP_OWNED (removed)").into_owned();
+    asked.replace_all(&text, "$1 (removed)").into_owned()
 }
 
 /// Copies what a report needs into `to`, cleaned; the last `most` bytes of
@@ -90,7 +93,13 @@ fn gather(i: &Install, to: &Path, most: u64, scrub: &Scrubber) -> Result<Vec<Str
         if !fs::metadata(&file).is_ok_and(|m| m.len() > 0) {
             continue;
         }
-        let text = log::tail(&file, usize::MAX, most).map_err(|e| format!("could not read {name}: {e}"))?;
+        let failed = |e| format!("could not read {name}: {e}");
+        let mut text = log::tail(&file, usize::MAX, most).map_err(failed)?;
+        // A log cut to its end would lose its top, which says what the PC and
+        // the build are.
+        if fs::metadata(&file).is_ok_and(|m| m.len() > most) {
+            text = format!("{}\n[...]\n{text}", log::head(&file, 120).map_err(failed)?);
+        }
         fs::write(to.join(&name), clean(scrub, &text)).map_err(|e| format!("could not write {name}: {e}"))?;
         names.push(name);
     }
@@ -240,10 +249,11 @@ pub fn send(r: &Report, address: &str) -> Result<(), String> {
     let config = format!(
         "url = \"{address}\"\nform = \"payload_json=<message.json;type=application/json\"\nform = \"files[0]=@{zip};type=application/zip\"\n"
     );
-    let mut curl = Command::new(win::system("curl.exe"))
-        .args(["-q", "-sSf", "--max-time", "180", "-o", "NUL", "--config", "-"])
+    let mut curl = Command::new(win::system("curl.exe"));
+    win::no_window(&mut curl);
+    let mut curl = curl
+        .args(["-q", "-sSf", "--max-time", "180", "-o", if cfg!(windows) { "NUL" } else { "/dev/null" }, "--config", "-"])
         .current_dir(&r.dir)
-        .creation_flags(win::CREATE_NO_WINDOW)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -278,7 +288,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("pkg");
         fs::create_dir_all(root.join("bin")).unwrap();
-        fs::write(root.join(r"bin\launch.ps1"), "").unwrap();
+        fs::write(root.join(r"bin/launch.ps1"), "").unwrap();
         let i = Install::open(&root, &dir.path().join("roaming")).unwrap();
         (dir, i)
     }
@@ -287,10 +297,37 @@ mod tests {
         let logs = i.script.home.join("logs");
         fs::create_dir_all(logs.join("previous")).unwrap();
         fs::write(logs.join("play.log"), "C:\\Users\\marie\\x (LARP_OWNED=1,2,3) on BOX-77\n").unwrap();
-        fs::write(logs.join(r"previous\play-20260101-000000.log"), "old").unwrap();
+        fs::write(logs.join(r"previous/play-20260101-000000.log"), "old").unwrap();
         fs::write(i.root.join("options.ini"), "frame_rate = 60\n").unwrap();
         let scrub = Scrubber::new("marie", "BOX-77", r"C:\Users\marie");
         make(i, &dir.join("work"), "20260101-000000", ["marie saw it".into(), String::new(), "often".into()], &scrub).unwrap()
+    }
+
+    #[test]
+    fn a_log_too_big_to_send_whole_keeps_its_top() {
+        let (dir, i) = package();
+        let logs = i.script.home.join("logs");
+        fs::create_dir_all(&logs).unwrap();
+        let filler = "a line in the middle of a long run\n".repeat(20_000);
+        fs::write(logs.join("play.log"), format!("this run: LNX-xsp\n{filler}the last line\n")).unwrap();
+        let to = dir.path().join("to");
+        fs::create_dir_all(&to).unwrap();
+        gather(&i, &to, 64 << 10, &Scrubber::new("", "", "")).unwrap();
+        let kept = fs::read_to_string(to.join("play.log")).unwrap();
+        assert!(kept.starts_with("this run: LNX-xsp\n") && kept.trim_end().ends_with("the last line"), "{}", &kept[..200]);
+        assert!(kept.contains("\n[...]\n") && kept.len() < 80 << 10, "{}", kept.len());
+    }
+
+    #[test]
+    fn the_ids_of_owned_add_ons_leave_no_report() {
+        let logged = "INFO main larp_hle::modules::xstore: store: add-ons the user owns (LARP_OWNED) owned=[\"9ABCDEF01234\", \"9ZZZZZZZZZZZ\"]\n\
+                      switches=[(\"LARP_OWNED\", \"9ABCDEF01234\"), (\"LARP_OTHER\", \"1\")]";
+        let out = clean(&Scrubber::new("", "", ""), logged);
+        assert!(!out.contains("9ABCDEF01234") && !out.contains("9ZZZZZZZZZZZ"), "{out}");
+        assert!(out.contains("LARP_OTHER"), "{out}");
+        let asked = "INFO store: durable licence asked store_id=9ABCDEF01234 owned=true\nnext line";
+        let out = clean(&Scrubber::new("", "", ""), asked);
+        assert!(!out.contains("9ABCDEF01234") && out.ends_with("\nnext line"), "{out}");
     }
 
     #[test]
