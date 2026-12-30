@@ -827,7 +827,11 @@ fn mark(api: Backend, frame: u64, kind: Kind) {
 /// The title's update thread is about to run a game tick: the driver's
 /// sleep, then the simulation of a new frame begins.
 pub fn tick_begin() {
-    let Some(api) = api() else { return };
+    let Some(api) = api() else {
+        // No Reflex: AMD's own, where it is asked for (`LNX_ANTILAG`).
+        crate::antilag::tick();
+        return;
+    };
     // Numbered first: Streamline's sleep is for the frame about to begin.
     let frame = number();
     let switch = sleep_switch();

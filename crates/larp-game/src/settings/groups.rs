@@ -86,7 +86,7 @@ const MOVED: &[(Group, &[&str])] = &[
     (
         Group::Frames,
         &[
-            "frame_generation", "frame_generator", "mfg_unlocker", "dlss_mfg_unlock", "reflex", "reflex_limit", "frame_pacing", "even_pacing",
+            "frame_generation", "frame_generator", "mfg_unlocker", "dlss_mfg_unlock", "reflex", "reflex_limit", "anti_lag", "frame_pacing", "even_pacing",
             "frame_warp", "fg_dilated", "fg_jittered",
         ],
     ),
@@ -250,6 +250,7 @@ mod tests {
             ("speed_textures", "LNX_SPEED_TEXTURES", Group::Textures, "on"),
             ("stream_back", "LNX_STREAM_BACK", Group::Memory, "on"),
             ("fix_small_apart", "LNX_SMALL_APART", Group::Fixes, "on"),
+            ("anti_lag", "LNX_ANTILAG", Group::Frames, "off"),
         ] {
             let s = SETTINGS.iter().find(|s| s.key == key).unwrap_or_else(|| panic!("no option {key}"));
             assert_eq!(Group::of(s), group, "{key}");

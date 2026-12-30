@@ -1293,6 +1293,16 @@ pub const SETTINGS: &[Setting] = &[
         env: Some("LARP_REFLEX"),
     },
     Setting {
+        key: "anti_lag",
+        page: Page::Picture,
+        label: "AMD Anti-Lag 2",
+        about: "What Reflex is on NVIDIA cards, by AMD's driver: each frame's game tick starts as late as the card can take the frame (LNX_ANTILAG). AMD cards only, and off while frame generation is on. Not tried on an AMD card yet. Takes effect at the next start.",
+        target: Target::Switch("LNX_ANTILAG", &["0", "1"], "off"),
+        choices: &[c("off", 0.0), c("on", 1.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
         key: "texture_detail",
         page: Page::Picture,
         label: "Texture detail",
