@@ -524,6 +524,7 @@ impl HostList {
     /// first ([`Named::last`]).
     #[cfg_attr(feature = "diagnostics", track_caller)]
     pub(crate) fn uses(&self, resource: crate::object::This, copy: &std::sync::Arc<crate::resource::HostTexture>, wanted: u32) -> bool {
+        copy.note_use();
         let legal = legal_for(copy.flags(), wanted);
         if copy.rest().is_some() {
             self.own_use(copy, wanted);
@@ -605,6 +606,7 @@ impl HostList {
     /// texture for the order between the host queues ([`Touch`]), as
     /// written where the entry says so.
     pub(crate) fn stated(&self, copy: &std::sync::Arc<crate::resource::HostTexture>, sub: [u32; 6], layout: u32, written: bool) {
+        copy.note_use();
         {
             let mut named = self.named.lock().unwrap_or_else(|e| e.into_inner());
             named.entry(std::sync::Arc::as_ptr(copy) as usize).or_insert_with(|| Named::of(copy)).write |= written;
@@ -635,6 +637,7 @@ impl HostList {
     /// back before the list closes, so every list finds it resting.
     pub(super) fn own_use(&self, copy: &std::sync::Arc<crate::resource::HostTexture>, wanted: u32) {
         let Some(rest) = copy.rest() else { return };
+        copy.note_use();
         let wanted = legal_for(copy.flags(), wanted);
         let to = if wanted & !rest == 0 { rest } else { wanted };
         let from = {

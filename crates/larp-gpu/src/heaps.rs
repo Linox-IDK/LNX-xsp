@@ -543,6 +543,8 @@ struct Piece {
     heap: usize,
     at: u64,
     len: u64,
+    /// [`crate::vramfull`]'s number of it (0: not followed).
+    full: u64,
 }
 
 #[repr(C)]
@@ -586,6 +588,7 @@ impl Piece {
             // SAFETY: the last reference: made by `Box::into_raw` in `buffer`.
             let piece = unsafe { Box::from_raw(this.cast::<Piece>()) };
             crate::hostmem::piece_back(piece.pool, piece.kind.place(), piece.len);
+            crate::vramfull::gone(piece.full);
             give(piece.kind as usize, piece.heap, piece.pool, piece.at, piece.len);
         }
         left
@@ -647,6 +650,7 @@ pub(crate) fn buffer(
         heap: number,
         at,
         len,
+        full: crate::vramfull::made(pool, kind.place(), len, None, buffer.as_raw() as usize),
     }));
     // SAFETY: a COM object of ours, its first field its method table; the
     // `IUnknown` made here owns the reference it was made with.
@@ -681,6 +685,8 @@ pub(crate) struct Tiles {
     len: u64,
     kind: Kind,
     pool: crate::hostmem::Pool,
+    /// [`crate::vramfull`]'s number of it (0: not followed).
+    full: u64,
 }
 
 // SAFETY: D3D12 heaps are free-threaded.
@@ -703,20 +709,27 @@ impl Tiles {
 impl Drop for Tiles {
     fn drop(&mut self) {
         crate::hostmem::piece_back(self.pool, self.kind.place(), self.len);
+        crate::vramfull::gone(self.full);
         put_back(self.kind as usize, self.number, self.pool, self.at, self.len);
     }
 }
 
 /// A piece of `len` bytes (whole 64 KiB tiles, at most the largest piece a buffer is cut from)
 /// of a heap of `kind` for `pool`, with no buffer in it; `None` where it is larger or no heap
-/// has room and none can be made.
-pub(crate) fn tiles(device: &ID3D12Device, kind: Kind, pool: crate::hostmem::Pool, len: u64) -> Option<Tiles> {
+/// has room and none can be made. `chunks`: where its uses are noted, for `LNX_VRAM_FULL`.
+pub(crate) fn tiles(
+    device: &ID3D12Device,
+    kind: Kind,
+    pool: crate::hostmem::Pool,
+    len: u64,
+    chunks: Option<(&std::sync::Arc<crate::vramfull::ledger::Chunks>, u32)>,
+) -> Option<Tiles> {
     if len == 0 || !len.is_multiple_of(STEP) || len > MOST {
         return None;
     }
     let (heap, number, at) = take(device, kind, pool, len)?;
     crate::hostmem::piece(pool, kind.place(), len);
-    Some(Tiles { heap, number, at, len, kind, pool })
+    Some(Tiles { heap, number, at, len, kind, pool, full: crate::vramfull::chunk_made(pool, len, chunks) })
 }
 
 /// For the line of `crate::made`: buffers placed and given back since the

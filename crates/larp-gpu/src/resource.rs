@@ -1178,6 +1178,8 @@ pub(crate) struct HostTexture {
     /// Placed in the alias pool's heap, where other textures share its
     /// memory (`crate::poolheap`).
     pooled: bool,
+    /// `LNX_VRAM_FULL`: where its uses are noted (none with it off).
+    mark: Option<std::sync::Arc<crate::vramfull::ledger::Mark>>,
 }
 
 /// The layouts of a host texture's subresources ([`HostTexture::layouts`]):
@@ -1969,6 +1971,10 @@ impl HostTexture {
         // SAFETY: a plain query on a live resource.
         let desc = unsafe { texture.GetDesc() };
         let bytes = host_bytes(desc);
+        // (Shaders may pick any texture by a number that has a shader view.)
+        let no_view = desc.Flags.contains(windows::Win32::Graphics::Direct3D12::D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE);
+        let reach = if no_view { crate::vramfull::ledger::Reach::All } else { crate::vramfull::ledger::Reach::Picked };
+        let mark = crate::vramfull::follow_resource(&texture, reach);
         HOST_TEXTURES[0].fetch_add(1, Relaxed);
         HOST_TEXTURES[1].fetch_add(bytes, Relaxed);
         HostTexture {
@@ -1985,6 +1991,7 @@ impl HostTexture {
             casts: Box::default(),
             cast_viewed: std::sync::atomic::AtomicBool::new(false),
             rest: None,
+            mark,
         }
     }
 
@@ -2006,6 +2013,13 @@ impl HostTexture {
         HOST_TEXTURES[1].fetch_sub(own.bytes, Relaxed);
         own.bytes = 0;
         own
+    }
+
+    /// A command of the title's uses it now, for `LNX_VRAM_FULL`.
+    pub(crate) fn note_use(&self) {
+        if let Some(mark) = &self.mark {
+            mark.used();
+        }
     }
 
     /// The state it rests in, if it is a texture of the layer's own

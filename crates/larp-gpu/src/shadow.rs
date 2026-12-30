@@ -145,6 +145,10 @@ pub(crate) struct Shadow {
     /// `LARP_COPY_SLABS`: a small committed card copy a card slab would
     /// serve, counted alive (`crate::copyslab::card_made`).
     card_small: bool,
+    /// `LNX_VRAM_FULL`: where its uses are noted (none with it off), and for
+    /// a reserved buffer of pieces by chunk.
+    mark: Option<Arc<crate::vramfull::ledger::Mark>>,
+    chunks: Option<Arc<crate::vramfull::ledger::Chunks>>,
 }
 
 /// The host heap a copy's buffer is placed over, whole, and the buffers
@@ -1920,11 +1924,30 @@ impl Shadow {
     /// An answer of [`find`] the bind path kept (`crate::draw`) is used again: a window's use is noted
     /// as [`loose`] notes each ask, so that [`let_go_idle`] lets it go only
     /// after the idle time from its last use.
-    pub(crate) fn used_again(&self) {
+    pub(crate) fn used_again(&self, address: u64, len: u64) {
         if self.window {
             crate::host::note_used(&self.used);
         }
         self.note_card_use();
+        self.ledger(crate::askwhy::Who::TableOther, address, len);
+    }
+
+    /// `LNX_VRAM_FULL`: a use of `len` bytes at `address`, by `who`. Nothing
+    /// with the switch off.
+    #[inline]
+    fn ledger(&self, who: crate::askwhy::Who, address: u64, len: u64) {
+        use crate::askwhy::Who;
+        if let Some(chunks) = &self.chunks {
+            match who {
+                // They name the whole buffer, not what is read of it.
+                Who::HeapViews | Who::RtWhole => {}
+                // No size is known: the chunk it begins in is sure.
+                Who::RootSrv => chunks.used(address.saturating_sub(self.start), 1),
+                _ => chunks.used(address.saturating_sub(self.start), len),
+            }
+        } else if let Some(mark) = &self.mark {
+            if matches!(who, Who::HeapViews) { mark.open() } else { mark.used() }
+        }
     }
 
     /// `LARP_CARD_DEMOTE` (`crate::cardmem::demote`): a card copy's use
@@ -1948,7 +1971,7 @@ impl Shadow {
         self.place.asked(ask.who());
         self.note_card_use();
         crate::busacct::asked(self, ask.who()); // `LARP_BUS_ACCOUNT`
-        self.used_again();
+        self.used_again(address, len);
         if let Some(object) = &self.uploaded
             && object.lock_open()
             && list.note_open_use(object)
@@ -1976,6 +1999,7 @@ impl Shadow {
     /// and what the title declared (diagnostics, `crate::askwhy`).
     pub(crate) fn refresh(self: &Arc<Self>, list: &HostList, address: u64, len: u64, ask: crate::askwhy::Ask) {
         let _zone = larp_tracy::zone_fine!("mirror: refresh asked");
+        self.ledger(ask.who(), address, len);
         self.place.asked(ask.who());
         self.note_card_use();
         crate::busacct::asked(self, ask.who()); // `LARP_BUS_ACCOUNT`
@@ -2019,6 +2043,7 @@ impl Shadow {
     /// an open lock is asked here, or follows an ask in the same list made
     /// while that lock was open (`crate::bufobj::opened`).
     pub(crate) fn owned_use(self: &Arc<Self>, list: &HostList, address: u64, asked: u64, ask: crate::askwhy::Ask) -> bool {
+        self.ledger(ask.who(), address, asked);
         let len = asked.min(self.start + self.len - address);
         let first = list.hold_copy(self);
         // A buffer object's copy: its truth is title memory, which is not
@@ -2057,6 +2082,7 @@ impl Shadow {
     /// the list is reset.
     pub(crate) fn refresh_exact(self: &Arc<Self>, list: &HostList, address: u64, len: u64, ask: crate::askwhy::Ask) {
         let _zone = larp_tracy::zone_fine!("mirror: exact refresh asked");
+        self.ledger(ask.who(), address, len);
         self.place.asked(ask.who());
         self.note_card_use();
         crate::busacct::asked(self, ask.who()); // `LARP_BUS_ACCOUNT`
@@ -2081,6 +2107,7 @@ impl Shadow {
 
     fn new(buffer: ID3D12Resource, data: *mut u8, gpu: u64, start: u64, len: u64) -> Shadow {
         let pages = (start + len).div_ceil(PAGE as u64) - start / PAGE as u64;
+        let mark = crate::vramfull::follow_resource(&buffer, crate::vramfull::ledger::Reach::All);
         LIVE[0].fetch_add(1, Ordering::Relaxed);
         LIVE[1].fetch_add(len, Ordering::Relaxed);
         LIVE_PAD[0].fetch_add(pad_of(len), Ordering::Relaxed);
@@ -2119,6 +2146,8 @@ impl Shadow {
             place: crate::cardmem::placeline::Mark::new(),
             slab: None,
             card_small: false,
+            mark,
+            chunks: None,
         }
     }
 
@@ -2127,7 +2156,12 @@ impl Shadow {
     /// on 64 KiB), and the copy is memory the GPU owns, as
     /// [`Shadow::owned_copy`]'s, with no page of it noted and not counted
     /// with the copies.
-    pub(crate) fn pieces(buffer: ID3D12Resource, start: u64, len: u64) -> Shadow {
+    pub(crate) fn pieces(
+        buffer: ID3D12Resource,
+        start: u64,
+        len: u64,
+        chunks: Option<Arc<crate::vramfull::ledger::Chunks>>,
+    ) -> Shadow {
         // SAFETY: a live buffer.
         let gpu = unsafe { buffer.GetGPUVirtualAddress() };
         let mut shadow = Shadow::new(buffer, std::ptr::null_mut(), gpu, start, 0);
@@ -2137,6 +2171,11 @@ impl Shadow {
         *shadow.watched.get_mut() = NOT_WATCHED;
         shadow.owned = true;
         shadow.pieces = true;
+        shadow.chunks = chunks;
+        // Shaders pick pieces by a number too, and no pass over the heap says which.
+        if let Some(mark) = &shadow.mark {
+            mark.reach(crate::vramfull::ledger::Reach::Picked);
+        }
         shadow
     }
 
@@ -2254,6 +2293,7 @@ impl Shadow {
         *shadow.watched.get_mut() = NOT_WATCHED;
         shadow.owned = true;
         shadow.fed = true;
+        shadow.mark = crate::vramfull::follow(windows::core::Interface::as_raw(&heap) as usize, crate::vramfull::ledger::Reach::All);
         shadow.lines = Some(Lines { heap, bytes: size, made: Mutex::new(Vec::new()) });
         Some(shadow)
     }

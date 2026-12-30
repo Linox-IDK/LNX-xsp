@@ -297,6 +297,19 @@ pub(crate) fn held(resource: &ID3D12Resource) -> bool {
     unsafe { resource.GetPrivateData(&HEAP_KEY, &mut size, None) }.is_ok() && size != 0
 }
 
+/// The address of the pool's heap `resource` is placed in: only compared.
+pub(crate) fn heap_of(resource: &ID3D12Resource) -> Option<usize> {
+    let mut heap = std::ptr::null_mut::<std::ffi::c_void>();
+    let mut size = size_of_val(&heap) as u32;
+    // SAFETY: an interface of a live object's private data, into a pointer of
+    // its size; it comes referenced, and that reference is released here.
+    unsafe {
+        resource.GetPrivateData(&HEAP_KEY, &mut size, Some((&raw mut heap).cast())).ok()?;
+        (!heap.is_null()).then(|| drop(<windows::core::IUnknown as windows::core::Interface>::from_raw(heap)))?;
+    }
+    Some(heap as usize)
+}
+
 /// `resource`, placed in `heap`, holds it until the host destroys it.
 /// `false` where it cannot be made to (said once): the caller lets the
 /// resource go and makes the copy on its own.

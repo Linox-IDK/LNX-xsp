@@ -1809,6 +1809,8 @@ struct Stored {
     /// kept, at `since` in [`Store::kept`], of `bytes`.
     users: u32,
     since: u64,
+    /// With `LNX_VRAM_FULL`: the moment it was kept (`crate::vramfull::ledger`).
+    kept_at: u64,
     bytes: u64,
     /// With [`kept_check`]: its pieces' hashes.
     hashes: Option<Arc<Hashes>>,
@@ -1901,7 +1903,7 @@ impl Store {
             cap_add(C_SUPERSEDED, 1);
             keptorder::gone(name);
         }
-        self.by_name.insert(name, Stored { hosted: hosted.clone(), key, users: 1, since: 0, bytes: 0, hashes, slot });
+        self.by_name.insert(name, Stored { hosted: hosted.clone(), key, users: 1, since: 0, kept_at: 0, bytes: 0, hashes, slot });
         true
     }
 
@@ -1920,6 +1922,7 @@ impl Store {
         };
         self.tick += 1;
         (s.since, s.bytes) = (self.tick, bytes);
+        s.kept_at = if crate::vramfull::on() { crate::vramfull::ledger::stamp() } else { 0 };
         self.kept.insert(self.tick, name);
         self.kept_bytes += bytes;
         add(KEPT_ENTERED, 1);
@@ -3520,6 +3523,17 @@ fn movable(store: &Store, r: &Record) -> bool {
     let Some((_, _, old)) = &r.shown else { return false };
     let shared = r.shown_name.is_some_and(|name| store.by_name.get(&name).is_none_or(|s| s.users != 1 || !Arc::ptr_eq(&s.hosted, old)));
     r.loaded.is_none() && !r.range.cpu_read && r.changes.is_empty() && r.shown_whole && !shared
+}
+
+/// For `LNX_VRAM_FULL`: the kept textures, which no handle names, by their
+/// address, each with the moment it was kept (`crate::vramfull::ledger`).
+pub(crate) fn kept_since() -> std::collections::HashMap<usize, u64> {
+    use windows::core::Interface;
+    let kept: Vec<(usize, u64)> = with_mips(|m| {
+        let kept = m.store.kept.values().filter_map(|name| m.store.by_name.get(name));
+        kept.filter_map(|s| Some((s.hosted.made()?.as_raw() as usize, s.kept_at))).collect()
+    });
+    kept.into_iter().collect()
 }
 
 /// The bytes compaction could move out of each pool heap now (by

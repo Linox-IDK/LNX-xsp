@@ -501,7 +501,8 @@ impl State {
         crate::host::name(&resource, || {
             format!("pieces {start:#x}+{size:#x}, {}", if large { "large" } else { "a piece's own" })
         });
-        let shadow = Arc::new(Shadow::pieces(resource.clone(), start, size));
+        let chunks = sparse.as_ref().and_then(|s| s.chunks());
+        let shadow = Arc::new(Shadow::pieces(resource.clone(), start, size, chunks));
         {
             let mut shadows = SHADOWS.write().unwrap_or_else(|e| e.into_inner());
             for s in slot..slot + slots {

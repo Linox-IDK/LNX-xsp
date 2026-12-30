@@ -623,7 +623,7 @@ impl Memo {
                     fresh.as_ref().map(|f| (f, address, len)),
                 );
             }
-            shadow.used_again();
+            shadow.used_again(address, len);
             return Some(shadow.clone());
         }
         #[cfg(feature = "diagnostics")]
@@ -7519,7 +7519,7 @@ fn readable(
                     now.as_ref().map(|(s, a, l)| (&**s, *a, *l)),
                 );
             }
-            resolved.0.used_again();
+            resolved.0.used_again(resolved.1, resolved.2);
             Some(resolved)
         }
         // A view of a texture has no buffer copy.

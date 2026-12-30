@@ -123,6 +123,8 @@ pub(crate) struct Sparse {
     /// A chunk's bytes: whole tiles.
     chunk: u64,
     class: Class,
+    /// `LNX_VRAM_FULL`: when each chunk was last used; for geometry alone.
+    chunks: Option<Arc<crate::vramfull::ledger::Chunks>>,
 }
 
 // SAFETY: D3D12 objects are free-threaded.
@@ -320,7 +322,13 @@ impl Sparse {
         };
         BUFFERS[class as usize].fetch_add(1, Ordering::Relaxed);
         RESERVED[class as usize].fetch_add(width, Ordering::Relaxed);
-        Some(Arc::new(Sparse { id, resource, width, chunk, class }))
+        let chunks = (class == Class::Geometry && crate::vramfull::on()).then(|| crate::vramfull::ledger::Chunks::new(width, chunk));
+        Some(Arc::new(Sparse { id, resource, width, chunk, class, chunks }))
+    }
+
+    /// Where its chunks' uses are noted ([`crate::vramfull::ledger`]).
+    pub(crate) fn chunks(&self) -> Option<Arc<crate::vramfull::ledger::Chunks>> {
+        self.chunks.clone()
     }
 
     /// The buffer (its width the size asked for, on its chunk).
@@ -351,7 +359,8 @@ impl Sparse {
                 k.idle_at = None;
                 continue;
             }
-            match crate::heaps::tiles(&host.device, crate::heaps::Kind::Card, self.class.pool(), self.chunk) {
+            let used = self.chunks.as_ref().map(|chunks| (chunks, c));
+            match crate::heaps::tiles(&host.device, crate::heaps::Kind::Card, self.class.pool(), self.chunk, used) {
                 Some(tiles) => {
                     entry.chunks.insert(c, Chunk { users: 1, tiles, mapped: false, idle_at: None });
                     to_map.insert((self.id, c));

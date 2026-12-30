@@ -323,7 +323,10 @@ pub(crate) fn texture(
     }
     crate::made::at("texture placed in a heap", bytes);
     // SAFETY: a reference the call gave us.
-    Some(unsafe { ID3D12Resource::from_raw(texture) })
+    let texture = unsafe { ID3D12Resource::from_raw(texture) };
+    // SAFETY: the caller's whole description.
+    crate::hostmem::streamed_followed(&texture, unsafe { &*desc }, bytes); // `LNX_VRAM_FULL`
+    Some(texture)
 }
 
 /// The bytes of the heaps on the card and, of them, those in pieces taken

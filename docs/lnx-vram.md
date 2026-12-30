@@ -130,6 +130,27 @@ Not in that figure: about 200 MB of geometry's 1 MiB chunks that no piece lies o
   stuck in heaps with something in them that could not move; how much of that is passing is not known.
 - `LNX_VRAM_FULL=1` writes an `empty` line every 10 s: each heap, what lies in it, and why it cannot be emptied.
 
+## What sits idle (`LNX_VRAM_FULL=1`)
+
+Each `sample` line has, for each pool, the bytes on the card not used for over 5, 30 and 120 s (`idle_5s`, `idle_30s`,
+`idle_120s`) and those it cannot say it of (`unknown`). `idle` has the sums. In `largest`, `idle_s` is null where it is
+not known. It only measures.
+
+A use is one the layer sees while the game's commands are recorded. Shaders also pick textures and buffers by a number
+no call shows, so "no use seen" is not "idle": those bytes stay in `unknown`. `unseen_5s`, `unseen_30s` and
+`unseen_120s` are the part of it that was in use before and has not been seen since. It is a guess.
+
+| Pool | What is known |
+| --- | --- |
+| Streamed textures | Idle: those the layer keeps though the game let go of them. Others: in use when bound, else unknown |
+| Texture objects | In use when bound, drawn into or copied, else unknown |
+| Title memory copies | Every use, but for those shaders may pick by a number: unknown |
+| Fed graphics heap, alias pool | Each heap as a whole, not its parts |
+| Geometry pieces | In use when bound, by 1 MiB chunk, else unknown |
+| Ray tracing, frame generation, uploads and the rest | Nothing: all unknown |
+
+Memory in no pool (`no_pool`) and the empty part of the heaps (`free_*`) are in none of these figures.
+
 ## A full card keeps what is near (`LNX_NEAR_KEEP=1`, off)
 
 Past the budget Windows moves heaps to the PC's memory by itself. With the residency tiers on, buffers, geometry and

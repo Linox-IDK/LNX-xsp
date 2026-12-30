@@ -830,6 +830,8 @@ pub(crate) struct Kept {
     texture: Option<super::host::TextureUse>,
     /// Kept by address: the frame of its last use plus one.
     used: AtomicU64,
+    /// `LNX_VRAM_FULL`: of a texture view, its texture noted as in use.
+    _viewed: Option<crate::vramfull::ledger::Viewed>,
 }
 
 /// The kept views of table entries, by the entry's index, in pages made at
@@ -2020,6 +2022,7 @@ fn make_kept(view: View, key: u64) -> Result<Arc<Kept>, Got> {
         t.side.twin.is_none()
             && t.side.copy.as_ref().is_none_or(|c| Some(windows::core::Interface::as_raw(&c.texture)) == shows)
     });
+    let viewed = resource.as_ref().filter(|_| !buffer).and_then(crate::vramfull::viewed);
     let staged = Staged {
         slot,
         index: heap.base + slot,
@@ -2037,6 +2040,7 @@ fn make_kept(view: View, key: u64) -> Result<Arc<Kept>, Got> {
         resolved,
         texture,
         used: AtomicU64::new(0),
+        _viewed: viewed,
     }))
 }
 
