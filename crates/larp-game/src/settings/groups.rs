@@ -237,8 +237,8 @@ mod tests {
     fn dlss5_layers_is_an_upscaling_option_that_starts_at_one() {
         let s = SETTINGS.iter().find(|s| s.key == "dlss_neural_layers").expect("no layers option");
         assert_eq!(Group::of(s), Group::Upscaling);
-        assert_eq!(s.choices.iter().map(|c| c.text).collect::<Vec<_>>(), ["1", "2"]);
-        assert!(matches!(s.target, super::super::Target::Switch("LNX_DLSS_NR_LAYERS", ["1", "2"], "extra-env.txt")));
+        assert_eq!(s.choices.iter().map(|c| c.text).collect::<Vec<_>>(), ["1", "2", "3"]);
+        assert!(matches!(s.target, super::super::Target::Switch("LNX_DLSS_NR_LAYERS", ["1", "2", "3"], "extra-env.txt")));
     }
 
     #[test]
@@ -261,7 +261,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn no_cap_is_the_most_the_title_takes() {
         let s = SETTINGS.iter().find(|s| s.key == "frame_rate").unwrap();
         for text in ["no cap", "NO CAP", "1000"] {
@@ -272,6 +271,7 @@ mod tests {
         assert!(super::super::parse(s, "0").is_none());
     }
 
+    #[test]
     fn a_new_settings_file_caps_at_60() {
         let text = super::super::file::default_text();
         assert!(text.contains("\nframe_rate = 60\n"), "a new file does not say 60");
