@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Glass look for the small panel a plugin shows low on the left, if the plugin asks for it: the game shows through it, blurred and dark, with round corners and a thin bright edge. In SDR, HDR10 and with frame generation. It works on the panel's own piece of the picture only and holds about 200 KB of video memory at 1080p and 580 KB at 4K, only while the panel shows. `LNX_GLASS_CARD=0` (or `LARP_GLASS_CARD=0`) gives the plain panel back, and so does anything that goes wrong in making it. Tested on a card outside the game, not seen in the game yet.
+
 ## LNX-xsp 2.2.0 (29 Dec 2026)
 
 **Hardly tried in the game.** Most of this was written and tested in the cloud, without the game. It has had only two short runs in the game, 2 and 8 minutes, on one PC (RTX 5060 Ti 8 GB, 6 cores). Neither crashed, and no FPS or picture was compared with 2.1.1. Most of what is below was barely met in those runs or not at all, also where an entry does not say so. AMD cards, other RTX cards and other processors were not tried. Back up your saves, and keep 2.1.1 until this one works for you.

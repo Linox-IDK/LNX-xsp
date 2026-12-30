@@ -6,7 +6,8 @@
 //! Drawn on the host side, at the output size, after the title's frame is
 //! copied into the swap chain's buffer.
 //!
-//! A panel is opaque: shapes and texts ([`draw`]). It is drawn into pixels on the processor once per
+//! A panel is opaque, but for a low one that asks for glass ([`glass`]):
+//! shapes and texts ([`draw`]). It is drawn into pixels on the processor once per
 //! change of its content, into an upload buffer of its own, and each
 //! present while it shows copies that buffer into the back buffer
 //! (`CopyTextureRegion`), on either path a picture reaches the swap chain
@@ -19,6 +20,7 @@ pub use draw::{Align, Ink, Item, LEAN, Panel};
 mod face;
 pub use face::{Face, cut, measure, wrap};
 mod font;
+mod glass;
 mod lang;
 pub use lang::{LANGUAGES, tr, tr_in, tr_value};
 pub(crate) mod notice;
@@ -124,6 +126,9 @@ pub fn show_low(panel: Panel, left: f32, bottom: f32) {
 /// Shows no panel there from the next present on.
 pub fn hide_low() {
     take_away(Place::Low);
+    // Nothing of it is kept while it does not show.
+    glass::let_go();
+    copy::let_go_low();
 }
 
 /// Where a picture of `size` for [`show_low`] goes on an output of
@@ -586,9 +591,10 @@ mod copy {
 
     use windows::Win32::Graphics::Direct3D12::*;
     use windows::Win32::Graphics::Dxgi::Common::*;
+    use windows::core::Interface;
 
     use super::wipe::{From, Part, Running, parts, strip};
-    use super::{BESIDE, PLACES, Panel, Picture, Place, SLOTS, Texel, beside_scale, encode, low_at, low_scale, middle_scale, picture};
+    use super::{glass, BESIDE, PLACES, Panel, Picture, Place, SLOTS, Texel, beside_scale, encode, low_at, low_scale, middle_scale, picture};
 
     /// A picture in an upload buffer, laid out as a texture.
     type Laid = (ID3D12Resource, D3D12_PLACED_SUBRESOURCE_FOOTPRINT);
@@ -661,7 +667,7 @@ mod copy {
 
     /// Records into `list` the copies of the panels shown into `back` (in
     /// the copy-destination state, `width` x `height` of `format`), drawing
-    /// a panel first if it changed. Returns the buffers copied from, which
+    /// a panel first if it changed. Returns what the list reads, which
     /// the caller keeps until the list has run; `None` if nothing was
     /// recorded.
     pub(crate) fn record(
@@ -671,15 +677,48 @@ mod copy {
         format: DXGI_FORMAT,
         width: u32,
         height: u32,
-    ) -> Option<Vec<ID3D12Resource>> {
+    ) -> Option<Vec<ID3D12Pageable>> {
         let texel = texel(format)?;
-        let buffers: Vec<ID3D12Resource> = PLACES
+        let buffers: Vec<ID3D12Pageable> = PLACES
             .iter()
             .filter(|&&place| SLOTS[place as usize].shown.load(std::sync::atomic::Ordering::Acquire))
             .filter_map(|&place| record_one(host, list, back, format, texel, width, height, place))
             .flatten()
             .collect();
         (!buffers.is_empty()).then_some(buffers)
+    }
+
+    fn shows(place: Place) -> bool {
+        SLOTS[place as usize].shown.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    /// Lets go of the low panel's picture, once it is gone.
+    pub(super) fn let_go_low() {
+        *DRAWN[Place::Low as usize].lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    /// [`record`] for the low panel if it asks for glass; `None` if it is to
+    /// be drawn plain, or not at all.
+    fn low_as_glass(
+        host: &crate::host::Host,
+        list: &ID3D12GraphicsCommandList,
+        back: &ID3D12Resource,
+        format: DXGI_FORMAT,
+        texel: Texel,
+        width: u32,
+        height: u32,
+    ) -> Option<Vec<ID3D12Pageable>> {
+        if shows(Place::Middle) {
+            glass::let_go();
+            return None;
+        }
+        // (A copy: [`super::show_low`] need not wait for the drawing.)
+        let (number, panel) = SLOTS[Place::Low as usize].panel.lock().unwrap_or_else(|e| e.into_inner()).clone().filter(|(_, p)| p.glass)?;
+        let place_of = |[w, h]: [u32; 2]| low_at((w, h), width, height);
+        let kept = glass::record(host, list, back, format, texel, (number, &panel), low_scale(height), place_of, || shows(Place::Low))?;
+        // The plain picture from before the glass was ready.
+        let_go_low();
+        Some(kept)
     }
 
     /// [`record`] for the panel at `place`.
@@ -693,8 +732,17 @@ mod copy {
         width: u32,
         height: u32,
         place: Place,
-    ) -> Option<Vec<ID3D12Resource>> {
+    ) -> Option<Vec<ID3D12Pageable>> {
+        if place == Place::Low
+            && let Some(kept) = low_as_glass(host, list, back, format, texel, width, height)
+        {
+            return Some(kept);
+        }
         let mut drawn = DRAWN[place as usize].lock().unwrap_or_else(|e| e.into_inner());
+        // (Gone since [`record`] looked: nothing is made again for it.)
+        if place == Place::Low && !shows(place) {
+            return None;
+        }
         let output = (width, height, format.0);
         if drawn.as_ref().is_some_and(|d| d.output != output) {
             *drawn = None;
@@ -766,10 +814,10 @@ mod copy {
             && let Some(t) = running.at()
         {
             copy_wiped(list, back, (x, y), &parts([f.Width, f.Height], d.scale, running.wipe, t), [new, old, blade]);
-            return Some(vec![new.0.clone(), old.0.clone(), blade.0.clone()]);
+            return Some([new, old, blade].iter().filter_map(|l| l.0.cast().ok()).collect());
         }
         copy_box(list, back, (x, y), (buffer, footprint), None);
-        Some(vec![buffer.clone()])
+        Some(vec![buffer.cast().ok()?])
     }
 
     /// Records the copies of a wipe's boxes, each from its own of the three pictures.

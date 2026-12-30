@@ -505,6 +505,10 @@ unsafe fn of_plugin(panel: &api::Panel, pictures: &[(u32, Art)]) -> overlay::Pan
                 ink: ink(item.ink[0]),
                 align: [Align::Left, Align::Right, Align::Middle][item.align.min(2) as usize],
             },
+            api::GLASS => {
+                p.glass = true;
+                continue;
+            }
             _ => continue,
         });
     }
@@ -605,6 +609,13 @@ mod tests {
             panic!("{:?}", p.items)
         };
         assert_eq!((text.as_str(), *align), ("text", Align::Right));
+        assert!(!p.glass, "not asked for");
+    }
+
+    #[test]
+    fn a_plugin_asks_for_glass() {
+        let p = panel(&[item(api::GLASS), item(api::SLAB), item(api::TEXT)], 1);
+        assert_eq!((p.glass, p.items.len(), p.ground), (true, 2, 0));
     }
 
     #[test]

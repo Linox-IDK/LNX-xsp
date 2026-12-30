@@ -226,7 +226,7 @@ pub struct Hot {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Item {
-    /// [`SLAB`], [`CUT`], [`PICTURE`] or [`TEXT`]; anything else is left out.
+    /// [`SLAB`], [`CUT`], [`PICTURE`], [`TEXT`] or [`GLASS`]; anything else is left out.
     pub kind: u32,
     /// Slab, picture: left, top, right, bottom. Cut: from x, y to x, y. Text:
     /// x, and y the middle of its capitals.
@@ -259,6 +259,10 @@ pub const CUT: u32 = 2;
 /// A picture in a box, its shape kept.
 pub const PICTURE: u32 = 3;
 pub const TEXT: u32 = 4;
+/// Nothing to draw: asks that the title's picture shows through the panel, blurred
+/// and dark, with round corners. Only for [`Host::show_low`]'s. A layer from before
+/// it leaves it out and draws the panel plain.
+pub const GLASS: u32 = 5;
 
 /// It fills the box, and what does not fit is cut.
 pub const FILL: u32 = 0;

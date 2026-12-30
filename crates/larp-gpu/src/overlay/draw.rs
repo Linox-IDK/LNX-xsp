@@ -97,6 +97,9 @@ pub struct Panel {
     pub ground: usize,
     /// Comes in behind a blade, in place of the panel before it.
     pub wipe: Option<super::Wipe>,
+    /// The title's picture is to show through it (`super::glass`). Only the
+    /// low panel can; any other is drawn as without it.
+    pub glass: bool,
 }
 
 impl Panel {
@@ -266,9 +269,28 @@ impl Canvas {
     }
 }
 
+/// The pixels across and down of `panel`, `scale` for a length of one.
+pub(super) fn size(panel: &Panel, scale: f32) -> [u32; 2] {
+    [panel.width, panel.height].map(|v| (v * scale).round().max(1.0) as u32)
+}
+
+/// What is on `panel` without a ground under it: for each pixel its colour
+/// times how much of it is covered, and how much that is.
+pub(super) fn raster_clear(panel: &Panel, scale: f32) -> Vec<[u8; 4]> {
+    let [width, height] = size(panel, scale).map(|v| v as usize);
+    // Drawn over black and over white: what differs is what shines through.
+    let [black, white] = [0, 255].map(|ground| {
+        let mut c = Canvas { width, height, pixels: vec![[ground; 3]; width * height] };
+        c.draw(&panel.items, scale);
+        c.pixels
+    });
+    let through = |b: [u8; 3], w: [u8; 3]| (0..3).map(|n| u32::from(w[n].saturating_sub(b[n]))).sum::<u32>() / 3;
+    black.into_iter().zip(white).map(|(b, w)| [b[0], b[1], b[2], 255 - through(b, w) as u8]).collect()
+}
+
 /// Draws `panel`, `scale` pixels for a length of one.
 pub(super) fn raster(panel: &Panel, scale: f32) -> Picture {
-    let (width, height) = ((panel.width * scale).round().max(1.0) as u32, (panel.height * scale).round().max(1.0) as u32);
+    let [width, height] = size(panel, scale);
     let mut c = Canvas { width: width as usize, height: height as usize, pixels: Vec::new() };
     let (ground, over) = panel.items.split_at(panel.ground.min(panel.items.len()));
     if ground.is_empty() {
