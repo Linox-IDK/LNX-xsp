@@ -227,6 +227,7 @@ fn by_site(now: &[[u64; 2]; SITES], before: &[[u64; 2]; SITES]) -> String {
 /// check, and the alias pool's report line (`crate::poolheap`).
 pub(crate) fn frame() {
     crate::poolheap::line();
+    crate::poolheap::used_frame();
     if *LINES {
         static LAST: Mutex<Option<(std::time::Instant, [[u64; 2]; SITES])>> = Mutex::new(None);
         let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
