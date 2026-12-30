@@ -8,6 +8,8 @@ use lnx_launcher::check::{self, Finding};
 use lnx_launcher::crash::{self, Reason};
 use lnx_launcher::docs::{self, Switch, Text};
 use lnx_launcher::install::Install;
+#[cfg(windows)]
+mod single;
 use lnx_launcher::keys::{self, Action, Tune};
 use lnx_launcher::log::{self, Fact, Scrubber};
 use lnx_launcher::model::{self, Category, Change, Files, SwitchChange};
@@ -700,7 +702,10 @@ fn update_progress() -> u64 {
 /// Starts the launcher that is in the package now, and closes this one.
 #[tauri::command]
 fn update_restart(app: tauri::AppHandle) -> Result<(), String> {
-    Command::new(install()?.root.join("LNX-xsp.exe")).spawn().map_err(|e| format!("could not start the new launcher: {e}. Start LNX-xsp.exe yourself"))?;
+    let mut new = Command::new(install()?.root.join("LNX-xsp.exe"));
+    #[cfg(windows)]
+    new.env(single::AFTER_UPDATE, "1");
+    new.spawn().map_err(|e| format!("could not start the new launcher: {e}. Start LNX-xsp.exe yourself"))?;
     app.exit(0);
     Ok(())
 }
@@ -1067,6 +1072,20 @@ fn main() {
         return;
     }
     tauri::Builder::default()
+        .setup(|_app| {
+            #[cfg(windows)]
+            {
+                use tauri::Manager;
+                let app = _app.handle().clone();
+                single::hold(move || {
+                    if let Some(window) = app.webview_windows().values().next() {
+                        let _ = window.unminimize();
+                        let _ = window.set_focus();
+                    }
+                });
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             state, art, save, set_launch, play_game, status, shader_outlook, logs, read_log, clean_log, last_run, open, open_page,
             choose_package, choose_game, cache_pick, cache_go, cache_stop, cache_seen, settings_export, import_pick, import_go,
