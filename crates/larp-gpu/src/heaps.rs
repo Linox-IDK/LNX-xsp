@@ -485,6 +485,8 @@ fn backlog(small: Option<u64>) -> usize {
 /// A heap of the card's, for `LNX_VRAM_FULL`: its bytes, the free ones, the
 /// longest run of those, and the bytes taken by pool of `crate::hostmem`.
 pub(crate) struct CardHeap {
+    /// Its number ([`number_of`]).
+    pub number: usize,
     pub len: u64,
     pub free: u64,
     pub longest: u64,
@@ -493,8 +495,28 @@ pub(crate) struct CardHeap {
 
 pub(crate) fn card_heaps() -> Vec<CardHeap> {
     let pools = pools();
-    let heap = |h: &Heap| CardHeap { len: h.len, free: h.free_bytes, longest: h.free.values().copied().max().unwrap_or(0), taken: h.taken };
-    pools[Kind::Card as usize].heaps.iter().flatten().map(heap).collect()
+    let heap = |(number, h): (usize, &Option<Heap>)| {
+        let h = h.as_ref()?;
+        let longest = h.free.values().copied().max().unwrap_or(0);
+        Some(CardHeap { number, len: h.len, free: h.free_bytes, longest, taken: h.taken })
+    };
+    pools[Kind::Card as usize].heaps.iter().enumerate().filter_map(heap).collect()
+}
+
+/// The number of the heap `buffer` is a piece of; `None` for one made whole.
+/// It stays the heap's for as long as the buffer lives.
+pub(crate) fn number_of(buffer: &ID3D12Resource) -> Option<usize> {
+    let mut piece: *mut c_void = std::ptr::null_mut();
+    let mut size = size_of::<*mut c_void>() as u32;
+    // SAFETY: a live buffer; the host writes one pointer, referenced, if it has data of that key.
+    unsafe { buffer.GetPrivateData(&KEY, &mut size, Some((&raw mut piece).cast())) }.ok()?;
+    if piece.is_null() {
+        return None;
+    }
+    // SAFETY: only [`buffer`] sets data of this key: a live `Piece`, whose reference goes with `held`.
+    let (number, held) = unsafe { ((*piece.cast::<Piece>()).heap, IUnknown::from_raw(piece)) };
+    drop(held);
+    Some(number)
 }
 
 #[cfg(test)]

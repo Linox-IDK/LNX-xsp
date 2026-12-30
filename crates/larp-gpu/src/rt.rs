@@ -114,6 +114,8 @@ pub(crate) mod buildq;
 /// `LARP_RT_STRUCT_CACHE` (rehydrated structures kept by their inputs).
 mod cache;
 mod compact;
+/// `LNX_RT_THIN` (nearly empty buffers of prebuilt structures emptied and given back).
+pub(crate) mod thin;
 
 /// The per-frame lines of [`buildq`] and [`cache`] (every build; each only with its switch).
 pub(crate) fn log_switches(frames: f64) {
@@ -1288,6 +1290,10 @@ struct Slab {
     free: Runs,
     /// Bytes leased.
     used: u64,
+    /// Being emptied ([`thin`]): takes no new range.
+    closed: bool,
+    /// The number of the card heap its buffer is a piece of (`crate::heaps`).
+    heap: Option<usize>,
 }
 
 /// The slabs by the order they were made in, which is the order a range is looked for in: the
@@ -1331,6 +1337,8 @@ struct Lease {
     /// Kept by `LARP_RT_STRUCT_CACHE=1` ([`cache`]): other names may map it, so nothing is
     /// built into it again in place.
     cached: AtomicBool,
+    /// Being copied out of its slab ([`thin`]): nothing is built into it again in place either.
+    moving: AtomicBool,
 }
 
 // SAFETY: D3D12 objects are free-threaded.
@@ -1353,7 +1361,7 @@ impl Lease {
         let found = if len > SLAB_OWN {
             None
         } else {
-            s.by_id.iter_mut().find_map(|(&id, b)| b.free.take(len).map(|at| (id, at)))
+            s.by_id.iter_mut().filter(|(_, b)| !b.closed).find_map(|(&id, b)| b.free.take(len).map(|at| (id, at)))
         };
         let (id, at) = match found {
             Some(f) => f,
@@ -1363,11 +1371,12 @@ impl Lease {
                 crate::host::name(&resource, || "host ray tracing: prebuilt structures".into());
                 // SAFETY: a live buffer.
                 let gpu = unsafe { resource.GetGPUVirtualAddress() };
+                let heap = thin::on().then(|| crate::heaps::number_of(&resource)).flatten();
                 let mut free = Runs::new(whole);
                 let at = free.take(len)?;
                 let id = s.next;
                 s.next += 1;
-                s.by_id.insert(id, Slab { resource, gpu, len: whole, free, used: 0 });
+                s.by_id.insert(id, Slab { resource, gpu, len: whole, free, used: 0, closed: false, heap });
                 C[C_SLABS_MADE].fetch_add(1, Ordering::Relaxed);
                 (id, at)
             }
@@ -1377,7 +1386,7 @@ impl Lease {
         let (resource, gpu) = (b.resource.clone(), b.gpu + at);
         s.leases += 1;
         s.leased += len;
-        Some(Lease { slab: id, at, len, resource, gpu, cached: AtomicBool::new(false) })
+        Some(Lease { slab: id, at, len, resource, gpu, cached: AtomicBool::new(false), moving: AtomicBool::new(false) })
     }
 }
 
@@ -2097,6 +2106,7 @@ struct Job {
 pub(crate) fn built(list: usize, count: u32, descs: *const u8) {
     let Some(ready) = ready() else { return };
     C[C_CALL_BUILDS].fetch_add(1, Ordering::Relaxed);
+    thin::run(list);
     let count = u64::from(count.min(4096));
     // Every description's scratch address (+0x28): each build's range ends where the next of
     // the call begins.
@@ -2235,6 +2245,7 @@ pub(crate) fn rehydrated(list: usize, count: u32, descs: *const u8, cpu: *const 
     // Earlier rehydrates' structures first, before this call's are marked: those are not
     // built yet, and the look would take them off the list.
     compact::run(list);
+    thin::run(list);
     for (i, d, dest) in dests {
         #[cfg(not(feature = "diagnostics"))]
         let _ = i;
@@ -3318,11 +3329,12 @@ fn record_jobs(ready: &Ready, l: &HostList, t: &HostList, mut jobs: Vec<Job>, re
             // a new range, and the mapped one's goes back when the new one replaces it.
             let placed = match &job.block {
                 Some(block) => Some((block.clone(), job.dest, None)),
-                // (not into a range `LARP_RT_STRUCT_CACHE=1` keeps: other names may map it)
+                // (not into a range `LARP_RT_STRUCT_CACHE=1` keeps: other names may map it; nor one
+                // `LNX_RT_THIN` is copying)
                 None => match mapped.filter(|s| {
                     s.0 == job.top
                         && s.2 >= info.ResultDataMaxSizeInBytes
-                        && s.5.as_ref().is_some_and(|l| !l.cached.load(Ordering::Relaxed))
+                        && s.5.as_ref().is_some_and(|l| !l.cached.load(Ordering::Relaxed) && !l.moving.load(Ordering::Acquire))
                 }) {
                     Some(s) => {
                         C[C_IN_PLACE].fetch_add(1, Ordering::Relaxed);

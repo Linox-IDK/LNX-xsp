@@ -99,6 +99,18 @@ fn publish() {
     }
 }
 
+/// The structures still to be compacted, or whose copy is on its way ([`thin`]
+/// leaves them alone until then). Not to be called with the map locked:
+/// [`run`] locks it after [`WAITING`].
+pub(super) fn pending() -> BTreeSet<u64> {
+    if !on() {
+        return BTreeSet::new();
+    }
+    let mut all = waiting().clone();
+    all.extend(FLYING.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|c| c.at));
+    all
+}
+
 /// Publishes earlier copies, then records on `list` the copies of the marked
 /// structures whose compacted size is known.
 pub(super) fn run(list: usize) {
