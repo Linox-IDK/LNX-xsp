@@ -55,5 +55,3 @@ LNX_TEX_BLOCK_MB=32
 
 # Writes what fills the video memory to vram.jsonl beside the log, every 2 seconds. The file grows for the whole run.
 #LNX_VRAM_FULL=1
-# This one turns something off: the log's "slow make" lines (memory that took 20 ms or more to make). They only report and are on without this line.
-#LNX_SLOW_MAKE=0

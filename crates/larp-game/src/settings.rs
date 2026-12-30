@@ -1651,6 +1651,16 @@ pub const SETTINGS: &[Setting] = &[
         env: None,
     },
     Setting {
+        key: "fix_slow_make",
+        page: Page::Fixes,
+        label: "Memory StopWatch",
+        about: "Helps you find the cause of stutter after a memory block creation in logs.",
+        target: Target::Switch("LNX_SLOW_MAKE", &["0", "1"], "on"),
+        choices: &[c("off", 0.0), c("on", 1.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
         key: "fix_crash_close",
         page: Page::Fixes,
         label: "Close after a crash",
