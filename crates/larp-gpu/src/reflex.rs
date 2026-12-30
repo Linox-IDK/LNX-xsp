@@ -199,10 +199,11 @@ fn limit_of(fps: f64) -> u32 {
 }
 
 /// The title's frame-rate cap as its settings stand (`larp_hle::settings`, at each apply): with
-/// `LARP_REFLEX_LIMIT`, Reflex's frame limiter at it from the next frame. 0: no cap.
+/// `LARP_REFLEX_LIMIT`, Reflex's frame limiter at it from the next frame. 0, and the 1000 of the
+/// setting's `no cap`: no limit.
 pub fn set_frame_cap(fps: f64) {
     if limit_asked() {
-        CAP.store(if fps.is_finite() && fps > 0.0 { fps.to_bits() } else { 0 }, Relaxed);
+        CAP.store(if fps.is_finite() && fps > 0.0 && fps < 1000.0 { fps.to_bits() } else { 0 }, Relaxed);
     }
 }
 

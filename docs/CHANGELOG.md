@@ -5,6 +5,7 @@
 ### Added
 - Glass look for the small panel a plugin shows low on the left, if the plugin asks for it: the game shows through it, blurred and dark, with round corners and a thin bright edge. In SDR, HDR10 and with frame generation. It works on the panel's own piece of the picture only and holds about 200 KB of video memory at 1080p and 580 KB at 4K, only while the panel shows. `LNX_GLASS_CARD=0` (or `LARP_GLASS_CARD=0`) gives the plain panel back, and so does anything that goes wrong in making it. Tested on a card outside the game, not seen in the game yet.
 - `LNX_POOL_USED=1` (experimental, off): the memory shared by the render targets is made for what past runs with the same settings used, and the rest only when the game asks for it. Without it the log says how much that would save. Tested on a card outside the game, not in the game yet.
+- Frame-rate cap: a `no cap` choice (F10, or `LARP_FRAME_RATE=no cap`). It is a cap of 1000, the most the game itself takes; with none at all its clock would run too fast on a fast PC. Not tried in the game yet.
 
 ## LNX-xsp 2.2.0 (29 Dec 2026)
 

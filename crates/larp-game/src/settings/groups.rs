@@ -260,6 +260,17 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    fn no_cap_is_the_most_the_title_takes() {
+        let s = SETTINGS.iter().find(|s| s.key == "frame_rate").unwrap();
+        for text in ["no cap", "NO CAP", "1000"] {
+            let pick = super::super::parse(s, text).flatten().unwrap_or_else(|| panic!("{text} is no choice"));
+            assert_eq!(s.choices[pick].value, super::super::NO_CAP, "{text}");
+        }
+        // 0 is not one: the title's clock would step by the display's refresh.
+        assert!(super::super::parse(s, "0").is_none());
+    }
+
     fn a_new_settings_file_caps_at_60() {
         let text = super::super::file::default_text();
         assert!(text.contains("\nframe_rate = 60\n"), "a new file does not say 60");

@@ -165,7 +165,9 @@ fn env(s: &Setting) -> Option<(String, f64)> {
             .parse::<u32>()
             .ok()
             .filter(|r| (1..=1000).contains(r))
-            .map(f64::from),
+            .map(f64::from)
+            // `LARP_FRAME_RATE=no cap`.
+            .or_else(|| s.choices.iter().find(|c| s.key == "frame_rate" && c.text.eq_ignore_ascii_case(text.trim())).map(|c| c.value)),
         // One of the option's own values, by its text, or its number; off
         // also leaves the title's upscaler unhooked
         // (`larp_gpu::dlss::wanted`).
