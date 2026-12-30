@@ -114,6 +114,8 @@ source; our working notes, written before that work, do.
 | Texture budgets that come back sooner (`LNX_STREAM_BACK`) | larp-more-better 0.8.1 | that a card of 12 GB or more should get its texture detail back while near its target; another mechanism here, our own code |
 | 16-bit depth bias (`LNX_D16_BIAS`) | larp-more-better, which credits "Beer" | the method |
 | Compacted ray tracing structures (`LNX_RT_COMPACT`) | larp-more-better | the method |
+| Nearly empty ray tracing memory given back (`LNX_RT_THIN`) | WingVIn (`602a0a24`, GPL-3.0-or-later) | the idea: close the thinnest pool, move its rest out in small steps, open it again after a time; our own code |
+| Far textures to the PC's memory before the card is full (`LNX_EARLY_ROOM`) | WingVIn (`d9896dbd`, `602a0a24`, GPL-3.0-or-later) | that room is best made before the budget is passed, and not on a PC short of memory. There the driver places new memory; here the layer moves far textures, our own code |
 | One-tap point samplers (`LNX_ONE_TAP_POINT`) | larp-more-better and VODKA | the idea |
 | Small textures of the alias pool apart (`LNX_SMALL_APART`) | DarlingLucia (GPL-3.0) | that a neighbour laid over a small texture clears it; our own code |
 | Sun shadows at full size (`LNX_FULL_SHADOWS`) | DarlingLucia (GPL-3.0) | that the title's full shadow program can run in place of its half one; the pair with see-through casters is ours, and our own code |

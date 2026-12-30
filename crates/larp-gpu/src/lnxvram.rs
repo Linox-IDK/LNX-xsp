@@ -20,6 +20,7 @@
 //! holding textures after 10 passes is given up (its textures are ones
 //! compaction may not move). Counted, and said with the line.
 
+pub(crate) mod early;
 pub(crate) mod fit;
 mod gentle;
 pub(crate) mod near;

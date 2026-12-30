@@ -276,7 +276,7 @@ fn sample(at_s: u64, look: &Look, account: &crate::hostmem::Account) -> String {
     format!(
         "{{\"type\":\"sample\",\"at_s\":{at_s},\"budget\":{budget},\"used\":{used},\"shared_budget\":{shared_budget},\
          \"shared\":{shared},\"ram_private\":{},\"no_pool\":{},\"free_card\":{},\"free_streamed\":{},\"free_pc\":{},\
-         \"idle\":{},\"pools\":{{{}}}{},\"grew\":\"{}\"}}",
+         \"idle\":{},\"pools\":{{{}}}{}{}{},\"grew\":\"{}\"}}",
         crate::host::private_bytes(),
         used as i64 - account.total(Place::Card) as i64,
         account.free[0],
@@ -285,6 +285,8 @@ fn sample(at_s: u64, look: &Look, account: &crate::hostmem::Account) -> String {
         idle_summary().map_or_else(|| "null".into(), |s| s.json()),
         pools.join(","),
         crate::lnxvram::near::json(),
+        crate::lnxvram::early::json(),
+        crate::rt::thin::json(),
         crate::vramwho::line().replace('\\', "/").replace('"', "'"),
     )
 }
@@ -454,7 +456,7 @@ mod tests {
         };
         let (texture, heap, placed) = (texture.unwrap(), heap.unwrap(), placed.unwrap());
         assert!(follow_resource(&texture, Reach::Picked).is_none(), "not counted yet");
-        crate::hostmem::streamed_followed(&texture, &desc, 65536);
+        crate::hostmem::streamed_followed(&texture, &desc, Place::Card, 65536);
         crate::hostmem::heap(Pool::AliasPool, &heap);
         assert!(crate::poolheap::hold(&placed, &heap));
 

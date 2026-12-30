@@ -578,6 +578,7 @@ static LOOK: Mutex<Look> =
 fn look() -> (Option<Figures>, u64) {
     crate::lnxvram::start();
     crate::lnxvram::near::start();
+    crate::lnxvram::early::start();
     let frame = crate::frame::current();
     let mut l = LOOK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if l.at.is_some_and(|at| l.frame == frame && at.elapsed() < HELD) {

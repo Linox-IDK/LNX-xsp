@@ -59,6 +59,15 @@ unsafe extern "C" {
         how: *mut u32,
         saved: *mut u64,
     ) -> HRESULT;
+    fn lnx_d3d12ma_texture_pc(
+        heaps: *mut c_void,
+        device: *mut c_void,
+        desc: *const D3D12_RESOURCE_DESC,
+        state: i32,
+        texture: *mut *mut c_void,
+        bytes: *mut u64,
+    ) -> HRESULT;
+    fn lnx_d3d12ma_pc_bytes(heaps: *mut c_void, all: *mut u64, taken: *mut u64);
     fn larp_d3d12ma_bytes(heaps: *mut c_void, all: *mut u64, taken: *mut u64);
     fn larp_d3d12ma_blocks(heaps: *mut c_void, count: *mut u64, bytes: *mut u64);
     fn lnx_d3d12ma_block_fills(heaps: *mut c_void, taken: *mut u64, blocks: *mut *mut c_void, pools: *mut u32, cap: u32) -> u32;
@@ -241,6 +250,12 @@ pub(crate) fn texture(
     state: D3D12_RESOURCE_STATES,
 ) -> Option<ID3D12Resource> {
     let allocator = allocator(host)?;
+    if IN_PC.get() {
+        let (texture, bytes) = texture_in_pc(allocator.0, host.device.as_raw(), desc, state)?;
+        // SAFETY: the caller's whole description.
+        crate::hostmem::streamed_followed(&texture, unsafe { &*desc }, crate::hostmem::Place::Pc, bytes);
+        return Some(texture);
+    }
     let _stutter = crate::stutters::wait(crate::stutters::Wait::Memory); // `LNX_STUTTERS`
     let mut slow = crate::slowmake::begin(crate::slowmake::What::HeapTexture, 0); // `LNX_SLOW_MAKE`
     // `LARP_TEX_SPARES`: the card's pressure, once a frame (off: nothing).
@@ -325,8 +340,47 @@ pub(crate) fn texture(
     // SAFETY: a reference the call gave us.
     let texture = unsafe { ID3D12Resource::from_raw(texture) };
     // SAFETY: the caller's whole description.
-    crate::hostmem::streamed_followed(&texture, unsafe { &*desc }, bytes); // `LNX_VRAM_FULL`
+    crate::hostmem::streamed_followed(&texture, unsafe { &*desc }, crate::hostmem::Place::Card, bytes); // `LNX_VRAM_FULL`
     Some(texture)
+}
+
+thread_local! {
+    static IN_PC: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `make`, whose textures ([`texture`]) are placed in the PC's memory
+/// (`LNX_EARLY_ROOM`, `crate::lnxvram::early`) or not at all: a refusal is no
+/// failure and is not counted as one.
+pub(crate) fn in_pc<R>(make: impl FnOnce() -> R) -> R {
+    IN_PC.set(true);
+    let made = make();
+    IN_PC.set(false);
+    made
+}
+
+/// [`texture`] in the PC's memory.
+fn texture_in_pc(
+    heaps: *mut c_void,
+    device: *mut c_void,
+    desc: *const D3D12_RESOURCE_DESC,
+    state: D3D12_RESOURCE_STATES,
+) -> Option<(ID3D12Resource, u64)> {
+    let (mut texture, mut bytes) = (std::ptr::null_mut(), 0u64);
+    // SAFETY: a live allocator and device, a whole description, out pointers of ours.
+    let made = unsafe { lnx_d3d12ma_texture_pc(heaps, device, desc, state.0, &mut texture, &mut bytes) };
+    // SAFETY: a reference the call gave us.
+    (made.is_ok() && !texture.is_null()).then(|| (unsafe { ID3D12Resource::from_raw(texture) }, bytes))
+}
+
+/// The bytes of the heaps in the PC's memory, and of them those taken.
+pub(crate) fn pc_bytes() -> [u64; 2] {
+    let Some(allocator) = ALLOCATOR.get().and_then(Option::as_ref).filter(|_| crate::lnxvram::early::on()) else {
+        return [0; 2];
+    };
+    let (mut heaps, mut taken) = (0u64, 0u64);
+    // SAFETY: the allocator is live for the run; the out pointers are ours.
+    unsafe { lnx_d3d12ma_pc_bytes(allocator.0, &mut heaps, &mut taken) };
+    [heaps, taken]
 }
 
 /// The bytes of the heaps on the card and, of them, those in pieces taken

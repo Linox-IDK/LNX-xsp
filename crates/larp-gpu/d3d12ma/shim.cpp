@@ -23,6 +23,8 @@
 // the texture, whoever held it last.
 #include "D3D12MemAlloc.h"
 
+#include <mutex>
+
 // {5C2E8E1B-93F4-4B0C-A6D1-3E7F0B2A9C44}
 static const GUID PIECE = { 0x5c2e8e1b, 0x93f4, 0x4b0c, { 0xa6, 0xd1, 0x3e, 0x7f, 0x0b, 0x2a, 0x9c, 0x44 } };
 
@@ -33,6 +35,10 @@ struct Heaps {
     UINT64 block;
     // LNX-xsp LARP_TEX_PACK=tighter: the minimum-memory (best fit) strategy for the pools' pieces.
     UINT32 strategy;
+    // LNX-xsp LNX_EARLY_ROOM: pools in the PC's memory, made at the first texture for them (`pc_pools`):
+    // [0] textures at the default alignment, [1] those on 4 KiB. Never targets.
+    D3D12MA::Pool* pc[2];
+    HRESULT pc_made;
 };
 
 static D3D12_HEAP_FLAGS holds(int target) {
@@ -227,6 +233,66 @@ extern "C" HRESULT larp_d3d12ma_texture_timed(Heaps* heaps, ID3D12Device* device
                                                  D3D12_RESOURCE_STATES state, BOOL grow, ID3D12Resource** texture,
                                                  UINT64* bytes, UINT32* how, UINT64* saved, UINT64* timed) {
     return texture_of(heaps, device, asked, state, grow, texture, bytes, how, saved, timed);
+}
+
+// LNX-xsp LNX_EARLY_ROOM (`larp_gpu::lnxvram::early`): the pools of heaps in the PC's memory. The CPU
+// does not map them; the card reads them over the bus. Short heaps: they hold far textures, small ones.
+static const UINT64 PC_BLOCK = 16ull << 20;
+static HRESULT pc_pools(Heaps* heaps) {
+    static std::mutex making;
+    const std::lock_guard<std::mutex> lock(making);
+    for (int i = 0; SUCCEEDED(heaps->pc_made) && i < 2; ++i) {
+        if (heaps->pc[i]) continue;
+        D3D12MA::POOL_DESC pool = {};
+        pool.HeapProperties.Type = D3D12_HEAP_TYPE_CUSTOM;
+        pool.HeapProperties.CPUPageProperty = D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE;
+        pool.HeapProperties.MemoryPoolPreference = D3D12_MEMORY_POOL_L0;
+        pool.HeapFlags = holds(0) | D3D12MA_RECOMMENDED_HEAP_FLAGS;
+        pool.BlockSize = PC_BLOCK;
+        heaps->pc_made = heaps->allocator->CreatePool(&pool, &heaps->pc[i]);
+    }
+    return heaps->pc_made;
+}
+
+// A texture of `asked` in `state` in the PC's memory; `bytes` is what it takes there. Refused for a
+// target and for one larger than a heap: the caller leaves those on the card.
+extern "C" HRESULT lnx_d3d12ma_texture_pc(Heaps* heaps, ID3D12Device* device, const D3D12_RESOURCE_DESC* asked,
+                                          D3D12_RESOURCE_STATES state, ID3D12Resource** texture, UINT64* bytes) {
+    *texture = nullptr;
+    *bytes = 0;
+    if (asked->Flags & (D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET | D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL)) return E_INVALIDARG;
+    HRESULT hr = pc_pools(heaps);
+    if (FAILED(hr)) return hr;
+    D3D12_RESOURCE_DESC desc = *asked;
+    D3D12_RESOURCE_ALLOCATION_INFO info = device->GetResourceAllocationInfo(0, 1, &desc);
+    if (info.SizeInBytes == UINT64_MAX || info.SizeInBytes > PC_BLOCK) return E_INVALIDARG;
+    const bool on_small = on_4k(device, &desc, &info);
+    D3D12MA::ALLOCATION_DESC in = {};
+    in.CustomPool = heaps->pc[on_small];
+    D3D12MA::Allocation* piece = nullptr;
+    hr = heaps->allocator->AllocateMemory(&in, &info, &piece);
+    if (FAILED(hr)) return hr;
+    hr = device->CreatePlacedResource(piece->GetHeap(), piece->GetOffset(), &desc, state, nullptr, IID_PPV_ARGS(texture));
+    if (SUCCEEDED(hr)) hr = (*texture)->SetPrivateDataInterface(PIECE, piece);
+    piece->Release();
+    if (FAILED(hr) && *texture) {
+        (*texture)->Release();
+        *texture = nullptr;
+    }
+    *bytes = info.SizeInBytes;
+    return hr;
+}
+
+// The bytes of those heaps, and of them those taken.
+extern "C" void lnx_d3d12ma_pc_bytes(Heaps* heaps, UINT64* all, UINT64* taken) {
+    *all = *taken = 0;
+    for (D3D12MA::Pool* pool : heaps->pc) {
+        if (!pool) continue;
+        D3D12MA::Statistics s = {};
+        pool->GetStatistics(&s);
+        *all += s.BlockBytes;
+        *taken += s.AllocationBytes;
+    }
 }
 
 // The bytes of the allocator's heaps of the card's own memory, and those of them in pieces taken (the

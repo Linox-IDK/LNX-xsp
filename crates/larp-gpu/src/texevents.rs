@@ -462,6 +462,8 @@ pub(crate) struct Hosted {
     first: std::sync::atomic::AtomicI32,
     /// `LARP_TEX_MAKE=ahead`: the worker made its texture.
     ahead: AtomicBool,
+    /// `LNX_EARLY_ROOM`: where its texture is to be, or is ([`ON_CARD`] and the others).
+    place: std::sync::atomic::AtomicU8,
     /// The first title level from which every level's bytes were there at
     /// its last read that went into a copy (`NEVER_READ`,
     /// `NONE_THERE`): its views start there (`LARP_FILLED_LEVELS`, [`find`]);
@@ -514,6 +516,13 @@ pub(crate) enum Maker {
     Slot = 2,
 }
 
+/// [`Hosted`]'s place: on the card; in the PC's memory where that can be, else
+/// on the card; in the PC's memory or not at all (a move); it is there.
+const ON_CARD: u8 = 0;
+const PC_IF_ROOM: u8 = 1;
+const PC_ONLY: u8 = 2;
+const IN_PC: u8 = 3;
+
 impl Hosted {
     /// For the levels of `shape`: described, not made yet. `None`: the
     /// description is no texture's.
@@ -534,6 +543,7 @@ impl Hosted {
             rest: SHADER_READ,
             first: std::sync::atomic::AtomicI32::new(D3D12_RESOURCE_STATE_COPY_DEST.0),
             ahead: AtomicBool::new(false),
+            place: std::sync::atomic::AtomicU8::new(ON_CARD),
             present: std::sync::atomic::AtomicU32::new(NEVER_READ),
         })
     }
@@ -603,14 +613,25 @@ impl Hosted {
                 let host = crate::host::host()?;
                 // `LARP_TEX_MAKE`: the make timed (off: nothing).
                 crate::texheap::make::begin(by as u8, self.make_kind());
+                // `LNX_EARLY_ROOM`: in the PC's memory.
+                let asked = self.place.load(Relaxed);
+                let there = (asked != ON_CARD)
+                    .then(|| crate::texheap::in_pc(|| crate::resource::placed_host_texture(&self.title)))
+                    .flatten();
+                self.place.store(if there.is_some() { IN_PC } else { ON_CARD }, Relaxed);
+                if asked == PC_ONLY && there.is_none() {
+                    crate::texheap::make::end(false, &self.desc);
+                    return None;
+                }
                 // `LARP_TEX_MAKE=recycle`: a parked texture of its shape (off: none).
-                let (texture, known) = match crate::texheap::make::take(self.make_kind(), &self.desc) {
+                let parked = if there.is_some() { None } else { crate::texheap::make::take(self.make_kind(), &self.desc) };
+                let (texture, known) = match parked {
                     Some((texture, bytes, state)) => {
                         self.first.store(state.0, Relaxed);
                         (texture, Some(bytes))
                     }
                     None => {
-                        let Some(texture) = crate::resource::placed_host_texture(&self.title) else {
+                        let Some(texture) = there.or_else(|| crate::resource::placed_host_texture(&self.title)) else {
                             crate::texheap::make::end(false, &self.desc);
                             if !crate::texheap::is_fitting() {
                                 NOT_MADE.fetch_add(1, Relaxed);
@@ -637,6 +658,9 @@ impl Hosted {
                         "texture events: a host texture was made with another description than the one its levels' \
                          footprints were worked out from (said once; counted)"
                     );
+                }
+                if self.in_pc() {
+                    crate::lnxvram::early::made(bytes, asked == PC_ONLY);
                 }
                 ALIVE[0].fetch_add(1, Relaxed);
                 ALIVE[1].fetch_add(bytes, Relaxed);
@@ -692,10 +716,38 @@ impl Hosted {
         crate::texheap::fitting(|| new.texture(Maker::Thread).is_some()).then_some(new)
     }
 
-    /// The pool heap its texture is in, once made (`crate::texheap::heap_of`;
+    /// As [`Hosted::elsewhere`], in the PC's memory.
+    pub(crate) fn elsewhere_in_pc(&self, shape: &Shape) -> Option<Arc<Hosted>> {
+        let new = Hosted::for_handle(shape)?;
+        new.present.store(self.present.load(Relaxed), Relaxed);
+        new.place.store(PC_ONLY, Relaxed);
+        new.texture(Maker::Thread).is_some().then_some(new)
+    }
+
+    /// As [`Hosted::elsewhere`], for one in the PC's memory: on the card, in a
+    /// heap in use if one has room, else as any new texture.
+    pub(crate) fn on_card_again(&self, shape: &Shape) -> Option<Arc<Hosted>> {
+        self.elsewhere(shape).or_else(|| {
+            let new = Hosted::for_handle(shape)?;
+            new.present.store(self.present.load(Relaxed), Relaxed);
+            new.texture(Maker::Thread).is_some().then_some(new)
+        })
+    }
+
+    /// Before it is made: in the PC's memory where that can be.
+    pub(crate) fn rather_in_pc(&self) {
+        self.place.store(PC_IF_ROOM, Relaxed);
+    }
+
+    /// Its texture was made in the PC's memory.
+    pub(crate) fn in_pc(&self) -> bool {
+        self.place.load(Relaxed) == IN_PC
+    }
+
+    /// The pool heap on the card its texture is in, once made (`crate::texheap::heap_of`;
     /// a texture never changes its heap, so it is asked once).
     pub(crate) fn heap(&self) -> Option<usize> {
-        let texture = self.made()?;
+        let texture = self.made().filter(|_| !self.in_pc())?;
         let heap = *self.heap.get_or_init(|| crate::texheap::heap_of(texture).unwrap_or(0));
         (heap != 0).then_some(heap)
     }
@@ -761,6 +813,12 @@ impl Drop for Hosted {
         by[0].fetch_sub(1, Relaxed);
         by[1].fetch_sub(bytes, Relaxed);
         RETIRED[self.kind].fetch_add(1, Relaxed);
+        // `LNX_EARLY_ROOM`: one in the PC's memory is not parked for others.
+        if self.in_pc() {
+            crate::lnxvram::early::gone(bytes);
+            crate::host::retire(texture);
+            return;
+        }
         // `LARP_TEX_MAKE`: its shape noted (off: nothing).
         crate::texheap::make::let_go(&self.desc);
         // `LARP_TEX_MAKE=recycle`: a mip handle's texture is parked, in the

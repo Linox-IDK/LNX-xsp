@@ -178,12 +178,12 @@ static REFUSED: OnceLock<String> = OnceLock::new();
 /// hook table's (slot pointer, starved flag, pressure byte) for the same
 /// hash, none if that table does not know the image. Off: nothing.
 pub fn order_signals(base: usize, slots_rva: usize, hooks: Option<(usize, usize, usize)>) {
-    if !on() && !crate::lnxvram::near::on() {
+    if !on() && !crate::lnxvram::near::on() && !crate::lnxvram::early::on() {
         return;
     }
     let refuse = |why: String| {
         tracing::warn!(
-            "LARP_KEPT_ORDER, LNX_NEAR_KEEP: the title's signals are refused: {why}; the kept store keeps today's order \
+            "LARP_KEPT_ORDER, LNX_NEAR_KEEP, LNX_EARLY_ROOM: the title's signals are refused: {why}; the kept store keeps today's order \
              and no heap is ranked"
         );
         let _ = REFUSED.set(why);
@@ -197,7 +197,7 @@ pub fn order_signals(base: usize, slots_rva: usize, hooks: Option<(usize, usize,
         Some((_, starved, pressure)) => {
             let _ = TITLE.set(Title { slots: base + slots_rva, starved: base + starved, pressure: base + pressure });
             tracing::info!(
-                "LARP_KEPT_ORDER, LNX_NEAR_KEEP: the title's mip slots read at title+{slots_rva:#x} (both tables of this image \
+                "LARP_KEPT_ORDER, LNX_NEAR_KEEP, LNX_EARLY_ROOM: the title's mip slots read at title+{slots_rva:#x} (both tables of this image \
                  agree), the starved flag at title+{starved:#x} and the pressure byte at title+{pressure:#x}"
             );
         }
@@ -249,7 +249,7 @@ fn tier(base: usize, slot: Option<TitleSlot>, first: u32) -> u8 {
     FAR
 }
 
-/// `LNX_NEAR_KEEP`: how far the title takes the texture of a range to be, by
+/// `LNX_NEAR_KEEP`, `LNX_EARLY_ROOM`: how far the title takes the texture of a range to be, by
 /// the levels it asks for: it asks by distance, one level a band of twice the
 /// distance (`apps/larp` `hooks.rs` `stream_band`). None: not known (no slot,
 /// or no title's addresses).

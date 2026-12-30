@@ -687,6 +687,15 @@ fn open_change(store: &mut Store, r: &mut Record, first: u32, new: (u32, u32)) {
         Some((hosted, hashes)) => (Some(hosted), true, hashes),
         None => (shape.as_deref().and_then(Hosted::for_handle), false, None),
     };
+    // `LNX_EARLY_ROOM`: a far one is made in the PC's memory while the card is nearly full.
+    if !found
+        && let Some(h) = &hosted
+        && crate::lnxvram::early::takes_new()
+        && !r.range.cpu_read
+        && keptorder::reach(keptorder::reach_base(), r.range.slot) == Some(keptorder::Reach::Far)
+    {
+        h.rather_in_pc();
+    }
     // `LARP_TEX_MAKE=ahead`: its texture made by the worker from now (off: nothing).
     if !found && let Some(h) = &hosted {
         crate::texheap::make::ahead(h);
@@ -3716,6 +3725,68 @@ pub(crate) struct Step {
 /// `most` bytes are copied (one texture may pass it). The new textures are
 /// made with no lock held; what changed meanwhile is left as it is.
 pub(crate) fn relocate(handles: &[u64], heaps: &[usize], most: u64) -> Step {
+    move_out(handles, most, |h| h.heap().is_some_and(|id| heaps.contains(&id)), Hosted::elsewhere)
+}
+
+/// For `LNX_EARLY_ROOM` (`crate::lnxvram::early`): as [`relocate`], from the
+/// card to the PC's memory, or back `to_card`.
+pub(crate) fn replace(handles: &[u64], most: u64, to_card: bool) -> Step {
+    if to_card {
+        move_out(handles, most, Hosted::in_pc, Hosted::on_card_again)
+    } else {
+        move_out(handles, most, |h| h.made().is_some() && !h.in_pc(), Hosted::elsewhere_in_pc)
+    }
+}
+
+/// A texture on the card that a handle shows, for `LNX_EARLY_ROOM`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Placed {
+    pub handle: u64,
+    /// Its pool heap (0: one of its own).
+    pub heap: usize,
+    pub bytes: u64,
+}
+
+/// The textures `LNX_EARLY_ROOM` may move now ([`movable`]).
+#[derive(Default)]
+pub(crate) struct Places {
+    /// On the card, and far.
+    pub far: Vec<Placed>,
+    /// Handles of those in the PC's memory that are near again.
+    pub back: Vec<u64>,
+}
+
+/// [`Places`] now; none until the title's slots are known.
+pub(crate) fn places() -> Option<Places> {
+    use keptorder::Reach;
+    /// A smaller one is not worth its move.
+    const LEAST: u64 = 16 << 10;
+    let base = keptorder::reach_base();
+    if base == 0 {
+        return None;
+    }
+    let mut found = Places::default();
+    each_shown(|store, handle, r, h| {
+        let Some(bytes) = h.bytes() else { return };
+        match keptorder::reach(base, r.range.slot) {
+            Some(Reach::Far) if !h.in_pc() && bytes >= LEAST && movable(store, r) => {
+                found.far.push(Placed { handle, heap: h.heap().unwrap_or(0), bytes });
+            }
+            Some(Reach::Near) if h.in_pc() && movable(store, r) => found.back.push(handle),
+            _ => {}
+        }
+    });
+    Some(found)
+}
+
+/// Moves the textures of `handles` that are `inside`, from the last on, to new
+/// ones that `place` makes: [`relocate`].
+fn move_out(
+    handles: &[u64],
+    most: u64,
+    inside: impl Fn(&Hosted) -> bool,
+    place: impl Fn(&Hosted, &Shape) -> Option<Arc<Hosted>>,
+) -> Step {
     let mut done = Step::default();
     let found = with_mips(|m| {
         let mut bytes = 0;
@@ -3727,7 +3798,7 @@ pub(crate) fn relocate(handles: &[u64], heaps: &[usize], most: u64) -> Step {
             done.looked += 1;
             let Mips { slots, store, .. } = &mut *m;
             let shown = match record_in(slots, handle) {
-                Ok(r) if movable(store, r) => r.shown.clone().filter(|(_, _, h)| h.heap().is_some_and(|id| heaps.contains(&id))),
+                Ok(r) if movable(store, r) => r.shown.clone().filter(|(_, _, h)| inside(h)),
                 _ => None,
             };
             let Some((first, shape, old)) = shown else {
@@ -3742,14 +3813,14 @@ pub(crate) fn relocate(handles: &[u64], heaps: &[usize], most: u64) -> Step {
     let made: Vec<_> = found
         .into_iter()
         .filter_map(|(handle, first, shape, old)| {
-            let new = old.elsewhere(&shape);
+            let new = place(&old, &shape);
             if new.is_none() {
                 done.refused += 1;
             }
             new.map(|new| (handle, first, shape, old, new))
         })
         .collect();
-    done.landed_back = made.iter().filter(|m| m.4.heap().is_some_and(|id| heaps.contains(&id))).count() as u64;
+    done.landed_back = made.iter().filter(|m| inside(&m.4)).count() as u64;
     with_mips(|m| {
         for (handle, first, shape, old, new) in &made {
             let Mips { slots, store, .. } = &mut *m;

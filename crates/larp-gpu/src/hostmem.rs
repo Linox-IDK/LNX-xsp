@@ -242,7 +242,7 @@ fn tag(object: &ID3D12Object, pool: Pool, place: Place, bytes: u64, kind: Option
 /// LNX-xsp `LNX_VRAM_FULL`: a streamed texture of `bytes`, followed there until
 /// the host destroys it. Its bytes are not counted here: the allocator of its
 /// heaps does that. Nothing with the switch off.
-pub(crate) fn streamed_followed(texture: &ID3D12Resource, desc: &D3D12_RESOURCE_DESC, bytes: u64) {
+pub(crate) fn streamed_followed(texture: &ID3D12Resource, desc: &D3D12_RESOURCE_DESC, place: Place, bytes: u64) {
     if !crate::vramfull::on() {
         return;
     }
@@ -254,8 +254,8 @@ pub(crate) fn streamed_followed(texture: &ID3D12Resource, desc: &D3D12_RESOURCE_
         mips: desc.MipLevels,
         flags: desc.Flags.0,
     };
-    let full = crate::vramfull::made(Pool::Streamed, Place::Card, bytes, Some(kind), texture.as_raw() as usize);
-    attach(texture, Pool::Streamed, Place::Card, 0, None, full);
+    let full = crate::vramfull::made(Pool::Streamed, place, bytes, Some(kind), texture.as_raw() as usize);
+    attach(texture, Pool::Streamed, place, 0, None, full);
 }
 
 /// [`tag`]'s private data, with the object's number at [`crate::vramfull`].
@@ -382,6 +382,10 @@ pub(crate) fn now() -> Account {
     let streamed_free = heaps.saturating_sub(taken);
     pools[Pool::Streamed as usize][Place::Card as usize] += taken;
     free[Place::Card as usize] += streamed_free;
+    // `LNX_EARLY_ROOM`: those in the PC's memory.
+    let [heaps, taken] = crate::texheap::pc_bytes();
+    pools[Pool::Streamed as usize][Place::Pc as usize] += taken;
+    free[Place::Pc as usize] += heaps.saturating_sub(taken);
     Account { pools, free, streamed_free }
 }
 

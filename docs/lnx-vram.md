@@ -166,6 +166,27 @@ as cover the excess and 128 MB, at most half, go under the usual rank; the rest 
 - It knows what the title asks for, not what was drawn.
 - `LNX_VRAM_FULL=1` writes the same figures in each `sample` line, under `near_keep`.
 
+## Far textures leave early (`LNX_EARLY_ROOM=1`, off)
+
+Past the budget Windows moves heaps when it likes, and a frame that needs one waits. With this, from 448 MB under the
+budget on (`LNX_EARLY_ROOM=64` to `2048`: that many MB), streamed textures the title takes to be far are put in the PC's
+memory by the layer: new ones at once, those on the card in steps of 8 MB a frame at most. One that is near again goes
+back. At most 512 MB (`LNX_EARLY_ROOM_MAX_MB=16` to `4096`), and not while the PC has under 2 GB free or Windows
+leaves the card under 1 GB of it.
+
+- The card reads them over the bus, which is slower. So only far ones go.
+- Far textures were 74 to 143 MB in two runs: it cannot bring a card 500 MB over its budget under it.
+- The `early room` line says what lies there now and what was moved, every 30 s. Not run in the game yet.
+
+## Ray tracing memory hardly used (`LNX_RT_THIN=1`, off)
+
+Prebuilt structures lie in buffers of 4 MB in heaps of 64 MB, and a buffer goes back only once it is empty. With this,
+nearly empty ones take nothing new, what is left in them is copied into the others, and they go back; a heap that holds
+little else than that is emptied whole. At most 4 MB a frame. The `ray tracing thinning` line says what the buffers take,
+what of it is used, and what was given back. Not run in the game yet.
+
+`LNX_VRAM_FULL=1` writes both in each `sample` line, under `early_room` and `rt_thin`.
+
 ## Textures nothing shows any more
 
 These are the kept textures. They go least recently used first as soon as the card is past the layer's target, and
