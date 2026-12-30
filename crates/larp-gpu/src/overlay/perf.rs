@@ -528,7 +528,9 @@ mod sampler {
             s.line("VRAM used", format!("{:.1} GB", gb(used)), over(used, budget));
             s.line("aim / budget", format!("{:.1} / {:.1} GB", gb(target), gb(budget)), Ink::Dim);
             if let Some(idle) = crate::vramfull::idle_summary() {
-                s.line("Idle memory", size(idle.idle_30s_bytes), Ink::White);}
+                s.line("Idle memory", size(idle.idle_30s_bytes), Ink::White);
+                s.line("Unknown Bytes", size(idle.unknown_bytes), Ink::White);
+            }
             memory(&mut s, budget, used, &f.pools);
             if shared >= 1 << 29 {
                 s.line("shared", format!("{:.1} / {:.1} GB", gb(shared), gb(shared_budget)), over(shared, shared_budget));
