@@ -18,9 +18,10 @@
 //!
 //! Tuning: `LNX_DLSS_NR_INTENSITY` (0..1, default 1).
 //!
-//! `LNX_DLSS_NR_LAYERS=2`: the model a second time over its own picture, as a
-//! feature of its own with its own history. A stronger change for much more
-//! time and video memory. If the second cannot be made or run, one layer stays.
+//! `LNX_DLSS_NR_LAYERS=2` or `3`: the model a second and a third time over its
+//! own picture, each a feature of its own with its own history. A stronger
+//! change for much more time and video memory (about 400 MB a layer at
+//! 2560x1440). If a layer cannot be made or run, those before it stay.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock};
@@ -63,10 +64,18 @@ fn intensity() -> f32 {
     })
 }
 
+/// The most layers.
+const MOST_LAYERS: u32 = 3;
+
+/// "1 layer", "2 layers".
+fn count(n: usize) -> String {
+    format!("{n} layer{}", if n == 1 { "" } else { "s" })
+}
+
 /// `LNX_DLSS_NR_LAYERS`: how many times the model runs over one picture. One
-/// unless two are asked for, which is also the most.
+/// unless more are asked for, at most [`MOST_LAYERS`].
 fn layers_from(said: Option<&str>) -> u32 {
-    said.and_then(|v| v.trim().parse::<u32>().ok()).map_or(1, |n| n.clamp(1, 2))
+    said.and_then(|v| v.trim().parse::<u32>().ok()).map_or(1, |n| n.clamp(1, MOST_LAYERS))
 }
 
 fn layers() -> u32 {
@@ -150,19 +159,34 @@ struct Feature {
     params: usize,
 }
 
-/// The model a second time, over the first one's picture.
-struct Second {
+/// The model once more, over the picture of the layer before.
+struct Layer {
     feature: Feature,
-    /// The first layer's picture, which the second reads. At rest in UNORDERED_ACCESS.
+    /// The picture of the layer before, which this one reads. At rest in UNORDERED_ACCESS.
     between: ID3D12Resource,
-    /// It did not run once, so it is not tried again.
-    failed: bool,
+}
+
+/// What is let go once no list in flight names it.
+struct Gone {
+    more: Vec<Layer>,
+    whole: Option<State>,
+}
+
+// SAFETY: as [`State`].
+unsafe impl Send for Gone {}
+
+impl Gone {
+    fn features(&self) -> impl Iterator<Item = &Feature> {
+        let whole = self.whole.iter().flat_map(|s| std::iter::once(&s.first).chain(s.more.iter().map(|m| &m.feature)));
+        self.more.iter().map(|m| &m.feature).chain(whole)
+    }
 }
 
 /// The features and their textures for one presentation size.
 struct State {
     first: Feature,
-    second: Option<Second>,
+    /// The layers after the first, in their order.
+    more: Vec<Layer>,
     size: [u32; 2],
     scaled: Option<Scaled>,
     proxy: ID3D12Resource,
@@ -179,8 +203,8 @@ static STATE: Mutex<Option<State>> = Mutex::new(None);
 static GIVEN_UP: AtomicBool = AtomicBool::new(false);
 static RUNS: AtomicU64 = AtomicU64::new(0);
 static PRESENTS: AtomicU64 = AtomicU64::new(0);
-/// Features (and textures) of an earlier picture size, with the present they were last used at.
-static RETIRED: Mutex<Vec<(u64, State)>> = Mutex::new(Vec::new());
+/// Features (and textures) of an earlier picture size, and layers that did not run, with the present they were last used at.
+static RETIRED: Mutex<Vec<(u64, Gone)>> = Mutex::new(Vec::new());
 static SKIPS: AtomicU64 = AtomicU64::new(0);
 
 fn give_up(why: &str) {
@@ -251,10 +275,10 @@ fn feature(host: &Host, list: &ID3D12GraphicsCommandList, size: [u32; 2]) -> Res
     Ok(Feature { handle: handle as usize, params: params as usize })
 }
 
-/// The second layer for a picture of `size`.
-fn second_layer(host: &Host, list: &ID3D12GraphicsCommandList, size: [u32; 2]) -> Result<Second, String> {
+/// One more layer for a picture of `size`.
+fn one_more(host: &Host, list: &ID3D12GraphicsCommandList, size: [u32; 2]) -> Result<Layer, String> {
     let between = texture(host, size, true, D3D12_RESOURCE_STATE_UNORDERED_ACCESS).ok_or("no texture between the layers")?;
-    Ok(Second { feature: feature(host, list, size)?, between, failed: false })
+    Ok(Layer { feature: feature(host, list, size)?, between })
 }
 
 /// The features and textures for `size`, made on `list`.
@@ -266,11 +290,19 @@ fn make(host: &Host, list: &ID3D12GraphicsCommandList, full: [u32; 2], size: [u3
         Some(Scaled::new(host, full, &proxy, &output).or_else(|| { give_up("could not create the scaling passes"); None })?)
     } else { None };
     let first = feature(host, list, size).map_err(|why| give_up(&why)).ok()?;
-    let second = (layers() > 1)
-        .then(|| second_layer(host, list, size))
-        .and_then(|made| made.map_err(|why| tracing::warn!("DLSS neural rendering: one layer only, the second was not made: {why}")).ok());
-    tracing::info!(size = format_args!("{}x{}", size[0], size[1]), intensity = intensity(), layers = 1 + u32::from(second.is_some()), "DLSS neural rendering: feature made");
-    Some(State { first, second, size: full, scaled, proxy, output, reset: true })
+    // As many as can be made: the first that cannot ends it.
+    let mut more = Vec::new();
+    while 1 + more.len() < layers() as usize {
+        match one_more(host, list, size) {
+            Ok(layer) => more.push(layer),
+            Err(why) => {
+                tracing::warn!("DLSS neural rendering: {} only, layer {} was not made: {why}", count(1 + more.len()), 2 + more.len());
+                break;
+            }
+        }
+    }
+    tracing::info!(size = format_args!("{}x{}", size[0], size[1]), intensity = intensity(), layers = 1 + more.len(), "DLSS neural rendering: feature made");
+    Some(State { first, more, size: full, scaled, proxy, output, reset: true })
 }
 
 fn tune(map: &Map) {
@@ -351,7 +383,7 @@ pub(crate) fn run(host: &Host, list: &ID3D12GraphicsCommandList, picture: &ID3D1
             if now < at + 8 {
                 return true;
             }
-            for f in std::iter::once(&old.first).chain(old.second.as_ref().map(|second| &second.feature)) {
+            for f in old.features() {
                 // SAFETY: NGX's handle and map, no list in flight names them any more.
                 unsafe {
                     (ngx.release)(f.handle as *mut _);
@@ -361,7 +393,7 @@ pub(crate) fn run(host: &Host, list: &ID3D12GraphicsCommandList, picture: &ID3D1
             false
         });
         if state.as_ref().is_some_and(|s| s.size != full) {
-            retired.extend(state.take().map(|old| (now, old)));
+            retired.extend(state.take().map(|old| (now, Gone { more: Vec::new(), whole: Some(old) })));
         }
     }
     if state.is_none() {
@@ -398,6 +430,7 @@ pub(crate) fn run(host: &Host, list: &ID3D12GraphicsCommandList, picture: &ID3D1
     // SAFETY: an open host list; our textures in their states of rest, the
     // picture readable as a copy source, the guides at frame generation's
     // rest (read by shaders).
+    let mut ran = s.more.len();
     let result = unsafe {
         if let Some(pass) = &s.scaled {
             list.CopyResource(&pass.source, picture);
@@ -416,33 +449,32 @@ pub(crate) fn run(host: &Host, list: &ID3D12GraphicsCommandList, picture: &ID3D1
             list.CopyResource(&s.proxy, picture);
             list.ResourceBarrier(&[transition(&s.proxy, D3D12_RESOURCE_STATE_COPY_DEST, PROXY_REST)]);
         }
-        let result = match s.second.as_mut().filter(|second| !second.failed) {
-            None => evaluate(&s.first, &s.proxy, &s.output),
-            Some(second) => {
-                let first = evaluate(&s.first, &s.proxy, &second.between);
-                if succeeded(first) {
-                    list.ResourceBarrier(&[transition(&second.between, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, PROXY_REST)]);
-                    let again = evaluate(&second.feature, &second.between, &s.output);
-                    if succeeded(again) {
-                        list.ResourceBarrier(&[transition(&second.between, PROXY_REST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS)]);
-                    } else {
-                        // The first layer's picture is shown in its place.
-                        second.failed = true;
-                        tracing::warn!("DLSS neural rendering: one layer from here on, the second did not run ({again:#x})");
-                        list.ResourceBarrier(&[
-                            transition(&second.between, PROXY_REST, D3D12_RESOURCE_STATE_COPY_SOURCE),
-                            transition(&s.output, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_DEST),
-                        ]);
-                        list.CopyResource(&s.output, &second.between);
-                        list.ResourceBarrier(&[
-                            transition(&second.between, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS),
-                            transition(&s.output, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS),
-                        ]);
-                    }
+        // Each layer draws into the next one's input, the last into `output`.
+        let into = |next: usize| s.more.get(next).map_or(&s.output, |m| &m.between);
+        let result = evaluate(&s.first, &s.proxy, into(0));
+        if succeeded(result) {
+            for (i, layer) in s.more.iter().enumerate() {
+                list.ResourceBarrier(&[transition(&layer.between, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, PROXY_REST)]);
+                let again = evaluate(&layer.feature, &layer.between, into(i + 1));
+                if succeeded(again) {
+                    list.ResourceBarrier(&[transition(&layer.between, PROXY_REST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS)]);
+                    continue;
                 }
-                first
+                // The picture of the layer before is shown in its place.
+                tracing::warn!("DLSS neural rendering: {} from here on, layer {} did not run ({again:#x})", count(1 + i), i + 2);
+                list.ResourceBarrier(&[
+                    transition(&layer.between, PROXY_REST, D3D12_RESOURCE_STATE_COPY_SOURCE),
+                    transition(&s.output, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_DEST),
+                ]);
+                list.CopyResource(&s.output, &layer.between);
+                list.ResourceBarrier(&[
+                    transition(&layer.between, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS),
+                    transition(&s.output, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS),
+                ]);
+                ran = i;
+                break;
             }
-        };
+        }
         if let Some(pass) = &s.scaled {
             if succeeded(result) {
                 list.ResourceBarrier(&[
@@ -464,6 +496,11 @@ pub(crate) fn run(host: &Host, list: &ID3D12GraphicsCommandList, picture: &ID3D1
         result
     };
     s.reset = false;
+    if ran < s.more.len() {
+        // Not tried again; what they hold on the card is let go once this list has run.
+        let gone = Gone { more: s.more.split_off(ran), whole: None };
+        RETIRED.lock().unwrap_or_else(|e| e.into_inner()).push((now, gone));
+    }
     if !succeeded(result) {
         give_up(&format!("evaluating it failed ({result:#x})"));
         return None;
@@ -480,13 +517,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn one_layer_unless_two_are_asked_for_and_never_more() {
+    fn one_layer_unless_more_are_asked_for_and_never_over_three() {
         assert_eq!(layers_from(None), 1);
         assert_eq!(layers_from(Some("1")), 1);
         assert_eq!(layers_from(Some("2")), 2);
         assert_eq!(layers_from(Some(" 2 ")), 2);
-        assert_eq!(layers_from(Some("7")), 2);
+        assert_eq!(layers_from(Some("3")), 3);
+        assert_eq!(layers_from(Some("7")), 3);
         assert_eq!(layers_from(Some("0")), 1);
         assert_eq!(layers_from(Some("many")), 1);
+        assert_eq!([1, 2].map(count), ["1 layer", "2 layers"]);
     }
 }

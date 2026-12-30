@@ -187,6 +187,15 @@ what of it is used, and what was given back. Not run in the game yet.
 
 `LNX_VRAM_FULL=1` writes both in each `sample` line, under `early_room` and `rt_thin`.
 
+## The render targets' shared memory (`LNX_POOL_USED=1`, off)
+
+The title's render targets lie over each other in one heap, as on the console. Its size follows the size the game renders at:
+on one PC at 2560x1440, 578 MB with DLSS Balanced, 608 MB with Quality, and 989 MB with native, which renders 2.25 times the
+pixels of Quality. Ray tracing adds 60 to 65 MB. The heap has room for targets the game never uses. The log says how many
+were used and what they alone would take (`alias pool: ... the used ones alone would take`), after three minutes. The list is
+kept for the next run. With `1`, a run with the same settings makes the heap for those only; the others get a second heap if
+the game asks for one of them, which can stutter once. Not run in the game yet.
+
 ## Textures nothing shows any more
 
 These are the kept textures. They go least recently used first as soon as the card is past the layer's target, and

@@ -76,6 +76,10 @@
 //! taken into use over bytes a peer held) are counted, and each judged at
 //! the outgoing member's next barrier.
 //!
+//! `LNX_POOL_USED` ([`used`]): what the title really asks for of the pool is
+//! remembered between runs, and with `1` the rest takes no memory until it is
+//! asked for.
+//!
 //! Lock order: [`STATE`] is taken under a texture's own lock
 //! (`crate::resource` `hosted`); a buffer's copy asks for its place with no
 //! lock of `crate::shadow`'s held. Under it only the reservations' lock
@@ -90,6 +94,10 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 pub(crate) mod bytes;
 mod pack;
+mod used;
+
+pub use used::{Summary as PoolSummary, summary as pool_summary};
+pub(crate) use used::frame as used_frame;
 
 use crate::cardmem::AliasMode;
 use windows::Win32::Graphics::Direct3D12::{
@@ -130,7 +138,7 @@ struct Layout {
     /// (`crate::regions::pool_placements`).
     placement: u64,
     /// None under `report` and `verify` (a layout to count, not to place).
-    heaps: Vec<ID3D12Heap>,
+    heaps: Vec<Slot>,
     places: HashMap<usize, Place>,
     /// By class (targets, other textures, buffers): members, and the bytes
     /// of a host copy of its own each.
@@ -150,6 +158,18 @@ struct Layout {
     /// with nothing of the title's in them (the shadow heaps), and each
     /// texture's class and offset there ([`bytes`]).
     shadow: Option<(Vec<Option<ID3D12Heap>>, HashMap<usize, (usize, u64)>)>,
+    /// What was asked for of it (`LNX_POOL_USED`, [`used`]).
+    used: used::Used,
+}
+
+/// A heap of a layout, made with it or, for what past runs did not use
+/// (`LNX_POOL_USED=1`), when one of its members is first asked for.
+enum Slot {
+    Made(ID3D12Heap),
+    Later(D3D12_HEAP_DESC),
+    /// Refused by the host when it was asked for: its members get memory of
+    /// their own.
+    Refused,
 }
 
 #[derive(Default)]
@@ -393,7 +413,7 @@ fn place(address: usize, desc: &D3D12_RESOURCE_DESC) -> Option<(ID3D12Heap, u64)
             }
         }
     }
-    let layout = s.layouts.iter().find(|l| l.range == range && l.placement == placement)?;
+    let layout = s.layouts.iter_mut().find(|l| l.range == range && l.placement == placement)?;
     let Some(place) = layout.places.get(&address) else {
         COUNT[LATE].fetch_add(1, Relaxed);
         return None;
@@ -407,7 +427,53 @@ fn place(address: usize, desc: &D3D12_RESOURCE_DESC) -> Option<(ID3D12Heap, u64)
         COUNT[class].fetch_add(1, Relaxed);
         return None;
     }
-    Some((layout.heaps[place.heap].clone(), place.offset))
+    let (slot, offset) = (place.heap, place.offset);
+    layout.used.add(address - range.0);
+    if let Slot::Later(desc) = &layout.heaps[slot] {
+        let desc = *desc;
+        layout.heaps[slot] = match make_heap(&desc, range, slot) {
+            Some(heap) => {
+                layout.held += desc.SizeInBytes;
+                LAST[2].store(layout.held, Relaxed);
+                layout.used.second_made(desc.SizeInBytes);
+                Slot::Made(heap)
+            }
+            None => {
+                COUNT[NO_HEAP].fetch_add(1, Relaxed);
+                Slot::Refused
+            }
+        };
+    }
+    match &layout.heaps[slot] {
+        Slot::Made(heap) => Some((heap.clone(), offset)),
+        Slot::Later(_) | Slot::Refused => None,
+    }
+}
+
+/// The pool's heap `n` of `desc`, kept on the card and counted; `None`, said
+/// in the log, where the host has no room for it.
+fn make_heap(desc: &D3D12_HEAP_DESC, range: (usize, usize), n: usize) -> Option<ID3D12Heap> {
+    let host = crate::host::host()?;
+    let mut heap: Option<ID3D12Heap> = None;
+    let _stutter = crate::stutters::wait(crate::stutters::Wait::Memory); // `LNX_STUTTERS`
+    let slow = crate::slowmake::begin(crate::slowmake::What::PoolHeap, desc.SizeInBytes); // `LNX_SLOW_MAKE`
+    // SAFETY: plain creation.
+    let made = unsafe { host.device.CreateHeap(desc, &mut heap) };
+    drop(slow);
+    if let Some(h) = heap.as_ref() {
+        crate::placedrt::keep_on_card(&host.device, h);
+    }
+    let Some(heap) = made.as_ref().ok().and(heap) else {
+        tracing::warn!(
+            error = ?made.err(),
+            bytes = desc.SizeInBytes,
+            "alias pool: no heap for its host copies: each gets memory of its own"
+        );
+        return None;
+    };
+    crate::hostmem::heap(crate::hostmem::Pool::AliasPool, &heap);
+    crate::host::name(&heap, || format!("the alias pool {:#x}+{:#x}, heap {n}", range.0, range.1 - range.0));
+    Some(heap)
 }
 
 enum Why {
@@ -648,13 +714,38 @@ fn lay_out(
         );
     }
     let search = orders == Orders::On;
-    let pack::Packed { placed, offsets, .. } = pack_ones(&ones, &shares, &allow, heaps_n, search, |_| true);
+    // `LNX_POOL_USED`: with `1`, what past runs asked for of this very pool is
+    // laid out by itself, and the rest in what room that leaves or in a heap
+    // made when one of them is asked for.
+    let mark = used::mark(ones.iter().map(|o| (o.address - range.0, o.size, o.desc)));
+    let known = if plan_only { None } else { used::past(mark) };
+    let is_used = |i: usize| known.as_ref().is_none_or(|k| k.contains(&(ones[i].address - range.0)));
+    let first = pack_ones(&ones, &shares, &allow, heaps_n, search, is_used);
+    let (placed, offsets, heap_of) = if known.is_some() {
+        let mut rest: Vec<usize> = (0..ones.len()).filter(|&i| !is_used(i)).collect();
+        rest.sort_by_key(|&i| (std::cmp::Reverse(ones[i].size), ones[i].address));
+        let items: Vec<pack::Item> =
+            ones.iter().map(|o| pack::Item { size: o.size, alignment: o.alignment, heap: o.heap }).collect();
+        let most = |i: usize, j: usize| if shares[i][j] { allow(i, j) } else { 0 };
+        let split = pack::split(&items, &most, heaps_n, first, &rest);
+        tracing::info!(
+            "alias pool: laid out for what past runs used (LNX_POOL_USED=1): {} of {} members, {} MB made now; {} MB more \
+             only if one of the others is asked for",
+            ones.len() - rest.len(),
+            ones.len(),
+            split.bytes[0] >> 20,
+            split.bytes[1] >> 20,
+        );
+        (split.packed.placed, split.packed.offsets, split.heap_of)
+    } else {
+        (first.placed, first.offsets, ones.iter().map(|o| o.heap).collect())
+    };
     let flags: [D3D12_HEAP_FLAGS; 3] = if one_heap {
         [D3D12_HEAP_FLAG_NONE; 3]
     } else {
         [D3D12_HEAP_FLAG_ALLOW_ONLY_RT_DS_TEXTURES, D3D12_HEAP_FLAG_ALLOW_ONLY_NON_RT_DS_TEXTURES, D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS]
     };
-    let mut heaps: Vec<ID3D12Heap> = Vec::new();
+    let mut heaps: Vec<Slot> = Vec::new();
     let mut held = 0u64;
     for (n, there) in placed.iter().enumerate() {
         let (size, alignment) = heap_size(&ones, there);
@@ -662,34 +753,19 @@ fn lay_out(
             SizeInBytes: size,
             Properties: D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() },
             Alignment: alignment,
-            Flags: flags[n],
+            Flags: flags[n % heaps_n],
         };
         // `report` / `verify`: what the heap would take, none made.
         if plan_only {
             held += desc.SizeInBytes;
             continue;
         }
-        let mut heap: Option<ID3D12Heap> = None;
-        let _stutter = crate::stutters::wait(crate::stutters::Wait::Memory); // `LNX_STUTTERS`
-        let slow = crate::slowmake::begin(crate::slowmake::What::PoolHeap, desc.SizeInBytes); // `LNX_SLOW_MAKE`
-        // SAFETY: plain creation.
-        let made = unsafe { host.device.CreateHeap(&desc, &mut heap) };
-        drop(slow);
-        if let Some(h) = heap.as_ref() {
-            crate::placedrt::keep_on_card(&host.device, h);
+        if n >= heaps_n {
+            heaps.push(Slot::Later(desc));
+            continue;
         }
-        let Some(heap) = made.as_ref().ok().and(heap) else {
-            tracing::warn!(
-                error = ?made.err(),
-                bytes = desc.SizeInBytes,
-                "alias pool: no heap for its host copies: each gets memory of its own"
-            );
-            return Err(Why::NoHeap);
-        };
-        crate::hostmem::heap(crate::hostmem::Pool::AliasPool, &heap);
-        crate::host::name(&heap, || format!("the alias pool {:#x}+{:#x}, heap {n}", range.0, range.1 - range.0));
+        heaps.push(Slot::Made(make_heap(&desc, range, n).ok_or(Why::NoHeap)?));
         held += desc.SizeInBytes;
-        heaps.push(heap);
     }
     let own: u64 = ones.iter().map(|o| o.size).sum();
     COUNT[LAID_OUT].fetch_add(1, Relaxed);
@@ -705,12 +781,12 @@ fn lay_out(
         members.range(range.0..range.1).count(),
         own >> 20,
         held >> 20,
-        heaps.len(),
+        heaps.iter().filter(|h| matches!(h, Slot::Made(_))).count(),
     );
     let places = ones
         .iter()
         .enumerate()
-        .map(|(i, o)| (o.address, Place { heap: o.heap, offset: offsets[i], desc: o.desc }))
+        .map(|(i, o)| (o.address, Place { heap: heap_of[i], offset: offsets[i], desc: o.desc }))
         .collect();
     let mut classes = [[0u64; 2]; 3];
     for o in &ones {
@@ -800,7 +876,23 @@ fn lay_out(
         }
         _ => None,
     };
-    Ok(Layout { range, placement, heaps, places, classes, held, held_textures, peers: overlaps, tex_peers, shadow })
+    let title_pages = {
+        let mut names: Vec<[usize; 2]> = pages.iter().map(|p| p.1).collect();
+        names.sort_unstable();
+        names.dedup();
+        (names.len() * PAGE) as u64
+    };
+    // What the pool would take for the used ones alone is worked out later,
+    // off the title's threads. Not where overlaps are held to common bytes:
+    // it would need that table too.
+    let plan = (!plan_only && !limit).then(|| used::Plan {
+        items: ones.iter().map(|o| (o.address - range.0, pack::Item { size: o.size, alignment: o.alignment, heap: o.heap })).collect(),
+        shares,
+        heaps_n,
+        search,
+    });
+    let used = used::Used::new(mark, ones.len(), known, title_pages, held, plan);
+    Ok(Layout { range, placement, heaps, places, classes, held, held_textures, peers: overlaps, tex_peers, shadow, used })
 }
 
 /// For [`bytes`]: where the texture at `address` lies in the shadow heaps of

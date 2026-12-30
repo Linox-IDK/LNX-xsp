@@ -22,6 +22,7 @@ pub mod mfg_unlocker;
 pub mod framewaits;
 #[cfg(feature = "aftermath")]
 mod aftermath;
+pub mod antilag;
 mod allocators;
 mod askwhy;
 mod texheap;
@@ -198,6 +199,7 @@ mod writers;
 
 pub use host::{alt_enter, ask_fullscreen, cursor_free, on_every_report, on_failure, on_frame_thread, on_report, on_window_input, window_input};
 pub use hostmem::title_wc_heap;
+pub use poolheap::{PoolSummary, pool_summary};
 pub use titleviews::title_memory_view;
 pub use ramacct::title_default as ram_title_default;
 pub use ramreport::owner as ram_owner;

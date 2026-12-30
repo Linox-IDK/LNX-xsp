@@ -86,7 +86,7 @@ const MOVED: &[(Group, &[&str])] = &[
     (
         Group::Frames,
         &[
-            "frame_generation", "frame_generator", "mfg_unlocker", "dlss_mfg_unlock", "reflex", "reflex_limit", "frame_pacing", "even_pacing",
+            "frame_generation", "frame_generator", "mfg_unlocker", "dlss_mfg_unlock", "reflex", "reflex_limit", "anti_lag", "frame_pacing", "even_pacing",
             "frame_warp", "fg_dilated", "fg_jittered",
         ],
     ),
@@ -237,8 +237,8 @@ mod tests {
     fn dlss5_layers_is_an_upscaling_option_that_starts_at_one() {
         let s = SETTINGS.iter().find(|s| s.key == "dlss_neural_layers").expect("no layers option");
         assert_eq!(Group::of(s), Group::Upscaling);
-        assert_eq!(s.choices.iter().map(|c| c.text).collect::<Vec<_>>(), ["1", "2"]);
-        assert!(matches!(s.target, super::super::Target::Switch("LNX_DLSS_NR_LAYERS", ["1", "2"], "extra-env.txt")));
+        assert_eq!(s.choices.iter().map(|c| c.text).collect::<Vec<_>>(), ["1", "2", "3"]);
+        assert!(matches!(s.target, super::super::Target::Switch("LNX_DLSS_NR_LAYERS", ["1", "2", "3"], "extra-env.txt")));
     }
 
     #[test]
@@ -250,6 +250,7 @@ mod tests {
             ("speed_textures", "LNX_SPEED_TEXTURES", Group::Textures, "on"),
             ("stream_back", "LNX_STREAM_BACK", Group::Memory, "on"),
             ("fix_small_apart", "LNX_SMALL_APART", Group::Fixes, "on"),
+            ("anti_lag", "LNX_ANTILAG", Group::Frames, "off"),
         ] {
             let s = SETTINGS.iter().find(|s| s.key == key).unwrap_or_else(|| panic!("no option {key}"));
             assert_eq!(Group::of(s), group, "{key}");
@@ -257,6 +258,17 @@ mod tests {
             assert_eq!((of, values, shown), (var, &["0", "1"][..], default), "{key}");
             assert_eq!(s.choices.iter().map(|c| c.text).collect::<Vec<_>>(), ["off", "on"], "{key}");
         }
+    }
+
+    #[test]
+    fn no_cap_is_the_most_the_title_takes() {
+        let s = SETTINGS.iter().find(|s| s.key == "frame_rate").unwrap();
+        for text in ["no cap", "NO CAP", "1000"] {
+            let pick = super::super::parse(s, text).flatten().unwrap_or_else(|| panic!("{text} is no choice"));
+            assert_eq!(s.choices[pick].value, super::super::NO_CAP, "{text}");
+        }
+        // 0 is not one: the title's clock would step by the display's refresh.
+        assert!(super::super::parse(s, "0").is_none());
     }
 
     #[test]

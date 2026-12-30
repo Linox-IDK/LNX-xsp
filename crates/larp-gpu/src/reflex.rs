@@ -199,10 +199,11 @@ fn limit_of(fps: f64) -> u32 {
 }
 
 /// The title's frame-rate cap as its settings stand (`larp_hle::settings`, at each apply): with
-/// `LARP_REFLEX_LIMIT`, Reflex's frame limiter at it from the next frame. 0: no cap.
+/// `LARP_REFLEX_LIMIT`, Reflex's frame limiter at it from the next frame. 0, and the 1000 of the
+/// setting's `no cap`: no limit.
 pub fn set_frame_cap(fps: f64) {
     if limit_asked() {
-        CAP.store(if fps.is_finite() && fps > 0.0 { fps.to_bits() } else { 0 }, Relaxed);
+        CAP.store(if fps.is_finite() && fps > 0.0 && fps < 1000.0 { fps.to_bits() } else { 0 }, Relaxed);
     }
 }
 
@@ -826,7 +827,11 @@ fn mark(api: Backend, frame: u64, kind: Kind) {
 /// The title's update thread is about to run a game tick: the driver's
 /// sleep, then the simulation of a new frame begins.
 pub fn tick_begin() {
-    let Some(api) = api() else { return };
+    let Some(api) = api() else {
+        // No Reflex: AMD's own, where it is asked for (`LNX_ANTILAG`).
+        crate::antilag::tick();
+        return;
+    };
     // Numbered first: Streamline's sleep is for the frame about to begin.
     let frame = number();
     let switch = sleep_switch();

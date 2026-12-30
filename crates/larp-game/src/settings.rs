@@ -437,6 +437,15 @@ pub fn parse(s: &Setting, value: &str) -> Option<Pick> {
         .map(Some)
 }
 
+/// The frame-rate cap's `no cap` ([`SETTINGS`], `frame_rate`): 1000 frames a
+/// second. The title makes two things of the cap. Its frame interval is a
+/// million microseconds by the cap, which it holds to 1000 itself (and takes 0
+/// as 1000); and its game clock steps by 1 / cap seconds a frame at least. With
+/// 0 that least step comes from the display's refresh and sync interval, so
+/// frames faster than those would run the game too fast. At 1000 both are a
+/// millisecond, which no frame gets under.
+pub const NO_CAP: f64 = 1000.0;
+
 /// Every option: those of the file and the menu in their order there, and
 /// the one given at the launch alone. Left out of the
 /// title's graphics, advanced graphics and video parts: what the layer's
@@ -476,7 +485,7 @@ pub const SETTINGS: &[Setting] = &[
         // target interval and the game timer's least step from it at
         // every apply.
         target: field(0x660, Kind::U32),
-        choices: &[c("30", 30.0), c("40", 40.0), c("60", 60.0), c("90", 90.0), c("120", 120.0), c("144", 144.0)],
+        choices: &[c("30", 30.0), c("40", 40.0), c("60", 60.0), c("90", 90.0), c("120", 120.0), c("144", 144.0), c("no cap", NO_CAP)],
         when: When::Now,
         env: Some("LARP_FRAME_RATE"),
     },
@@ -564,9 +573,9 @@ pub const SETTINGS: &[Setting] = &[
         key: "dlss_neural_layers",
         page: Page::Upscaling,
         label: "DLSS 5 layers",
-        about: "Experimental. 2 runs DLSS 5 again over its own result: a stronger change for much less FPS and more VRAM. Meant for 12 GB or more; on 8 GB expect stutter or a crash. Takes effect at the next start.",
-        target: Target::Switch("LNX_DLSS_NR_LAYERS", &["1", "2"], "extra-env.txt"),
-        choices: &[c("1", 0.0), c("2", 1.0)],
+        about: "Experimental. 2 runs DLSS 5 again over its own result, 3 once more: a stronger change for much less FPS and about 400 MB more VRAM each at 1440p. Meant for 12 GB or more; on 8 GB expect stutter or a crash. Takes effect at the next start.",
+        target: Target::Switch("LNX_DLSS_NR_LAYERS", &["1", "2", "3"], "extra-env.txt"),
+        choices: &[c("1", 0.0), c("2", 1.0), c("3", 2.0)],
         when: When::Now,
         env: None,
     },
@@ -1282,6 +1291,16 @@ pub const SETTINGS: &[Setting] = &[
         choices: &[c("off", 0.0), c("on", 1.0), c("boost", 2.0)],
         when: When::Now,
         env: Some("LARP_REFLEX"),
+    },
+    Setting {
+        key: "anti_lag",
+        page: Page::Picture,
+        label: "AMD Anti-Lag 2",
+        about: "What Reflex is on NVIDIA cards, by AMD's driver: each frame's game tick starts as late as the card can take the frame (LNX_ANTILAG). AMD cards only, and off while frame generation is on. Not tried on an AMD card yet. Takes effect at the next start.",
+        target: Target::Switch("LNX_ANTILAG", &["0", "1"], "off"),
+        choices: &[c("off", 0.0), c("on", 1.0)],
+        when: When::Now,
+        env: None,
     },
     Setting {
         key: "texture_detail",

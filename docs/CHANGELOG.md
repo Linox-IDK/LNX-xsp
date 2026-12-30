@@ -5,6 +5,10 @@
 ### Added
 - Glass look for the small panel a plugin shows low on the left, if the plugin asks for it: clear glass with round corners and a thin glossy edge. The game shows through it, bends near the edge and has a hint of a rainbow there. In SDR, HDR10 and with frame generation. It works on the panel's own piece of the picture only. For a player of 300 by 156 it holds 192 KB of video memory at 1080p and 768 KB at 4K, only while the panel shows. `LNX_GLASS_CARD=0` (or `LARP_GLASS_CARD=0`) gives the plain panel back, and so does anything that goes wrong in making it. Tested on a card outside the game, this look not seen in the game yet.
 - For plugins: boxes, triangles and pictures with round corners, and round pieces of thicker glass (`ROUND`, `LENS`, `Host::draws`). Plugins and versions of LNX-xsp from before this go on working together.
+- `LNX_POOL_USED=1` (experimental, off): the memory shared by the render targets is made for what past runs with the same settings used, and the rest only when the game asks for it. Without it the log says how much that would save. Tested on a card outside the game, not in the game yet.
+- Frame-rate cap: a `no cap` choice (F10, or `LARP_FRAME_RATE=no cap`). It is a cap of 1000, the most the game itself takes; with none at all its clock would run too fast on a fast PC. Not tried in the game yet.
+- `LNX_ANTILAG=1` (experimental, off; F10 "AMD Anti-Lag 2"): AMD's driver holds each game tick as Reflex does on NVIDIA. AMD cards only, off with frame generation and under Wine. Never tried on an AMD card.
+- `LNX_DLSS_NR_LAYERS=3` (experimental, off): DLSS 5 a third time over its own result. About 400 MB of video memory a layer at 2560x1440. A layer that cannot be made or run is left out, and those before it stay. Not tried in the game yet.
 
 ## LNX-xsp 2.2.0 (29 Dec 2026)
 

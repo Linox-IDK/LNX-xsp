@@ -117,6 +117,7 @@ source; our working notes, written before that work, do.
 | Nearly empty ray tracing memory given back (`LNX_RT_THIN`) | WingVIn (`602a0a24`, GPL-3.0-or-later) | the idea: close the thinnest pool, move its rest out in small steps, open it again after a time; our own code |
 | Far textures to the PC's memory before the card is full (`LNX_EARLY_ROOM`) | WingVIn (`d9896dbd`, `602a0a24`, GPL-3.0-or-later) | that room is best made before the budget is passed, and not on a PC short of memory. There the driver places new memory; here the layer moves far textures, our own code |
 | One-tap point samplers (`LNX_ONE_TAP_POINT`) | larp-more-better and VODKA | the idea |
+| AMD Anti-Lag 2 (`LNX_ANTILAG`) | AMD, the public header of the Anti-Lag 2 SDK (MIT, Copyright (c) 2024 Advanced Micro Devices, Inc.) | the driver interface: its id, its one call and the structure it takes; our own code, and nothing of AMD's is shipped |
 | Small textures of the alias pool apart (`LNX_SMALL_APART`) | DarlingLucia (GPL-3.0) | that a neighbour laid over a small texture clears it; our own code |
 | Sun shadows at full size (`LNX_FULL_SHADOWS`) | DarlingLucia (GPL-3.0) | that the title's full shadow program can run in place of its half one; the pair with see-through casters is ours, and our own code |
 | Recording threads by the processor (`LNX_RECORD_THREADS_BY_CORES`) | Mandy, after skuza-oss/vodka v0.7.3 (GPL-3.0) | the rule: half the processor's threads, 6 to 8; our own code |
