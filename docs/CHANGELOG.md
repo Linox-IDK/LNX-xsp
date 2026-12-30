@@ -3,7 +3,8 @@
 ## Unreleased
 
 ### Added
-- Glass look for the small panel a plugin shows low on the left, if the plugin asks for it: the game shows through it, blurred and dark, with round corners and a thin bright edge. In SDR, HDR10 and with frame generation. It works on the panel's own piece of the picture only and holds about 200 KB of video memory at 1080p and 580 KB at 4K, only while the panel shows. `LNX_GLASS_CARD=0` (or `LARP_GLASS_CARD=0`) gives the plain panel back, and so does anything that goes wrong in making it. Tested on a card outside the game, not seen in the game yet.
+- Glass look for the small panel a plugin shows low on the left, if the plugin asks for it: clear glass with round corners and a thin glossy edge. The game shows through it, bends near the edge and has a hint of a rainbow there. In SDR, HDR10 and with frame generation. It works on the panel's own piece of the picture only. For a player of 300 by 156 it holds 192 KB of video memory at 1080p and 768 KB at 4K, only while the panel shows. `LNX_GLASS_CARD=0` (or `LARP_GLASS_CARD=0`) gives the plain panel back, and so does anything that goes wrong in making it. Tested on a card outside the game, this look not seen in the game yet.
+- For plugins: boxes, triangles and pictures with round corners, and round pieces of thicker glass (`ROUND`, `LENS`, `Host::draws`). Plugins and versions of LNX-xsp from before this go on working together.
 
 ## LNX-xsp 2.2.0 (29 Dec 2026)
 

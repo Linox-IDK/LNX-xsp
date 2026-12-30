@@ -63,6 +63,16 @@ pub enum Align {
     Middle,
 }
 
+/// What an [`Item::Round`] is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Form {
+    Box,
+    /// A triangle that points right.
+    Right,
+    /// And one that points left.
+    Left,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Item {
     /// A shape with a level top and bottom: `at` is left, top, right, bottom,
@@ -75,9 +85,15 @@ pub enum Item {
     Cut { from: [f32; 2], to: [f32; 2], thick: f32, ink: Ink },
     /// A picture that fills the box `at`, its shape kept; `look` is what part
     /// of its height, from the top, is in the box's middle where not all fits.
-    Art { at: [f32; 4], art: Art, look: f32 },
+    /// `round` is the radius of its corners.
+    Art { at: [f32; 4], art: Art, look: f32, round: f32 },
     /// A picture whole, in the middle of the box `at`.
     Whole { at: [f32; 4], art: Art },
+    /// A box or a triangle that fills `at`, its corners round.
+    Round { at: [f32; 4], radius: f32, form: Form, paint: (Ink, f32) },
+    /// A round piece of thicker glass in the middle of `at`. The glass panel's
+    /// shader makes it (`super::glass`); on a plain panel it is a disc.
+    Lens { at: [f32; 4], paint: (Ink, f32) },
     /// A line of text; `y` is the middle of its capitals.
     Text { x: f32, y: f32, text: String, face: Face, size: f32, track: f32, ink: Ink, align: Align },
 }
@@ -145,6 +161,8 @@ struct Canvas {
     width: usize,
     height: usize,
     pixels: Vec<[u8; 3]>,
+    /// [`Item::Lens`]es are drawn as discs.
+    discs: bool,
 }
 
 fn mix(under: [u8; 3], over: [u8; 3], by: f32) -> [u8; 3] {
@@ -156,16 +174,63 @@ fn within(p: usize, from: f32, to: f32) -> f32 {
     ((p as f32 + 1.0).min(to) - (p as f32).max(from)).clamp(0.0, 1.0)
 }
 
+/// How far `p` is outside a shape in the box `at` (inside: less than 0) whose
+/// corners have this radius.
+fn beyond(p: [f32; 2], [l, t, r, b]: [f32; 4], radius: f32, form: Form) -> f32 {
+    let half = [(r - l) / 2.0, (b - t) / 2.0];
+    let radius = radius.clamp(0.0, half[0].min(half[1]));
+    let [x, y] = [p[0] - (l + r) / 2.0, p[1] - (t + b) / 2.0];
+    if form == Form::Box {
+        let d = [x.abs() - half[0] + radius, y.abs() - half[1] + radius];
+        return d[0].max(0.0).hypot(d[1].max(0.0)) + d[0].max(d[1]).min(0.0) - radius;
+    }
+    // Pointing right, the upper half: a level middle, an upright side at the
+    // left, a leaning one from its top to the point. The round corners are of
+    // a smaller triangle, `radius` inside this one.
+    let (x, y) = (if form == Form::Left { -x } else { x }, y.abs());
+    let long = (2.0 * half[0]).hypot(half[1]);
+    // The leaning side's way out.
+    let out = [half[1] / long, 2.0 * half[0] / long];
+    let radius = radius.min(half[1] * 2.0 * half[0] / (long + half[1]) * 0.9);
+    // The corners of the smaller one: at the left, and the point.
+    let left = -half[0] + radius;
+    let point = half[0] - radius / out[0];
+    let top = (point - left) * out[0] / out[1];
+    let side = (x - point) * out[0] + y * out[1];
+    // How far along the leaning side: 0 at the point, 1 at the corner at the left.
+    let along = ((x - point) * (left - point) + y * top) / ((left - point).powi(2) + top * top);
+    let outside = if side <= 0.0 && x >= left {
+        side.max(left - x)
+    } else if x < left && y <= top {
+        left - x
+    } else {
+        let k = along.clamp(0.0, 1.0);
+        (x - point - (left - point) * k).hypot(y - top * k)
+    };
+    outside - radius
+}
+
+/// The circle in the middle of the box `at`: its middle, and its radius.
+pub(super) fn circle([l, t, r, b]: [f32; 4]) -> [f32; 3] {
+    [(l + r) / 2.0, (t + b) / 2.0, ((r - l).min(b - t) / 2.0).max(0.0)]
+}
+
 impl Canvas {
     fn draw(&mut self, items: &[Item], scale: f32) {
         for item in items {
             match item {
                 Item::Slab { at, lean, paint } => self.slab(at.map(|v| v * scale), lean.map(|v| v * scale), *paint),
                 Item::Cut { from, to, thick, ink } => self.cut(from.map(|v| v * scale), to.map(|v| v * scale), thick * scale, *ink),
-                Item::Art { at, art, look } => self.art(at.map(|v| v * scale), art, *look),
+                Item::Art { at, art, look, round } => self.art(at.map(|v| v * scale), art, *look, round * scale),
+                Item::Round { at, radius, form, paint } => self.round(at.map(|v| v * scale), radius * scale, *form, *paint),
+                Item::Lens { at, paint } if self.discs => {
+                    let [x, y, r] = circle(*at).map(|v| v * scale);
+                    self.round([x - r, y - r, x + r, y + r], r, Form::Box, *paint);
+                }
+                Item::Lens { .. } => {}
                 Item::Whole { at: [l, t, r, b], art } => {
                     let ([w, h], [x, y]) = art.within([r - l, b - t]);
-                    self.art([l + x, t + y, l + x + w, t + y + h].map(|v| v * scale), art, 0.5);
+                    self.art([l + x, t + y, l + x + w, t + y + h].map(|v| v * scale), art, 0.5, 0.0);
                 }
                 Item::Text { x, y, text, face, size, track, ink, align } => {
                     let wide = match align {
@@ -211,11 +276,29 @@ impl Canvas {
         }
     }
 
-    fn art(&mut self, at: [f32; 4], art: &Art, look: f32) {
-        let [x0, y0, x1, y1] = at.map(|v| v.round() as i32);
+    fn round(&mut self, at: [f32; 4], radius: f32, form: Form, (ink, much): (Ink, f32)) {
+        let colour = ink.rgb();
+        let [x0, y0, x1, y1] = at;
+        for y in y0.max(0.0) as usize..(y1.ceil().max(0.0) as usize).min(self.height) {
+            for x in x0.max(0.0) as usize..(x1.ceil().max(0.0) as usize).min(self.width) {
+                let cover = (0.5 - beyond([x as f32 + 0.5, y as f32 + 0.5], at, radius, form)).clamp(0.0, 1.0);
+                if cover > 0.0 {
+                    let pixel = &mut self.pixels[y * self.width + x];
+                    *pixel = mix(*pixel, colour, cover * much);
+                }
+            }
+        }
+    }
+
+    fn art(&mut self, at: [f32; 4], art: &Art, look: f32, round: f32) {
+        let at = at.map(f32::round);
+        let [x0, y0, x1, y1] = at.map(|v| v as i32);
         for y in y0.max(0)..y1.min(self.height as i32) {
             for x in x0.max(0)..x1.min(self.width as i32) {
-                let (colour, much) = art.at((x - x0, y - y0), (x1 - x0, y1 - y0), look);
+                let (colour, mut much) = art.at((x - x0, y - y0), (x1 - x0, y1 - y0), look);
+                if round > 0.0 {
+                    much *= (0.5 - beyond([x as f32 + 0.5, y as f32 + 0.5], at, round, Form::Box)).clamp(0.0, 1.0);
+                }
                 let pixel = &mut self.pixels[y as usize * self.width + x as usize];
                 *pixel = if much >= 1.0 { colour } else { mix(*pixel, colour, much) };
             }
@@ -275,12 +358,12 @@ pub(super) fn size(panel: &Panel, scale: f32) -> [u32; 2] {
 }
 
 /// What is on `panel` without a ground under it: for each pixel its colour
-/// times how much of it is covered, and how much that is.
+/// times how much of it is covered, and how much that is. Lenses are left to the shader.
 pub(super) fn raster_clear(panel: &Panel, scale: f32) -> Vec<[u8; 4]> {
     let [width, height] = size(panel, scale).map(|v| v as usize);
     // Drawn over black and over white: what differs is what shines through.
     let [black, white] = [0, 255].map(|ground| {
-        let mut c = Canvas { width, height, pixels: vec![[ground; 3]; width * height] };
+        let mut c = Canvas { width, height, pixels: vec![[ground; 3]; width * height], discs: false };
         c.draw(&panel.items, scale);
         c.pixels
     });
@@ -291,7 +374,7 @@ pub(super) fn raster_clear(panel: &Panel, scale: f32) -> Vec<[u8; 4]> {
 /// Draws `panel`, `scale` pixels for a length of one.
 pub(super) fn raster(panel: &Panel, scale: f32) -> Picture {
     let [width, height] = size(panel, scale);
-    let mut c = Canvas { width: width as usize, height: height as usize, pixels: Vec::new() };
+    let mut c = Canvas { width: width as usize, height: height as usize, pixels: Vec::new(), discs: true };
     let (ground, over) = panel.items.split_at(panel.ground.min(panel.items.len()));
     if ground.is_empty() {
         c.pixels = back(width, height, panel.pictured);
@@ -385,7 +468,7 @@ mod tests {
         for (look, colour) in [(0.0, [252, 0, 0]), (0.5, [0, 252, 0]), (1.0, [0, 0, 252])] {
             let mut panel = Panel::new(40.0, 20.0);
             panel.fill([0.0, 0.0, 40.0, 20.0], Ink::Rgb([1, 1, 1]));
-            panel.items.push(Item::Art { at: [5.0, 5.0, 35.0, 15.0], art: art.clone(), look });
+            panel.items.push(Item::Art { at: [5.0, 5.0, 35.0, 15.0], art: art.clone(), look, round: 0.0 });
             let p = raster(&panel, 1.0);
             assert_eq!([at(&p, 5, 10), at(&p, 34, 10)], [colour; 2]);
             assert_eq!([at(&p, 4, 10), at(&p, 35, 10), at(&p, 20, 4), at(&p, 20, 15)], [[1, 1, 1]; 4]);
@@ -393,10 +476,47 @@ mod tests {
     }
 
     #[test]
+    fn round_corners_and_triangles() {
+        let white = (Ink::Rgb([255; 3]), 1.0);
+        for scale in [1.0, 2.0] {
+            let drawn = |form, radius| {
+                let mut panel = Panel::new(60.0, 40.0);
+                panel.fill([0.0, 0.0, 60.0, 40.0], Ink::Rgb([0; 3]));
+                panel.items.push(Item::Round { at: [10.0, 10.0, 40.0, 30.0], radius, form, paint: white });
+                raster(&panel, scale)
+            };
+            let lit = |p: &Picture, x: f32, y: f32| at(p, (x * scale) as u32, (y * scale) as u32)[1];
+            let p = drawn(Form::Box, 10.0);
+            assert!([(25.0, 20.0), (10.5, 20.0), (25.0, 10.5), (39.4, 20.0)].iter().all(|&(x, y)| lit(&p, x, y) > 240));
+            assert_eq!([lit(&p, 11.0, 11.0), lit(&p, 39.0, 29.0), lit(&p, 41.0, 20.0), lit(&p, 25.0, 9.0)], [0; 4], "cut corners");
+            assert_eq!(lit(&drawn(Form::Box, 0.0), 10.0, 10.0), 255, "square without a radius");
+            let (right, left) = (drawn(Form::Right, 2.0), drawn(Form::Left, 2.0));
+            assert_eq!([lit(&right, 12.0, 20.0), lit(&right, 12.5, 14.0), lit(&right, 34.0, 20.0)], [255; 3]);
+            assert_eq!([lit(&right, 34.0, 12.0), lit(&right, 10.0, 10.0), lit(&right, 39.5, 20.0)], [0; 3], "round, and nothing beside it");
+            for y in 0..right.height {
+                for x in 0..(50.0 * scale) as u32 {
+                    let other = at(&left, (50.0 * scale) as u32 - 1 - x, y);
+                    assert!(at(&right, x, y)[0].abs_diff(other[0]) < 3, "the same the other way round, at ({x}, {y})");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_picture_with_round_corners() {
+        let mut panel = Panel::new(40.0, 40.0);
+        panel.fill([0.0, 0.0, 40.0, 40.0], Ink::Rgb([0; 3]));
+        panel.items.push(Item::Art { at: [0.0, 0.0, 40.0, 40.0], art: Art::made(8, 8, [252; 3], |_| 255), look: 0.5, round: 8.0 });
+        let p = raster(&panel, 1.0);
+        assert_eq!([at(&p, 0, 0), at(&p, 39, 39)], [[0; 3]; 2]);
+        assert_eq!([at(&p, 20, 0), at(&p, 0, 20), at(&p, 5, 5)], [[252; 3]; 3]);
+    }
+
+    #[test]
     fn a_picture_made_smaller_is_the_mean_of_what_is_under_it() {
         let art = Art::of((0..64 * 64).map(|i| if (i + i / 64) % 2 == 0 { [0; 3] } else { [200; 3] }).collect(), 64);
         let mut panel = Panel::new(16.0, 16.0);
-        panel.items.push(Item::Art { at: [0.0, 0.0, 16.0, 16.0], art, look: 0.5 });
+        panel.items.push(Item::Art { at: [0.0, 0.0, 16.0, 16.0], art, look: 0.5, round: 0.0 });
         let p = raster(&panel, 1.0);
         assert!(p.pixels.iter().all(|c| *c == [100; 3]), "{:?}", &p.pixels[..4]);
     }

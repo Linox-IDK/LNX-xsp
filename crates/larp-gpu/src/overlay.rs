@@ -16,7 +16,7 @@
 //! on the recording threads.
 
 mod draw;
-pub use draw::{Align, Ink, Item, LEAN, Panel};
+pub use draw::{Align, Form, Ink, Item, LEAN, Panel};
 mod face;
 pub use face::{Face, cut, measure, wrap};
 mod font;

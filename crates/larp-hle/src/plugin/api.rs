@@ -113,6 +113,10 @@ pub struct Host {
     /// nothing to click on.
     pub show_low: extern "C" fn(panel: *const Panel, left: f32, bottom: f32),
     pub hide_low: extern "C" fn(),
+
+    // And later ([`Host::draws`]).
+    /// The highest [`Item::kind`] this layer draws.
+    pub kinds: u32,
 }
 
 pub const MOST_PICTURES: usize = 64;
@@ -143,7 +147,20 @@ impl Host {
     /// As [`Host::has_previews`].
     pub unsafe fn has_low(host: *const Host) -> bool {
         // SAFETY: the caller's.
-        unsafe { Host::reaches(host, std::mem::size_of::<Host>()) }
+        unsafe { Host::reaches(host, std::mem::offset_of!(Host, kinds)) }
+    }
+
+    /// Whether items of this kind are drawn. A layer from before
+    /// [`Host::kinds`] is not asked about more than [`TEXT`].
+    ///
+    /// # Safety
+    /// As [`Host::has_previews`].
+    pub unsafe fn draws(host: *const Host, kind: u32) -> bool {
+        // SAFETY: the caller's; the field is only read where it is.
+        unsafe {
+            kind <= TEXT
+                || Host::reaches(host, std::mem::size_of::<Host>()) && kind <= (*host).kinds
+        }
     }
 
     /// # Safety
@@ -226,26 +243,30 @@ pub struct Hot {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Item {
-    /// [`SLAB`], [`CUT`], [`PICTURE`], [`TEXT`] or [`GLASS`]; anything else is left out.
+    /// [`SLAB`] and the others; one the layer does not know is left out.
     pub kind: u32,
-    /// Slab, picture: left, top, right, bottom. Cut: from x, y to x, y. Text:
-    /// x, and y the middle of its capitals.
+    /// Slab, picture, round, lens: left, top, right, bottom. Cut: from x, y to
+    /// x, y. Text: x, and y the middle of its capitals.
     pub at: [f32; 4],
     /// Slab: how far right of `at` its top's left and right ends are.
     pub lean: [f32; 2],
     /// Slab: the colours at its left and right. The others: the first. A
     /// colour of the layer's set ([`WHITE`] and the others), or 0x01RRGGBB.
     pub ink: [u32; 2],
-    /// Slab: how much of each is laid on, 0 to 1.
+    /// Slab: how much of each is laid on, 0 to 1. Round, lens: the first.
     pub much: [f32; 2],
     /// Cut: its thickness. Text: its size. Picture: what part of its height,
-    /// from the top, is in the middle where not all fits.
+    /// from the top, is in the middle where not all fits. Round: the radius of
+    /// its corners.
     pub size: f32,
+    /// Text: more room between the letters. A picture that fills its box: the
+    /// radius of its corners (a layer without [`ROUND`] leaves them square).
     pub track: f32,
     pub text: Text,
     /// Text: [`NAME`] and the others.
     pub face: u32,
-    /// Text: 0 begins at x, 1 ends there, 2 has its middle there.
+    /// Text: 0 begins at x, 1 ends there, 2 has its middle there. Round: 0 is
+    /// a box, 1 a triangle that points right, 2 one that points left.
     pub align: u32,
     pub picture: u32,
     /// Picture: [`FILL`] or [`WHOLE`].
@@ -259,10 +280,15 @@ pub const CUT: u32 = 2;
 /// A picture in a box, its shape kept.
 pub const PICTURE: u32 = 3;
 pub const TEXT: u32 = 4;
-/// Nothing to draw: asks that the title's picture shows through the panel, blurred
-/// and dark, with round corners. Only for [`Host::show_low`]'s. A layer from before
-/// it leaves it out and draws the panel plain.
+/// Nothing to draw: asks that the title's picture shows through the panel as
+/// through glass with round corners. Only for [`Host::show_low`]'s. A layer from
+/// before it leaves it out and draws the panel plain.
 pub const GLASS: u32 = 5;
+/// A box or a triangle with round corners, of one colour.
+pub const ROUND: u32 = 6;
+/// A round piece of thicker glass on a panel of [`GLASS`], two at the most: it
+/// fills the box as far as a circle does. On a plain panel it is a disc of its colour.
+pub const LENS: u32 = 7;
 
 /// It fills the box, and what does not fit is cut.
 pub const FILL: u32 = 0;
@@ -293,8 +319,8 @@ const _: () = {
     use std::mem::{offset_of, size_of};
     assert!(size_of::<Text>() == 16 && size_of::<Hot>() == 20 && size_of::<Input>() == 12);
     assert!(size_of::<Plugin>() == 24 && offset_of!(Plugin, step) == 8);
-    assert!(size_of::<Host>() == 184 && offset_of!(Host, log) == 56);
-    assert!(offset_of!(Host, title_picture) == 120);
+    assert!(size_of::<Host>() == 192 && offset_of!(Host, log) == 56);
+    assert!(offset_of!(Host, title_picture) == 120 && offset_of!(Host, kinds) == 184);
     assert!(offset_of!(Host, replace_picture) == 160 && offset_of!(Host, show_low) == 168);
     assert!(size_of::<Panel>() == 48 && offset_of!(Panel, items) == 8);
     assert!(

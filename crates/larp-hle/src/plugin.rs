@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use larp_game::hooks::Function;
-use larp_gpu::overlay::{self, Align, Art, Face, Ink};
+use larp_gpu::overlay::{self, Align, Art, Face, Form, Ink};
 
 /// The plugin's file, in the `mods` folder beside the program.
 const FILE: &str = "Acheron.dll";
@@ -163,6 +163,7 @@ unsafe fn start(
         replace_picture,
         show_low,
         hide_low,
+        kinds: api::LENS,
     }));
     let mut plugin = api::Plugin::default();
     // SAFETY: the version is this one, so this is its signature.
@@ -491,6 +492,7 @@ unsafe fn of_plugin(panel: &api::Panel, pictures: &[(u32, Art)]) -> overlay::Pan
                     at,
                     art: art.clone(),
                     look: bound(item.size, 0.0, 1.0),
+                    round: bound(item.track, 0.0, LARGEST),
                 },
                 None => continue,
             },
@@ -504,6 +506,16 @@ unsafe fn of_plugin(panel: &api::Panel, pictures: &[(u32, Art)]) -> overlay::Pan
                 track: bound(item.track, 0.0, 100.0),
                 ink: ink(item.ink[0]),
                 align: [Align::Left, Align::Right, Align::Middle][item.align.min(2) as usize],
+            },
+            api::ROUND if at[2] > at[0] && at[3] > at[1] => overlay::Item::Round {
+                at,
+                radius: size,
+                form: [Form::Box, Form::Right, Form::Left][item.align.min(2) as usize],
+                paint: (ink(item.ink[0]), bound(item.much[0], 0.0, 1.0)),
+            },
+            api::LENS if at[2] > at[0] && at[3] > at[1] => overlay::Item::Lens {
+                at,
+                paint: (ink(item.ink[0]), bound(item.much[0], 0.0, 1.0)),
             },
             api::GLASS => {
                 p.glass = true;
@@ -619,14 +631,38 @@ mod tests {
     }
 
     #[test]
+    fn round_things_and_lenses() {
+        let mut square = item(api::ROUND);
+        square.align = 0;
+        let mut left = item(api::ROUND);
+        (left.align, left.much[0]) = (2, 0.5);
+        let p = panel(&[square, left, item(api::LENS)], 9);
+        let (at, whole) = ([10.0, 10.0, 50.0, 30.0], (Ink::Accent, 1.0));
+        let round = |form, paint| overlay::Item::Round {
+            at,
+            radius: 12.0,
+            form,
+            paint,
+        };
+        assert_eq!(p.items[0], round(Form::Box, whole));
+        assert_eq!(p.items[1], round(Form::Left, (Ink::Accent, 0.5)));
+        assert_eq!(p.items[2], overlay::Item::Lens { at, paint: whole });
+        assert_eq!(p.items.len(), 3);
+    }
+
+    #[test]
     fn numbers_that_make_no_sense_do_no_harm() {
         let mut bad = item(api::SLAB);
         bad.at = [f32::NAN, f32::INFINITY, 1e30, -1e30];
         let mut huge = item(api::TEXT);
         (huge.size, huge.track, huge.face, huge.align, huge.ink[0]) =
             (1e30, f32::NAN, 77, 77, u32::MAX);
-        let p = panel(&[bad, huge], 9);
-        assert_eq!(p.items.len(), 1);
+        let mut round = item(api::ROUND);
+        (round.at[2], round.size, round.much[0], round.align) = (1e30, 1e30, f32::NAN, 77);
+        let mut lens = item(api::LENS);
+        lens.at[3] = f32::NAN;
+        let p = panel(&[bad, huge, round, lens], 9);
+        assert_eq!(p.items.len(), 2);
         overlay::time_to_draw(&p, 1.0);
     }
 

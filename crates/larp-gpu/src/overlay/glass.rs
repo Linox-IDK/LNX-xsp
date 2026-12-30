@@ -1,21 +1,21 @@
 //! The glass look of the low panel ([`super::show_low`]), for a panel that
 //! asks for it ([`super::Panel::glass`]): the title's picture shows through
-//! it, blurred and darkened, its corners are round and its edge is a thin
-//! bright line. `LNX_GLASS_CARD=0` (or `LARP_GLASS_CARD=0`) gives the plain
+//! it. Near the edge it bends, as in a thick pane with round sides, and there
+//! its colours part a little; the corners are round and the edge is a thin
+//! glossy line. `LNX_GLASS_CARD=0` (or `LARP_GLASS_CARD=0`) gives the plain
 //! panel back.
 //!
 //! For each present, on the panel's own piece of the back buffer and nowhere
 //! else:
 //!
 //! 1. that piece is copied into a texture of ours (`behind`);
-//! 2. it is drawn a quarter as wide and as high into another (`small`), blurred
-//!    from left to right on the way;
-//! 3. the panel is drawn over the piece: `small` blurred from top to bottom,
-//!    darkened, what is on the panel, and the edge. Corners and edge are
-//!    worked out for each pixel; no picture of them is kept.
+//! 2. the panel is drawn over the piece: each pixel reads `behind` a little
+//!    off its own place, and what is on the panel goes over that. Corners,
+//!    edge and lenses ([`super::Item::Lens`]) are worked out for each pixel;
+//!    no picture of them is kept.
 //!
-//! The two textures are made when the panel comes up and let go when it goes.
-//! If anything cannot be made, the panel is drawn plain, as before.
+//! The texture is made when the panel comes up and let go when it goes. If
+//! anything cannot be made, the panel is drawn plain, as before.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -25,42 +25,61 @@ use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::core::Interface;
 
-use super::{Panel, Texel, draw, shade};
+use super::{Item, Panel, Texel, draw, shade};
 
 // ---------------------------------------------------------------------------
 // The look. These are the numbers to change. Lengths are for a screen of 1080
 // rows and grow with it (twice as long at 4K).
 // ---------------------------------------------------------------------------
 
-/// How blurred the game is behind the panel. 0 is sharp, 4 a little, 9 soft,
-/// 20 only patches of colour. More than 24 is the same as 24.
-const BLUR_AMOUNT: f32 = 9.0;
+/// How blurred the game is behind the panel. 0 is sharp, 1 clear glass, 4 a
+/// little frosted. Above about 8 it looks like many pictures, not like a blur.
+const BLUR_AMOUNT: f32 = 1.2;
 
 /// How dark the glass is, 0 to 1: 0 is clear glass, 1 the plain dark panel.
-/// Below about 0.6 the small grey text is hard to read over a bright sky.
-const TINT_DARKNESS: f32 = 0.70;
+/// Less is prettier; below about 0.3 white text is hard to read over a bright sky.
+const TINT_DARKNESS: f32 = 0.38;
+
+/// How dark the soft shadow around text and marks is, 0 to 1. It keeps them
+/// readable on clear glass. 0 is no shadow.
+const TEXT_SHADOW: f32 = 0.65;
 
 /// How round the corners are: the radius of the circle in each. 0 is square.
-/// The panel is 96 high, so 48 makes its ends half circles.
-const CORNER_RADIUS: f32 = 20.0;
+const CORNER_RADIUS: f32 = 22.0;
 
-/// How bright the edge is where the light falls on it, 0 to 1. 0 is no edge.
-const EDGE_BRIGHTNESS: f32 = 0.45;
+/// How bright the glossy edge is at the top and the bottom, 0 to 1 (the sides
+/// have less). 0 is no edge.
+const EDGE_BRIGHTNESS: f32 = 0.80;
 
 /// How wide the edge is. It is never thinner than one pixel of the screen.
 const EDGE_WIDTH: f32 = 1.0;
 
+/// How far the picture is bent at the very edge: so far inside is what is seen
+/// there. 0 is flat glass, 20 a little, 60 a lot.
+const REFRACTION: f32 = 46.0;
+
+/// How far in from the edge the bending reaches. It is strong at the edge and
+/// fades to nothing here.
+const REFRACTION_WIDTH: f32 = 34.0;
+
+/// How far red and blue part where the picture bends: the rainbow. 0 is none,
+/// 0.1 a hint, 0.5 a lot.
+const COLOUR_SPLIT: f32 = 0.30;
+
+/// How strongly the round pieces (the knob, and the one behind pause) bend
+/// what is behind them. 0 is not at all, 1 a lot.
+const LENS_BENDING: f32 = 0.55;
+
+/// How much lighter than the rest of the glass they are, 0 to 1.
+const LENS_LIGHT: f32 = 0.09;
+
 // ---------------------------------------------------------------------------
 
-/// `small` is this many times narrower and lower than the panel. The shader
-/// goes by it (`SHRINK`).
-const SHRINK: u32 = 4;
-/// Ten bits a colour in four bytes: display values, whatever the output is.
-const SMALL: DXGI_FORMAT = DXGI_FORMAT_R10G10B10A2_UNORM;
+/// So many lenses at the most, as in the shader.
+const LENSES: usize = 2;
 
 const SOURCE: &str = r#"
-static const float SHRINK = 4.0;
-Texture2D<float4> under : register(t0); // `behind` for `shrink`, `small` for `card`
+Texture2D<float4> behind : register(t0);
 ByteAddressBuffer content : register(t1); // the panel's own pixels: colour times cover, cover
 SamplerState smooth_ : register(s0);
 cbuffer Look : register(b0) {
@@ -71,9 +90,17 @@ cbuffer Look : register(b0) {
     float radius;
     float edge_bright;
     float edge_width;
-    float sigma;       // of the blur, in pixels of `small`
-    uint kind;         // the back buffer: 0 display values, 1 HDR10, 2 linear
+    float blur;        // in pixels, as every length here
+    float refraction;
+    float refraction_width;
+    float split;
+    float text_shadow;
+    float lens_bend;
+    float lens_light;
+    float unit;        // a length of one
     float paper_white; // nits
+    float4 lens[2];    // middle, radius (0: none)
+    uint kind;         // the back buffer: 0 display values, 1 HDR10, 2 linear
 };
 float4 corner(uint i : SV_VertexID) : SV_Position {
     float2 uv = float2(float(i & 1), float(i >> 1)) * 2.0;
@@ -109,62 +136,96 @@ float3 encoded(float3 c) {
     if (kind == 2) return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
     return c;
 }
-float weight(int i) { return exp(-0.5 * float(i * i) / max(sigma * sigma, 1e-4)); }
-int reach() { return clamp(int(ceil(sigma * 2.5)), 0, 32); }
 
-// One pixel of `small`: the 16 of `behind` it stands for (four reads between
-// four pixels each), and its neighbours' to the left and right.
-float4 shrink(float4 p : SV_Position) : SV_Target {
-    int n = reach();
-    float3 sum = 0.0;
-    float all = 0.0;
-    [loop] for (int i = -n; i <= n; ++i) {
-        float2 middle = (p.xy + float2(i, 0.0)) * SHRINK;
-        float3 c = 0.0;
-        [unroll] for (int k = 0; k < 4; ++k) {
-            float2 t = middle + float2(k & 1 ? 1.0 : -1.0, k & 2 ? 1.0 : -1.0);
-            t = clamp(t, 0.5, size - 0.5);
-            c += decoded(under.SampleLevel(smooth_, t / size, 0).rgb);
-        }
-        sum += c * 0.25 * weight(i);
-        all += weight(i);
+// How far `q` is inside the panel if its corners have the radius `r`, and which way out is.
+float inside_of(float2 q, float r, out float2 outward) {
+    float2 half_size = size * 0.5;
+    r = min(r, min(half_size.x, half_size.y));
+    float2 from = q - half_size;
+    float2 d = abs(from) - (half_size - r);
+    float2 beyond = max(d, 0.0);
+    outward = d.x > 0.0 && d.y > 0.0 ? beyond / max(length(beyond), 1e-4) : (d.x > d.y ? float2(1, 0) : float2(0, 1));
+    outward *= float2(from.x < 0.0 ? -1.0 : 1.0, from.y < 0.0 ? -1.0 : 1.0);
+    return r - length(beyond) - min(max(d.x, d.y), 0.0);
+}
+// The side of a pane is round: 0 where it is flat, 1 at the very edge.
+float bevel(float t) {
+    t = saturate(t);
+    return 1.0 - sqrt(1.0 - t * t);
+}
+
+// What is seen at `q` through glass that bends by `bend`: red by less and blue
+// by more. The reads lie along that way, and around it for the blur.
+float3 through(float2 q, float2 bend) {
+    static const int READS = 18;
+    float3 sum = 0.0, all = 0.0;
+    [loop] for (int i = 0; i < READS; ++i) {
+        float s = (float(i) + 0.5) / float(READS) * 2.0 - 1.0; // from red to blue
+        float3 w = saturate(1.0 - 1.5 * abs(s - float3(-0.66, 0.0, 0.66)));
+        float2 around = float2(cos(float(i) * 2.39996), sin(float(i) * 2.39996)) * sqrt(frac(float(i) * 0.618034 + 0.5));
+        float2 t = clamp(q + bend * (1.0 + split * s) + around * blur, 0.5, size - 0.5);
+        sum += decoded(behind.SampleLevel(smooth_, t / size, 0).rgb) * w;
+        all += w;
     }
-    return float4(sum / all, 1.0);
+    return sum / all;
+}
+
+float4 content_at(int2 p) {
+    p = clamp(p, 0, int2(size) - 1);
+    uint word = content.Load(uint(p.y * int(size.x) + p.x) * 4);
+    return float4(word & 255, (word >> 8) & 255, (word >> 16) & 255, word >> 24) / 255.0;
+}
+// Between pixels too: a lens moves what is on the panel by parts of one.
+float4 content_near(float2 q) {
+    float2 p = q - 0.5;
+    int2 i = int2(floor(p));
+    float2 f = p - floor(p);
+    return lerp(lerp(content_at(i), content_at(i + int2(1, 0)), f.x),
+                lerp(content_at(i + int2(0, 1)), content_at(i + 1), f.x), f.y);
 }
 
 float4 card(float4 p : SV_Position) : SV_Target {
     float2 q = p.xy - at;
-    uint w, h;
-    under.GetDimensions(w, h);
-    int n = reach();
-    float3 glass = 0.0;
-    float all = 0.0;
-    [loop] for (int i = -n; i <= n; ++i) {
-        glass += under.SampleLevel(smooth_, (q / SHRINK + float2(0.0, i)) / float2(w, h), 0).rgb * weight(i);
-        all += weight(i);
+    float2 outward, side;
+    float inside = inside_of(q, radius, outward);
+    // The bending goes round the corners in a wider curve, or it would have creases there.
+    float deep = inside_of(q, max(radius, refraction_width), side);
+    float2 bend = -side * refraction * bevel(1.0 - deep / max(refraction_width, 1e-3));
+
+    // Lenses: what is on the panel bends in them too.
+    float2 moved = 0.0;
+    float in_lens = 0.0, rim = 0.0;
+    [unroll] for (int n = 0; n < 2; ++n) {
+        float r = lens[n].z;
+        float2 from = q - lens[n].xy;
+        float away = length(from);
+        if (r > 0.0 && away < r + 0.5) {
+            float2 way = from / max(away, 1e-4);
+            moved = way * r * lens_bend * bevel(away / r);
+            in_lens = saturate(r - away + 0.5);
+            // Bright at its top and its bottom.
+            rim = saturate(edge_width + 0.5 - abs(r - away - 0.5 * edge_width)) * (0.10 + 0.90 * way.y * way.y);
+        }
     }
-    glass = lerp(glass / all, tint, darkness);
+    float3 c = lerp(through(q, bend + moved), tint, darkness);
 
-    uint2 texel = min(uint2(q), uint2(size) - 1);
-    uint word = content.Load((texel.y * uint(size.x) + texel.x) * 4);
-    float4 on = float4(word & 255, (word >> 8) & 255, (word >> 16) & 255, word >> 24) / 255.0;
-    float3 c = on.rgb + glass * (1.0 - on.a);
+    // The shadow of what is on the panel.
+    float dark = 0.0;
+    [unroll] for (int k = 0; k < 12; ++k) {
+        float far = (k & 1 ? 2.0 : 4.0) * unit;
+        float turn = float(k) * 0.5236;
+        dark += content_at(int2(q + moved + float2(cos(turn), sin(turn)) * far)).a;
+    }
+    c *= 1.0 - text_shadow * smoothstep(0.0, 0.6, dark / 12.0);
+    c = lerp(c, 1.0, lens_light * in_lens);
 
-    // How far inside the round-cornered shape this pixel is, and which way out is.
-    float2 half_size = size * 0.5;
-    float2 from = q - half_size;
-    float2 d = abs(from) - (half_size - radius);
-    float2 beyond = max(d, 0.0);
-    float inside = radius - length(beyond) - min(max(d.x, d.y), 0.0);
-    float2 outward = d.x > 0.0 && d.y > 0.0 ? beyond / max(length(beyond), 1e-4) : (d.x > d.y ? float2(1, 0) : float2(0, 1));
-    outward *= float2(from.x < 0.0 ? -1.0 : 1.0, from.y < 0.0 ? -1.0 : 1.0);
+    float4 on = any(moved != 0.0) ? content_near(q + moved) : content_at(int2(q));
+    c = on.rgb + c * (1.0 - on.a);
 
-    // The light comes from above, a little from the left; the glass lets some of it out below.
-    float facing = dot(outward, normalize(float2(-0.45, -1.0)));
-    float lit = 0.25 + 0.75 * (facing > 0.0 ? facing * facing : 0.5 * facing * facing);
+    // The edge: the light falls on it from above, and some comes out below.
+    float lit = 0.22 + 0.78 * outward.y * outward.y * (outward.y < 0.0 ? 1.0 : 0.8);
     float line_ = saturate(edge_width + 0.5 - inside);
-    c = lerp(c, 1.0, edge_bright * lit * line_);
-
+    c = lerp(c, 1.0, edge_bright * max(lit * line_, rim));
     return float4(encoded(c), saturate(inside + 0.5));
 }
 "#;
@@ -180,17 +241,33 @@ struct Look {
     radius: f32,
     edge_bright: f32,
     edge_width: f32,
-    sigma: f32,
-    kind: u32,
+    blur: f32,
+    refraction: f32,
+    refraction_width: f32,
+    split: f32,
+    text_shadow: f32,
+    lens_bend: f32,
+    lens_light: f32,
+    unit: f32,
     paper_white: f32,
+    lens: [[f32; 4]; LENSES],
+    kind: u32,
 }
 
 const LOOK_WORDS: u32 = (size_of::<Look>() / 4) as u32;
 
 impl Look {
-    /// The look of a panel of `size` pixels at `scale`, over a back buffer of `texel`s.
-    fn new(size: [u32; 2], at: [u32; 2], scale: f32, texel: Texel, hdr: Option<f32>) -> Look {
-        let size = size.map(|v| v as f32);
+    /// The look of `panel` at `scale`, over a back buffer of `texel`s.
+    fn new(panel: &Panel, at: [u32; 2], scale: f32, texel: Texel, hdr: Option<f32>) -> Look {
+        let size = draw::size(panel, scale).map(|v| v as f32);
+        let mut lens = [[0.0; 4]; LENSES];
+        let lenses = panel.items.iter().filter_map(|i| match i {
+            Item::Lens { at, .. } => Some(draw::circle(*at).map(|v| v * scale)),
+            _ => None,
+        });
+        for (to, [x, y, r]) in lens.iter_mut().zip(lenses) {
+            *to = [x, y, r, 0.0];
+        }
         Look {
             size,
             at: at.map(|v| v as f32),
@@ -199,13 +276,21 @@ impl Look {
             radius: (CORNER_RADIUS * scale).clamp(0.0, size[0].min(size[1]) / 2.0),
             edge_bright: EDGE_BRIGHTNESS.clamp(0.0, 1.0),
             edge_width: (EDGE_WIDTH * scale).max(1.0),
-            sigma: (BLUR_AMOUNT.clamp(0.0, 24.0) * scale / SHRINK as f32).min(12.8),
+            blur: BLUR_AMOUNT.max(0.0) * scale,
+            refraction: REFRACTION.max(0.0) * scale,
+            refraction_width: REFRACTION_WIDTH.max(0.0) * scale,
+            split: COLOUR_SPLIT.clamp(0.0, 1.0),
+            text_shadow: TEXT_SHADOW.clamp(0.0, 1.0),
+            lens_bend: LENS_BENDING.clamp(0.0, 2.0),
+            lens_light: LENS_LIGHT.clamp(0.0, 1.0),
+            unit: scale,
+            paper_white: hdr.unwrap_or(80.0).max(1.0),
+            lens,
             kind: match texel {
                 Texel::Rgba16f => 2,
                 Texel::Rgb10a2 if hdr.is_some() => 1,
                 _ => 0,
             },
-            paper_white: hdr.unwrap_or(80.0).max(1.0),
         }
     }
 }
@@ -238,7 +323,6 @@ fn failed(what: &str, error: Option<windows::core::Error>) {
 struct Pass {
     format: DXGI_FORMAT,
     root: ID3D12RootSignature,
-    shrink: ID3D12PipelineState,
     card: ID3D12PipelineState,
 }
 
@@ -293,14 +377,14 @@ impl Pass {
             device.CreateRootSignature(0, std::slice::from_raw_parts(blob.GetBufferPointer().cast::<u8>(), blob.GetBufferSize()))?
         };
         let corner = crate::host::compile(SOURCE, s!("corner"), s!("vs_5_1"))?;
-        let pipeline = |entry, format, blend: bool| {
-            let pixel = crate::host::compile(SOURCE, entry, s!("ps_5_1"))?;
+        let card = {
+            let pixel = crate::host::compile(SOURCE, s!("card"), s!("ps_5_1"))?;
             let code = |bytes: &[u8]| D3D12_SHADER_BYTECODE { pShaderBytecode: bytes.as_ptr().cast(), BytecodeLength: bytes.len() };
             let mut blending = D3D12_BLEND_DESC::default();
             // The cover is only for the corners; the target's own alpha stays.
             let write = D3D12_COLOR_WRITE_ENABLE_RED.0 | D3D12_COLOR_WRITE_ENABLE_GREEN.0 | D3D12_COLOR_WRITE_ENABLE_BLUE.0;
             blending.RenderTarget[0] = D3D12_RENDER_TARGET_BLEND_DESC {
-                BlendEnable: blend.into(),
+                BlendEnable: true.into(),
                 SrcBlend: D3D12_BLEND_SRC_ALPHA,
                 DestBlend: D3D12_BLEND_INV_SRC_ALPHA,
                 BlendOp: D3D12_BLEND_OP_ADD,
@@ -333,12 +417,10 @@ impl Pass {
                     RTVFormats: targets,
                     SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
                     ..Default::default()
-                })
+                })?
             }
         };
-        let shrink = pipeline(s!("shrink"), SMALL, false)?;
-        let card = pipeline(s!("card"), format, true)?;
-        Ok(Pass { format, root, shrink, card })
+        Ok(Pass { format, root, card })
     }
 }
 
@@ -367,26 +449,20 @@ fn pass(device: &ID3D12Device, format: DXGI_FORMAT) -> Option<Arc<Pass>> {
     kept.1.clone()
 }
 
-/// The textures for a panel of one size over one back buffer format, and the
-/// views of them.
+/// The texture for a panel of one size over one back buffer format, and the views.
 struct Textures {
     size: [u32; 2],
     format: DXGI_FORMAT,
     behind: ID3D12Resource,
-    small: ID3D12Resource,
-    /// How the shader reads the two: `behind`, then `small`.
-    views: ID3D12DescriptorHeap,
-    /// How they are drawn into: the back buffer (written anew each time), then `small`.
-    targets: ID3D12DescriptorHeap,
+    /// How the shader reads it.
+    view: ID3D12DescriptorHeap,
+    /// How the back buffer is drawn into: written anew each time.
+    target: ID3D12DescriptorHeap,
 }
 
-fn small_size(size: [u32; 2]) -> [u32; 2] {
-    size.map(|v| v.div_ceil(SHRINK).max(1))
-}
-
-/// The descriptions of `behind` and `small`.
-fn descriptions(size: [u32; 2], format: DXGI_FORMAT) -> [D3D12_RESOURCE_DESC; 2] {
-    let of = |[width, height]: [u32; 2], format, flags| D3D12_RESOURCE_DESC {
+/// The description of `behind`.
+fn description([width, height]: [u32; 2], format: DXGI_FORMAT) -> D3D12_RESOURCE_DESC {
+    D3D12_RESOURCE_DESC {
         Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
         Width: u64::from(width),
         Height: height,
@@ -394,62 +470,47 @@ fn descriptions(size: [u32; 2], format: DXGI_FORMAT) -> [D3D12_RESOURCE_DESC; 2]
         MipLevels: 1,
         Format: format,
         SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
-        Flags: flags,
         ..Default::default()
-    };
-    [of(size, format, D3D12_RESOURCE_FLAG_NONE), of(small_size(size), SMALL, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET)]
+    }
 }
 
-/// The video memory the two textures take.
+/// The video memory it takes.
 fn video_memory(device: &ID3D12Device, size: [u32; 2], format: DXGI_FORMAT) -> u64 {
     // SAFETY: a plain query.
-    descriptions(size, format).iter().map(|d| unsafe { device.GetResourceAllocationInfo(0, std::slice::from_ref(d)) }.SizeInBytes).sum()
+    unsafe { device.GetResourceAllocationInfo(0, &[description(size, format)]) }.SizeInBytes
 }
 
 impl Textures {
     fn new(device: &ID3D12Device, size: [u32; 2], format: DXGI_FORMAT) -> windows::core::Result<Textures> {
-        let make = |desc: &D3D12_RESOURCE_DESC, state| {
-            let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() };
-            let mut made: Option<ID3D12Resource> = None;
-            // SAFETY: plain creation of a texture.
-            unsafe { device.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, desc, state, None, &mut made)? };
-            let made = made.ok_or_else(windows::core::Error::empty)?;
-            crate::hostmem::committed(crate::hostmem::Pool::Sharpen, &heap, &made);
-            windows::core::Result::Ok(made)
-        };
-        let [behind, small] = descriptions(size, format);
-        // The states they are in between two frames.
-        let behind = make(&behind, D3D12_RESOURCE_STATE_COPY_DEST)?;
-        let small = make(&small, D3D12_RESOURCE_STATE_RENDER_TARGET)?;
-        // SAFETY: plain creations; each view is written into its slot of a heap of ours of two.
+        let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() };
+        let mut made: Option<ID3D12Resource> = None;
+        // In the state it is in between two frames.
+        // SAFETY: plain creation of a texture.
         unsafe {
-            let views: ID3D12DescriptorHeap = device.CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
-                Type: D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
-                NumDescriptors: 2,
-                Flags: D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
-                NodeMask: 0,
-            })?;
-            let targets: ID3D12DescriptorHeap = device.CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
-                Type: D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
-                NumDescriptors: 2,
-                Flags: D3D12_DESCRIPTOR_HEAP_FLAG_NONE,
-                NodeMask: 0,
-            })?;
-            for (n, texture) in [&behind, &small].into_iter().enumerate() {
-                let at = slot(device, &views, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, n);
-                device.CreateShaderResourceView(texture, None, at);
-                crate::shows::wrote(at, Some(texture), "as the glass panel's view");
-            }
-            device.CreateRenderTargetView(&small, None, slot(device, &targets, D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 1));
-            Ok(Textures { size, format, behind, small, views, targets })
+            device.CreateCommittedResource(
+                &heap,
+                D3D12_HEAP_FLAG_NONE,
+                &description(size, format),
+                D3D12_RESOURCE_STATE_COPY_DEST,
+                None,
+                &mut made,
+            )?
+        };
+        let behind = made.ok_or_else(windows::core::Error::empty)?;
+        crate::hostmem::committed(crate::hostmem::Pool::Sharpen, &heap, &behind);
+        let heap_of = |kind, flags| D3D12_DESCRIPTOR_HEAP_DESC { Type: kind, NumDescriptors: 1, Flags: flags, NodeMask: 0 };
+        // SAFETY: plain creations; the view is written into the one slot of a heap of ours.
+        unsafe {
+            let view: ID3D12DescriptorHeap =
+                device.CreateDescriptorHeap(&heap_of(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE))?;
+            let target: ID3D12DescriptorHeap =
+                device.CreateDescriptorHeap(&heap_of(D3D12_DESCRIPTOR_HEAP_TYPE_RTV, D3D12_DESCRIPTOR_HEAP_FLAG_NONE))?;
+            let at = view.GetCPUDescriptorHandleForHeapStart();
+            device.CreateShaderResourceView(&behind, None, at);
+            crate::shows::wrote(at, Some(&behind), "as the glass panel's view");
+            Ok(Textures { size, format, behind, view, target })
         }
     }
-}
-
-/// The CPU handle of slot `n` of a heap of `kind`.
-fn slot(device: &ID3D12Device, heap: &ID3D12DescriptorHeap, kind: D3D12_DESCRIPTOR_HEAP_TYPE, n: usize) -> D3D12_CPU_DESCRIPTOR_HANDLE {
-    // SAFETY: plain queries.
-    unsafe { D3D12_CPU_DESCRIPTOR_HANDLE { ptr: heap.GetCPUDescriptorHandleForHeapStart().ptr + n * device.GetDescriptorHandleIncrementSize(kind) as usize } }
 }
 
 /// What a glass panel has while it shows.
@@ -526,15 +587,15 @@ pub(super) fn record(
     }
     let card = kept.as_ref()?;
     let hdr = (texel == Texel::Rgb10a2 && crate::hdr::hdr_active()).then(crate::hdr::paper_white);
-    let look = Look::new(size, [x, y], scale, texel, hdr);
+    let look = Look::new(panel, [x, y], scale, texel, hdr);
     draw_card(&host.device, list, &pass, &card.textures, &card.content, back, &look);
     let t = &card.textures;
     // (A cast to what they all are cannot fail.)
-    let keep = [t.behind.cast(), t.small.cast(), t.views.cast(), t.targets.cast(), card.content.cast()];
+    let keep = [t.behind.cast(), t.view.cast(), t.target.cast(), card.content.cast()];
     Some(keep.into_iter().flatten().collect())
 }
 
-/// Records the three steps. `look.at` and `look.size` are inside `back`, which
+/// Records the two steps. `look.at` and `look.size` are inside `back`, which
 /// is a copy destination before and after.
 fn draw_card(
     device: &ID3D12Device,
@@ -552,7 +613,6 @@ fn draw_card(
     const DRAW: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_RENDER_TARGET;
     let [width, height] = textures.size;
     let [x, y] = look.at.map(|v| v as u32);
-    let [small_w, small_h] = small_size(textures.size);
     let whole = |resource: &ID3D12Resource| D3D12_TEXTURE_COPY_LOCATION {
         // SAFETY: a borrowed pointer the location never releases.
         pResource: unsafe { std::mem::transmute_copy(resource) },
@@ -563,45 +623,34 @@ fn draw_card(
     // caller keeps until the list has run; the boxes are inside them. A render
     // target view is read as it is set, so its slot can be written each time.
     unsafe {
-        let draw = |pipeline: &ID3D12PipelineState, target: usize, view: usize, [x, y, w, h]: [u32; 4]| {
-            let step = device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV) as usize;
-            let start = textures.views.GetGPUDescriptorHandleForHeapStart().ptr;
-            list.SetPipelineState(pipeline);
-            list.SetGraphicsRootDescriptorTable(0, D3D12_GPU_DESCRIPTOR_HANDLE { ptr: start + (view * step) as u64 });
-            let target = slot(device, &textures.targets, D3D12_DESCRIPTOR_HEAP_TYPE_RTV, target);
-            list.OMSetRenderTargets(1, Some(&target), false, None);
-            list.RSSetViewports(&[D3D12_VIEWPORT {
-                TopLeftX: x as f32,
-                TopLeftY: y as f32,
-                Width: w as f32,
-                Height: h as f32,
-                MinDepth: 0.0,
-                MaxDepth: 1.0,
-            }]);
-            list.RSSetScissorRects(&[RECT { left: x as i32, top: y as i32, right: (x + w) as i32, bottom: (y + h) as i32 }]);
-            list.DrawInstanced(3, 1, 0, 0);
-        };
-        device.CreateRenderTargetView(back, None, slot(device, &textures.targets, D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 0));
+        let target = textures.target.GetCPUDescriptorHandleForHeapStart();
+        device.CreateRenderTargetView(back, None, target);
 
         list.ResourceBarrier(&[change(back, COPY_TO, COPY_FROM)]);
         let part = D3D12_BOX { left: x, top: y, front: 0, right: x + width, bottom: y + height, back: 1 };
         list.CopyTextureRegion(&whole(&textures.behind), 0, 0, 0, &whole(back), Some(&part));
         list.ResourceBarrier(&[change(&textures.behind, COPY_TO, READ), change(back, COPY_FROM, DRAW)]);
 
-        list.SetDescriptorHeaps(&[Some(textures.views.clone())]);
+        list.SetDescriptorHeaps(&[Some(textures.view.clone())]);
         list.SetGraphicsRootSignature(&pass.root);
+        list.SetPipelineState(&pass.card);
+        list.SetGraphicsRootDescriptorTable(0, textures.view.GetGPUDescriptorHandleForHeapStart());
         list.SetGraphicsRoot32BitConstants(1, LOOK_WORDS, std::ptr::from_ref(look).cast(), 0);
         list.SetGraphicsRootShaderResourceView(2, content.GetGPUVirtualAddress());
         list.IASetPrimitiveTopology(windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        draw(&pass.shrink, 1, 0, [0, 0, small_w, small_h]);
-        list.ResourceBarrier(&[change(&textures.small, DRAW, READ)]);
-        draw(&pass.card, 0, 1, [x, y, width, height]);
+        list.OMSetRenderTargets(1, Some(&target), false, None);
+        list.RSSetViewports(&[D3D12_VIEWPORT {
+            TopLeftX: x as f32,
+            TopLeftY: y as f32,
+            Width: width as f32,
+            Height: height as f32,
+            MinDepth: 0.0,
+            MaxDepth: 1.0,
+        }]);
+        list.RSSetScissorRects(&[RECT { left: x as i32, top: y as i32, right: (x + width) as i32, bottom: (y + height) as i32 }]);
+        list.DrawInstanced(3, 1, 0, 0);
 
-        list.ResourceBarrier(&[
-            change(back, DRAW, COPY_TO),
-            change(&textures.behind, READ, COPY_TO),
-            change(&textures.small, READ, DRAW),
-        ]);
+        list.ResourceBarrier(&[change(back, DRAW, COPY_TO), change(&textures.behind, READ, COPY_TO)]);
     }
 }
 
