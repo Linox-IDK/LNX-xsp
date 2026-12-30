@@ -518,6 +518,7 @@ mod sampler {
             let text = tr("{} now, {} queued").replacen("{}", &making.to_string(), 1).replacen("{}", &grouped(waiting.saturating_sub(making)), 1);
             s.line("compiling", text, Ink::Wait);
         }
+        
 
         s.part("Memory");
         s.line("RAM (commit)", format!("{:.1} GB", gb(f.commit)), Ink::White);
@@ -526,6 +527,8 @@ mod sampler {
             // Used, then what the layer aims for and what Windows gives the game.
             s.line("VRAM used", format!("{:.1} GB", gb(used)), over(used, budget));
             s.line("aim / budget", format!("{:.1} / {:.1} GB", gb(target), gb(budget)), Ink::Dim);
+            if let Some(idle) = crate::vramfull::idle_summary() {
+                s.line("Idle memory", size(idle.idle_30s_bytes), Ink::White);}
             memory(&mut s, budget, used, &f.pools);
             if shared >= 1 << 29 {
                 s.line("shared", format!("{:.1} / {:.1} GB", gb(shared), gb(shared_budget)), over(shared, shared_budget));
