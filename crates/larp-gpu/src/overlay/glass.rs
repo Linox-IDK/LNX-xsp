@@ -12,7 +12,8 @@
 //! 2. the panel is drawn over the piece: each pixel reads `behind` a little
 //!    off its own place, and what is on the panel goes over that. Corners,
 //!    edge and lenses ([`super::Item::Lens`]) are worked out for each pixel;
-//!    no picture of them is kept.
+//!    no picture of them is kept. A pixel is the mean of many places inside it,
+//!    more of them where the picture is bent, so that nothing there has steps.
 //!
 //! The texture is made when the panel comes up and let go when it goes. If
 //! anything cannot be made, the panel is drawn plain, as before.
@@ -33,8 +34,8 @@ use super::{Item, Panel, Texel, draw, shade};
 // ---------------------------------------------------------------------------
 
 /// How blurred the game is behind the panel. 0 is sharp, 1 clear glass, 4 a
-/// little frosted. Above about 8 it looks like many pictures, not like a blur.
-const BLUR_AMOUNT: f32 = 1.2;
+/// little frosted. Above about 6 it becomes grainy.
+const BLUR_AMOUNT: f32 = 0.7;
 
 /// How dark the glass is, 0 to 1: 0 is clear glass, 1 the plain dark panel.
 /// Less is prettier; below about 0.3 white text is hard to read over a bright sky.
@@ -43,6 +44,9 @@ const TINT_DARKNESS: f32 = 0.38;
 /// How dark the soft shadow around text and marks is, 0 to 1. It keeps them
 /// readable on clear glass. 0 is no shadow.
 const TEXT_SHADOW: f32 = 0.65;
+
+/// How soft that shadow is: how far it reaches is about twice this.
+const SHADOW_SOFTNESS: f32 = 2.4;
 
 /// How round the corners are: the radius of the circle in each. 0 is square.
 const CORNER_RADIUS: f32 = 22.0;
@@ -80,7 +84,7 @@ const LENSES: usize = 2;
 
 const SOURCE: &str = r#"
 Texture2D<float4> behind : register(t0);
-ByteAddressBuffer content : register(t1); // the panel's own pixels: colour times cover, cover
+ByteAddressBuffer content : register(t1); // the panel's own pixels: colour times cover, cover; then its shadow (`draw::shadow`)
 SamplerState smooth_ : register(s0);
 cbuffer Look : register(b0) {
     float2 size;       // the panel's, in pixels
@@ -148,22 +152,45 @@ float inside_of(float2 q, float r, out float2 outward) {
     outward *= float2(from.x < 0.0 ? -1.0 : 1.0, from.y < 0.0 ? -1.0 : 1.0);
     return r - length(beyond) - min(max(d.x, d.y), 0.0);
 }
-// The side of a pane is round: 0 where it is flat, 1 at the very edge.
+// The side of a pane is round: 0 where it is flat, 1 at the very edge. (Not a
+// circle's side: that is so steep at the edge that all of the picture would lie
+// in the last pixels.)
 float bevel(float t) {
     t = saturate(t);
-    return 1.0 - sqrt(1.0 - t * t);
+    return t * t * t;
+}
+// From `q` to the place that is seen there: by the edge of the panel, and by the lenses alone.
+float2 bend_at(float2 q, out float2 by_lens) {
+    float2 side;
+    // Round the corners in a wider curve than theirs, or there would be creases.
+    float deep = inside_of(q, max(radius, refraction_width), side);
+    by_lens = 0.0;
+    [unroll] for (int n = 0; n < 2; ++n) {
+        float2 from = q - lens[n].xy;
+        float away = length(from);
+        if (away < lens[n].z) by_lens = from / max(away, 1e-4) * lens[n].z * lens_bend * bevel(away / lens[n].z);
+    }
+    return by_lens - side * refraction * bevel(1.0 - deep / max(refraction_width, 1e-3));
 }
 
-// What is seen at `q` through glass that bends by `bend`: red by less and blue
-// by more. The reads lie along that way, and around it for the blur.
-float3 through(float2 q, float2 bend) {
-    static const int READS = 18;
+// Places around the middle, more of them near it: 0 to 1 becomes -1 to 1.
+float2 tent(float2 u) { return u < 0.5 ? sqrt(2.0 * u) - 1.0 : 1.0 - sqrt(2.0 - 2.0 * u); }
+
+// What is seen at `q` through the glass: red bent by less and blue by more.
+// Each read is of another place in the pixel (or around it, for the blur), with
+// the bending of that place, and of another colour between red and blue.
+float3 through(float2 q) {
+    float2 unused;
+    float apart = length(bend_at(q, unused)) * split; // from green to red, and to blue
+    int reads = clamp(int(apart * 2.5), 16, 48);
+    float parted = smoothstep(0.0, 1.5, apart);
+    float around = max(blur * 1.8, 0.75);
     float3 sum = 0.0, all = 0.0;
-    [loop] for (int i = 0; i < READS; ++i) {
-        float s = (float(i) + 0.5) / float(READS) * 2.0 - 1.0; // from red to blue
-        float3 w = saturate(1.0 - 1.5 * abs(s - float3(-0.66, 0.0, 0.66)));
-        float2 around = float2(cos(float(i) * 2.39996), sin(float(i) * 2.39996)) * sqrt(frac(float(i) * 0.618034 + 0.5));
-        float2 t = clamp(q + bend * (1.0 + split * s) + around * blur, 0.5, size - 0.5);
+    [loop] for (int i = 0; i < reads; ++i) {
+        float s = (float(i) + 0.5) / float(reads) * 2.0 - 1.0; // from red to blue
+        float3 w = lerp(1.0, saturate(1.0 - 1.5 * abs(s - float3(-0.66, 0.0, 0.66))), parted);
+        float2 p = q + tent(frac(float(i) * float2(0.7548777, 0.5698403) + 0.5)) * around;
+        float2 t = clamp(p + bend_at(p, unused) * (1.0 + split * s), 0.5, size - 0.5);
         sum += decoded(behind.SampleLevel(smooth_, t / size, 0).rgb) * w;
         all += w;
     }
@@ -183,49 +210,53 @@ float4 content_near(float2 q) {
     return lerp(lerp(content_at(i), content_at(i + int2(1, 0)), f.x),
                 lerp(content_at(i + int2(0, 1)), content_at(i + 1), f.x), f.y);
 }
+// The shadow lies behind the pixels, a byte for two by two of them.
+float shadow_at(int2 p) {
+    int2 half_size = (int2(size) + 1) / 2;
+    p = clamp(p, 0, half_size - 1);
+    uint n = uint(size.x) * uint(size.y) * 4 + uint(p.y * half_size.x + p.x);
+    return float((content.Load(n & ~3u) >> ((n & 3) * 8)) & 255) / 255.0;
+}
+float shadow_near(float2 q) {
+    float2 p = q * 0.5 - 0.5;
+    int2 i = int2(floor(p));
+    float2 f = p - floor(p);
+    return lerp(lerp(shadow_at(i), shadow_at(i + int2(1, 0)), f.x),
+                lerp(shadow_at(i + int2(0, 1)), shadow_at(i + 1), f.x), f.y);
+}
 
 float4 card(float4 p : SV_Position) : SV_Target {
     float2 q = p.xy - at;
-    float2 outward, side;
+    float2 outward, moved;
     float inside = inside_of(q, radius, outward);
-    // The bending goes round the corners in a wider curve, or it would have creases there.
-    float deep = inside_of(q, max(radius, refraction_width), side);
-    float2 bend = -side * refraction * bevel(1.0 - deep / max(refraction_width, 1e-3));
-
-    // Lenses: what is on the panel bends in them too.
-    float2 moved = 0.0;
+    bend_at(q, moved);
     float in_lens = 0.0, rim = 0.0;
     [unroll] for (int n = 0; n < 2; ++n) {
-        float r = lens[n].z;
         float2 from = q - lens[n].xy;
         float away = length(from);
-        if (r > 0.0 && away < r + 0.5) {
-            float2 way = from / max(away, 1e-4);
-            moved = way * r * lens_bend * bevel(away / r);
-            in_lens = saturate(r - away + 0.5);
-            // Bright at its top and its bottom.
-            rim = saturate(edge_width + 0.5 - abs(r - away - 0.5 * edge_width)) * (0.10 + 0.90 * way.y * way.y);
+        float r = lens[n].z;
+        if (r > 0.0) {
+            float up = from.y / max(away, 1e-4);
+            in_lens = max(in_lens, saturate(r - away + 0.5));
+            // A thin ring just inside its border, bright at its top and its bottom.
+            float thick = edge_width * 1.5;
+            rim = max(rim, pow(saturate(0.5 * thick + 0.5 - abs(r - 0.5 * thick - away)), 0.7) * (0.12 + 0.88 * up * up));
         }
     }
-    float3 c = lerp(through(q, bend + moved), tint, darkness);
-
-    // The shadow of what is on the panel.
-    float dark = 0.0;
-    [unroll] for (int k = 0; k < 12; ++k) {
-        float far = (k & 1 ? 2.0 : 4.0) * unit;
-        float turn = float(k) * 0.5236;
-        dark += content_at(int2(q + moved + float2(cos(turn), sin(turn)) * far)).a;
-    }
-    c *= 1.0 - text_shadow * smoothstep(0.0, 0.6, dark / 12.0);
+    float3 c = lerp(through(q), tint, darkness);
+    c *= 1.0 - text_shadow * smoothstep(0.0, 0.6, shadow_near(q + moved));
     c = lerp(c, 1.0, lens_light * in_lens);
 
-    float4 on = any(moved != 0.0) ? content_near(q + moved) : content_at(int2(q));
+    // What is on the panel, bent in a lens too.
+    float4 on = content_at(int2(q));
+    if (in_lens > 0.0) on = lerp(on, content_near(q + moved), in_lens);
     c = on.rgb + c * (1.0 - on.a);
 
     // The edge: the light falls on it from above, and some comes out below.
     float lit = 0.22 + 0.78 * outward.y * outward.y * (outward.y < 0.0 ? 1.0 : 0.8);
     float line_ = saturate(edge_width + 0.5 - inside);
-    c = lerp(c, 1.0, edge_bright * max(lit * line_, rim));
+    // Half a pixel of a bright line is more than half as bright to the eye: without this it is beaded.
+    c = lerp(c, 1.0, edge_bright * max(lit * pow(line_, 0.7), rim));
     return float4(encoded(c), saturate(inside + 0.5));
 }
 "#;
@@ -513,6 +544,17 @@ impl Textures {
     }
 }
 
+/// What the shader reads as `content`: what is on `panel`, and the shadow of it.
+fn content_of(panel: &Panel, scale: f32) -> Vec<u8> {
+    let pixels = draw::raster_clear(panel, scale);
+    let shadow = draw::shadow(&pixels, draw::size(panel, scale)[0] as usize, SHADOW_SOFTNESS.max(0.0) * scale);
+    let mut bytes = pixels.into_flattened();
+    bytes.extend(shadow);
+    // Whole words: the shader reads no less.
+    bytes.resize(bytes.len().next_multiple_of(4), 0);
+    bytes
+}
+
 /// What a glass panel has while it shows.
 struct Card {
     /// The number of the panel in `content`.
@@ -528,6 +570,7 @@ static CARD: Mutex<Option<Card>> = Mutex::new(None);
 /// reads, [`record`]'s caller keeps.
 pub(super) fn let_go() {
     *CARD.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    super::Art::let_go_fine();
 }
 
 /// Records the draw of `panel` (the `number`th) as glass at the place
@@ -559,13 +602,13 @@ pub(super) fn record(
     }
     let fits = kept.as_ref().is_some_and(|c| c.textures.size == size && c.textures.format == format);
     if !fits || kept.as_ref().is_some_and(|c| c.number != number) {
-        let pixels = draw::raster_clear(panel, scale);
-        let Some((content, data)) = host.upload_buffer(crate::hostmem::Pool::Upload, size_of_val(&pixels[..]) as u64) else {
+        let bytes = content_of(panel, scale);
+        let Some((content, data)) = host.upload_buffer(crate::hostmem::Pool::Upload, bytes.len() as u64) else {
             failed("memory for its text", None);
             return None;
         };
-        // SAFETY: the new buffer, mapped, is as large as the pixels, and nothing reads it yet.
-        unsafe { std::ptr::copy_nonoverlapping(pixels.as_ptr().cast::<u8>(), data, size_of_val(&pixels[..])) };
+        // SAFETY: the new buffer, mapped, is as large as the bytes, and nothing reads it yet.
+        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), data, bytes.len()) };
         match kept.as_mut().filter(|_| fits) {
             Some(card) => (card.number, card.content) = (number, content),
             None => match Textures::new(&host.device, size, format) {

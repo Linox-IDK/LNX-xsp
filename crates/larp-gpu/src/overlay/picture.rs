@@ -2,7 +2,7 @@
 //! `.jpg` next to `lnx.exe` or one folder up, decoded by Windows (WIC).
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use super::store::Store;
 
@@ -40,6 +40,68 @@ impl Image {
         self.pixels[(at(y, h, self.height) * self.width + at(x, w, self.width)) as usize]
     }
 }
+
+/// Of each of `to` pixels in a row: the first of the picture's `of` it is made
+/// from, and how much of that and of the ones after it. `k` of the picture's
+/// are one of the row's, which begins at `from`.
+fn shares(of: usize, to: usize, from: f32, k: f32) -> Vec<(usize, Vec<f32>)> {
+    // Catmull and Rom's curve: smooth, and sharper than a mean.
+    let curve = |x: f32| match x.abs() {
+        x if x < 1.0 => 1.5 * x * x * x - 2.5 * x * x + 1.0,
+        x if x < 2.0 => -0.5 * x * x * x + 2.5 * x * x - 4.0 * x + 2.0,
+        _ => 0.0,
+    };
+    let wide = k.max(1.0);
+    let row = |n: usize| {
+        let middle = from + (n as f32 + 0.5) * k;
+        let first = ((middle - 2.0 * wide).floor().max(0.0) as usize).min(of - 1);
+        let last = ((middle + 2.0 * wide).ceil().max(0.0) as usize).clamp(first + 1, of);
+        let mut parts: Vec<f32> = (first..last).map(|i| curve((i as f32 + 0.5 - middle) / wide)).collect();
+        let all: f32 = parts.iter().sum();
+        parts.iter_mut().for_each(|p| *p /= all);
+        (first, parts)
+    };
+    (0..to).map(row).collect()
+}
+
+impl Image {
+    /// See [`Art::finely`]: colours (0 to 255) and how much they cover (0 to 1).
+    fn finely(&self, size: [usize; 2], look: f32) -> Vec<[f32; 4]> {
+        let own = [self.width as f32, self.height as f32];
+        let k = (own[0] / size[0] as f32).min(own[1] / size[1] as f32);
+        let top = (own[1] * look - size[1] as f32 * k / 2.0).clamp(0.0, (own[1] - size[1] as f32 * k).max(0.0));
+        let across = shares(self.width as usize, size[0], (own[0] - size[0] as f32 * k) / 2.0, k);
+        let down = shares(self.height as usize, size[1], top, k);
+        let sum = |of: &mut dyn Iterator<Item = (f32, [f32; 4])>| of.fold([0.0; 4], |s: [f32; 4], (by, c)| std::array::from_fn(|n| s[n] + c[n] * by));
+        // Colours times cover: what covers nothing must not colour its neighbours.
+        let (first, last) = (down[0].0, down.last().map_or(0, |(from, parts)| from + parts.len()));
+        let mut rows = Vec::with_capacity((last - first) * size[0]);
+        for y in first..last {
+            let start = y * self.width as usize;
+            for (from, parts) in &across {
+                rows.push(sum(&mut parts.iter().enumerate().map(|(i, by)| {
+                    let at = start + from + i;
+                    let cover = self.cover.as_ref().map_or(1.0, |c| f32::from(c[at]) / 255.0);
+                    let [r, g, b] = self.pixels[at].map(|v| f32::from(v) * cover);
+                    (*by, [r, g, b, cover])
+                })));
+            }
+        }
+        let mut made = Vec::with_capacity(size[0] * size[1]);
+        for (from, parts) in &down {
+            for x in 0..size[0] {
+                let [r, g, b, cover] = sum(&mut parts.iter().enumerate().map(|(i, by)| (*by, rows[(from - first + i) * size[0] + x])));
+                let whole = |v: f32| (v / cover.max(1e-3)).clamp(0.0, 255.0);
+                made.push([whole(r), whole(g), whole(b), cover.clamp(0.0, 1.0)]);
+            }
+        }
+        made
+    }
+}
+
+/// The last picture [`Art::finely`] made: which one, its size and its place, and its pixels.
+type Fine = ((u64, [usize; 2], u32), Arc<Vec<[f32; 4]>>);
+static FINE: Mutex<Option<Fine>> = Mutex::new(None);
 
 /// A number no other picture has.
 pub(super) fn next_number() -> u64 {
@@ -182,6 +244,27 @@ impl Art {
         (sum.map(|c| (c / all) as u8 & 0xFC), cover as f32 / (255 * all) as f32)
     }
 
+    /// Lets go of what [`Art::finely`] keeps.
+    pub(super) fn let_go_fine() {
+        *FINE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    /// The picture as [`Art::at`] gives it, for the whole of a box `size`, but
+    /// finely: each pixel is of all that lies under it, by how near it is. It
+    /// takes longer, so the last one made is kept.
+    pub(super) fn finely(&self, size: [usize; 2], look: f32) -> Arc<Vec<[f32; 4]>> {
+        let key = (self.0.number, size, look.to_bits());
+        let mut last = FINE.lock().unwrap_or_else(|e| e.into_inner());
+        match &*last {
+            Some((of, made)) if *of == key => made.clone(),
+            _ => {
+                let made = Arc::new(self.0.finely(size, look));
+                *last = Some((key, made.clone()));
+                made
+            }
+        }
+    }
+
     #[cfg(test)]
     pub(super) fn of(pixels: Vec<[u8; 3]>, width: u32) -> Art {
         let height = pixels.len() as u32 / width;
@@ -309,6 +392,24 @@ pub(crate) fn decode(path: &Path) -> windows::core::Result<Image> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_is_made_smaller_and_larger_finely() {
+        // Lines too fine for the smaller picture are their mean, and not a pattern of their own.
+        let lines = |side: u32, step: u32| Art::of((0..side * side).map(|i| if i % side % (2 * step) < step { [200; 3] } else { [0; 3] }).collect(), side);
+        for made in lines(400, 1).finely([59, 59], 0.5).iter() {
+            assert!((made[0] - 100.0).abs() < 6.0 && made[3] > 0.99, "{made:?}");
+        }
+        // Eight pixels made many: from one to the next without a step.
+        let large = lines(8, 4).finely([80, 80], 0.5);
+        let row = &large[80 * 40..80 * 41];
+        assert!(row[5][0] > 199.0 && row[75][0] < 1.0);
+        assert!(row.windows(2).all(|p| (p[0][0] - p[1][0]).abs() < 40.0), "{row:?}");
+        // What covers nothing gives none of its colour.
+        let half = Art::made(100, 100, [200, 100, 0], |x| if x < 50 { 255 } else { 0 });
+        let made = half.finely([10, 10], 0.5);
+        assert!(made[0][3] > 0.99 && made[9][3] == 0.0 && (made[4][0] - 200.0).abs() < 1.0, "{made:?}");
+    }
 
     #[test]
     fn a_picture_with_an_artist_keeps_its_signed_corner() {

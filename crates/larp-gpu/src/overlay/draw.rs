@@ -293,9 +293,21 @@ impl Canvas {
     fn art(&mut self, at: [f32; 4], art: &Art, look: f32, round: f32) {
         let at = at.map(f32::round);
         let [x0, y0, x1, y1] = at.map(|v| v as i32);
+        if x0 >= x1 || y0 >= y1 {
+            return;
+        }
+        let wide = (x1 - x0) as usize;
+        // (Only for a small one: it is made whole, also what of it is past the panel.)
+        let fine = (round > 0.0 && wide.max((y1 - y0) as usize) <= 512).then(|| art.finely([wide, (y1 - y0) as usize], look));
         for y in y0.max(0)..y1.min(self.height as i32) {
             for x in x0.max(0)..x1.min(self.width as i32) {
-                let (colour, mut much) = art.at((x - x0, y - y0), (x1 - x0, y1 - y0), look);
+                let (colour, mut much) = match &fine {
+                    Some(fine) => {
+                        let [r, g, b, cover] = fine[(y - y0) as usize * wide + (x - x0) as usize];
+                        ([r, g, b].map(|v| (v + 0.5) as u8), cover)
+                    }
+                    None => art.at((x - x0, y - y0), (x1 - x0, y1 - y0), look),
+                };
                 if round > 0.0 {
                     much *= (0.5 - beyond([x as f32 + 0.5, y as f32 + 0.5], at, round, Form::Box)).clamp(0.0, 1.0);
                 }
@@ -369,6 +381,44 @@ pub(super) fn raster_clear(panel: &Panel, scale: f32) -> Vec<[u8; 4]> {
     });
     let through = |b: [u8; 3], w: [u8; 3]| (0..3).map(|n| u32::from(w[n].saturating_sub(b[n]))).sum::<u32>() / 3;
     black.into_iter().zip(white).map(|(b, w)| [b[0], b[1], b[2], 255 - through(b, w) as u8]).collect()
+}
+
+/// The soft shadow of `pixels` ([`raster_clear`]'s, `width` to a row): how much
+/// of what is around each place is covered, `soft` pixels around it. It has half
+/// as many places each way; there is nothing finer in it.
+pub(super) fn shadow(pixels: &[[u8; 4]], width: usize, soft: f32) -> Vec<u8> {
+    let height = pixels.len() / width;
+    let (w, h) = (width.div_ceil(2), height.div_ceil(2));
+    let small: Vec<f32> = (0..w * h)
+        .map(|i| {
+            let (x, y) = (i % w * 2, i / w * 2);
+            let at = |dx: usize, dy: usize| f32::from(pixels[(y + dy).min(height - 1) * width + (x + dx).min(width - 1)][3]);
+            (at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1)) / 4.0
+        })
+        .collect();
+    let soft = (soft / 2.0).max(0.1);
+    let reach = (soft * 3.0).ceil() as usize;
+    let parts: Vec<f32> = (0..=reach).map(|n| (-0.5 * (n as f32 / soft).powi(2)).exp()).collect();
+    let all = parts[0] + 2.0 * parts[1..].iter().sum::<f32>();
+    // Along the rows, and then the same along the columns.
+    let along = |from: &[f32], step: usize, of: &dyn Fn(usize) -> (usize, usize)| -> Vec<f32> {
+        let one = |i: usize| {
+            let (at, count) = of(i);
+            let mut sum = from[i] * parts[0];
+            for (n, by) in parts.iter().enumerate().skip(1) {
+                if n <= at {
+                    sum += from[i - n * step] * by;
+                }
+                if at + n < count {
+                    sum += from[i + n * step] * by;
+                }
+            }
+            sum / all
+        };
+        (0..from.len()).map(one).collect()
+    };
+    let rows = along(&small, 1, &|i| (i % w, w));
+    along(&rows, w, &|i| (i / w, h)).into_iter().map(|v| v.round() as u8).collect()
 }
 
 /// Draws `panel`, `scale` pixels for a length of one.
@@ -500,6 +550,20 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_shadow_is_soft_and_all_around() {
+        let mut pixels = vec![[0; 4]; 41 * 41];
+        for (i, p) in pixels.iter_mut().enumerate() {
+            p[3] = if (16..24).contains(&(i % 41)) && (16..24).contains(&(i / 41)) { 255 } else { 0 };
+        }
+        let s = shadow(&pixels, 41, 3.0);
+        assert_eq!(s.len(), 21 * 21);
+        let at = |x: usize, y: usize| s[y * 21 + x];
+        assert!(at(9, 9) > 100 && at(0, 0) == 0 && at(20, 9) == 0);
+        assert_eq!([at(6, 9), at(9, 6), at(9, 13)], [at(13, 9); 3], "the same to every side");
+        assert!((9..20).all(|x| at(x, 9) >= at(x + 1, 9)), "less and less");
     }
 
     #[test]

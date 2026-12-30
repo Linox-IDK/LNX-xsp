@@ -33,34 +33,34 @@ fn the_numbers_reach_the_shader_within_bounds() {
 
 const SIZE: [f32; 2] = [300.0, 156.0];
 /// The middle and the radius of the two lenses.
-const KNOB: [f32; 3] = [98.0, 82.0, 8.0];
-const PAUSE: [f32; 3] = [150.0, 122.0, 24.0];
+const KNOB: [f32; 3] = [98.25, 82.5, 8.25];
+const PAUSE: [f32; 3] = [150.0, 122.25, 24.0];
 
 /// The player's card, as a plugin draws it.
 fn player() -> Panel {
     let mut p = Panel::new(SIZE[0], SIZE[1]);
     p.glass = true;
     let white = |much| (Ink::White, much);
-    let round = |p: &mut Panel, at, form, much| p.items.push(Item::Round { at, radius: if form == Form::Box { 2.0 } else { 1.2 }, form, paint: white(much) });
+    let round = |p: &mut Panel, at, form, much| p.items.push(Item::Round { at, radius: if form == Form::Box { 2.25 } else { 1.2 }, form, paint: white(much) });
     let lens = |[x, y, r]: [f32; 3], much| Item::Lens { at: [x - r, y - r, x + r, y + r], paint: white(much) };
     let art = Art::made(96, 96, [190, 90, 40], |_| 255);
-    p.items.push(Item::Art { at: [16.0, 16.0, 60.0, 60.0], art, look: 0.5, round: 8.0 });
-    p.text(72.0, 29.0, "A song", Face::Strong, 17.0, Ink::White);
-    p.text(72.0, 49.0, "Somebody", Face::Body, 14.0, Ink::Silver);
-    for (x, high) in [(262.0, 6.0), (267.0, 14.0), (272.0, 24.0), (277.0, 14.0), (282.0, 6.0)] {
-        round(&mut p, [x - 1.3, 38.0 - high / 2.0, x + 1.3, 38.0 + high / 2.0], Form::Box, 1.0);
+    p.items.push(Item::Art { at: [15.75, 15.75, 60.75, 60.75], art, look: 0.5, round: 8.25 });
+    p.text(72.75, 28.25, "A song", Face::Strong, 17.25, Ink::White);
+    p.text(72.75, 49.25, "Somebody", Face::Body, 14.25, Ink::Silver);
+    for (x, high) in [(262.125, 6.0), (267.375, 13.5), (272.625, 24.0), (277.875, 13.5), (283.125, 6.0)] {
+        round(&mut p, [x - 1.125, 38.25 - high / 2.0, x + 1.125, 38.25 + high / 2.0], Form::Box, 1.0);
     }
-    p.text(18.0, 82.0, "1:07", Face::Body, 13.0, Ink::Silver);
-    p.right(282.0, 82.0, "4:12", Face::Body, 13.0, Ink::Silver);
-    round(&mut p, [52.0, 80.0, KNOB[0] - KNOB[2], 84.0], Form::Box, 1.0);
-    round(&mut p, [KNOB[0] + KNOB[2], 80.0, 248.0, 84.0], Form::Box, 0.3);
+    p.text(17.75, 82.5, "1:07", Face::Body, 12.75, Ink::Silver);
+    p.right(282.25, 82.5, "4:12", Face::Body, 12.75, Ink::Silver);
+    round(&mut p, [52.0, 80.25, KNOB[0] - KNOB[2], 84.75], Form::Box, 1.0);
+    round(&mut p, [KNOB[0] + KNOB[2], 80.25, 248.0, 84.75], Form::Box, 0.3);
     p.items.push(lens(KNOB, 1.0));
     p.items.push(lens(PAUSE, 0.12));
-    for x in [143.8, 152.0] {
-        round(&mut p, [x, 114.5, x + 4.2, 129.5], Form::Box, 1.0);
+    for x in [143.25, 152.25] {
+        round(&mut p, [x, 114.75, x + 4.5, 129.75], Form::Box, 1.0);
     }
-    for (x, form) in [(95.0, Form::Left), (104.5, Form::Left), (186.5, Form::Right), (196.0, Form::Right)] {
-        round(&mut p, [x, 116.0, x + 9.0, 128.0], form, 1.0);
+    for (x, form) in [(93.75, Form::Left), (104.25, Form::Left), (186.75, Form::Right), (197.25, Form::Right)] {
+        round(&mut p, [x, 116.25, x + 9.0, 128.25], form, 1.0);
     }
     p
 }
@@ -69,12 +69,15 @@ fn player() -> Panel {
 fn paused() -> Panel {
     let mut p = player();
     for item in &mut p.items {
+        if let Item::Art { art, .. } = item {
+            *art = cover();
+        }
         if let Item::Round { at, form, .. } = item {
             if at[0] > 255.0 {
-                (at[1], at[3]) = (35.0, 41.0);
-            } else if at[0] == 143.8 {
-                (*at, *form) = ([144.0, 113.0, 159.0, 131.0], Form::Right);
-            } else if at[0] == 152.0 {
+                (at[1], at[3]) = (35.25, 41.25);
+            } else if at[0] == 143.25 {
+                (*at, *form) = ([144.0, 113.25, 159.0, 131.25], Form::Right);
+            } else if at[0] == 152.25 {
                 *at = [151.0, 121.0, 152.0, 122.0];
             }
         }
@@ -90,7 +93,7 @@ fn what_is_on_the_panel_is_told_from_what_is_not() {
     // (An art's own colours are kept a little coarser.)
     let [r, g, b, cover] = clear[40 * 300 + 40];
     assert!(r.abs_diff(190) < 4 && g.abs_diff(90) < 4 && b.abs_diff(40) < 4 && cover == 255, "the picture covers");
-    assert_eq!(clear[16 * 300 + 16], [0; 4], "its corner is cut");
+    assert_eq!(clear[16 * 300 + 16][3], 0, "its corner is cut");
     assert_eq!(clear[150 * 300 + 40], [0; 4], "nothing there");
     assert_eq!(clear[82 * 300 + 98], [0; 4], "the knob is left to the shader");
     assert!(draw::raster(&p, 1.0).pixels[82 * 300 + 98].iter().all(|c| *c > 200), "but not on the plain panel");
@@ -124,20 +127,62 @@ fn scene(width: u32, height: u32) -> Picture {
     Picture { width, height, pixels }
 }
 
-/// Large soft shapes, bright and dark: what bends shows best with them.
-fn curves(width: u32, height: u32) -> Picture {
+/// A picture with fine lines and soft light, larger than its place on the card by far, as the user's is.
+fn cover() -> Art {
+    const SIDE: u32 = 700;
+    let pixels = (0..SIDE * SIDE).map(|i| {
+        let (x, y) = ((i % SIDE) as f32 / SIDE as f32 - 0.5, (i / SIDE) as f32 / SIDE as f32 - 0.5);
+        let (away, turn) = (x.hypot(y), y.atan2(x));
+        let ring = (0.32 - away).min(away - 0.05) * SIDE as f32;
+        let groove = 0.75 + 0.25 * (away * 260.0).sin() + 0.5 * (turn * 2.0 + 0.8).cos().max(0.0).powi(6);
+        let ground = [200.0 - 160.0 * y, 90.0 + 90.0 * x, 120.0 + 160.0 * y];
+        let disc = [40.0 * groove, 38.0 * groove, 52.0 * groove];
+        std::array::from_fn(|n| (ground[n] + (disc[n] - ground[n]) * (ring + 0.5).clamp(0.0, 1.0)) as u8)
+    });
+    Art::of(pixels.collect(), SIDE)
+}
+
+/// An evening road: a sky, a low sun, hills, a road with its lines, lamps and their light.
+/// Its own edges are smooth, so that a hard one in the picture is the card's.
+fn view(width: u32, height: u32) -> Picture {
+    let mix = |a: [f32; 3], b: [f32; 3], t: f32| -> [f32; 3] { std::array::from_fn(|n| a[n] + (b[n] - a[n]) * t.clamp(0.0, 1.0)) };
+    let soft = |v: f32| (v * height as f32 + 0.5).clamp(0.0, 1.0);
+    let colour = |x: f32, y: f32| {
+        let mut c = mix([70.0, 105.0, 165.0], [255.0, 190.0, 130.0], y / 0.45);
+        let sun = (x - 1.0).hypot(y - 0.33);
+        c = mix(c, [255.0, 244.0, 215.0], soft(0.06 - sun) + 0.6 * (-sun * 7.0).exp());
+        let hill = 0.40 + 0.05 * (x * 5.0).sin() + 0.02 * (x * 13.0 + 1.0).sin();
+        c = mix(c, [58.0, 52.0, 74.0], soft(y - hill));
+        let ground = 0.50 + 0.012 * (x * 21.0).sin();
+        c = mix(c, mix([96.0, 92.0, 58.0], [44.0, 48.0, 34.0], (y - 0.5) * 2.0), soft(y - ground));
+        // The road, wider the nearer it is.
+        let far = (y - 0.5).max(0.0);
+        let side = (x - 0.80 - 0.1 * far) / (0.03 + far * 1.5);
+        c = mix(c, mix([84.0, 82.0, 88.0], [52.0, 52.0, 58.0], far * 2.0), soft((1.0 - side.abs()) * (0.03 + far)) * soft(y - 0.505));
+        let line = (0.035 - (side.abs() - 0.88).abs()).max(if (1.0 / (far + 0.06)).fract() > 0.45 { 0.03 - side.abs() } else { -1.0 });
+        c = mix(c, [235.0, 225.0, 190.0], soft(line * (0.03 + far)) * soft(y - 0.52));
+        for (lamp, tall) in [(0.18, 0.12), (0.42, 0.20), (1.36, 0.16), (1.55, 0.08)] {
+            c = mix(c, [32.0, 30.0, 36.0], soft(0.004 - (x - lamp as f32).abs()) * soft(y - tall) * soft(0.62 - y));
+            let away = (x - lamp).hypot(y - tall);
+            c = mix(c, [255.0, 236.0, 190.0], soft(0.014 - away) + 0.5 * (-away * 22.0).exp());
+        }
+        c
+    };
     let pixels = (0..width * height)
         .map(|i| {
-            let (x, y) = ((i % width) as f32 / width as f32, (i / width) as f32 / height as f32);
-            let wave = (x * 7.0 + (y * 5.0).sin() * 1.3).sin() + (y * 4.0 - x * 3.0).cos() * 0.6;
-            let v = (wave - wave.floor()) * if wave > 0.0 { 1.0 } else { 0.25 };
-            [235.0, 225.0, 215.0].map(|c| (20.0 + c * v) as u8)
+            let mut sum = [0.0; 3];
+            for s in 0..16 {
+                let (x, y) = ((i % width) as f32 + (s % 4) as f32 / 4.0 + 0.125, (i / width) as f32 + (s / 4) as f32 / 4.0 + 0.125);
+                let c = colour(x / height as f32, y / height as f32);
+                sum = std::array::from_fn(|n| sum[n] + c[n] / 16.0);
+            }
+            sum.map(|v| v.round() as u8)
         })
         .collect();
     Picture { width, height, pixels }
 }
 
-/// The colour of a texel, back as a display value (HDR10 at `white` nits).
+/// The colour of a texel, back/// The colour of a texel, back as a display value (HDR10 at `white` nits).
 fn display(texel: Texel, hdr: Option<f32>, at: *const u8) -> [u8; 3] {
     // SAFETY: the caller's: a texel is there.
     unsafe {
@@ -188,18 +233,21 @@ fn the_card_is_glass_and_nothing_else_changes() {
         }
     }
     let device = device.unwrap();
+    let (picture, start) = (cover(), std::time::Instant::now());
+    picture.finely([60, 60], 0.5);
+    println!("MEASURED {picture:?} made small once: {:?}", start.elapsed());
     for (height, what) in [(1080, "1080p"), (1440, "1440p"), (2160, "4K")] {
         let size = draw::size(&player(), height as f32 / 1080.0);
         // The second time, as each second in the game: the letters are kept from the first.
-        draw::raster_clear(&player(), height as f32 / 1080.0);
+        content_of(&player(), height as f32 / 1080.0);
         let start = std::time::Instant::now();
-        let pixels = draw::raster_clear(&player(), height as f32 / 1080.0);
+        let pixels = content_of(&player(), height as f32 / 1080.0);
         println!("MEASURED {what}: {} KB in the PC's memory, drawn in {:?}", size_of_val(&pixels[..]) >> 10, start.elapsed());
         for format in [DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R16G16B16A16_FLOAT] {
             println!("MEASURED {what} {size:?} format {}: {} KB of video memory", format.0, video_memory(&device, size, format) >> 10);
         }
     }
-    for scale in [1.0, 2.0] {
+    for scale in [1.0, 4.0 / 3.0, 2.0] {
         let mut first: Option<Picture> = None;
         for (name, format, texel, hdr) in [
             ("sdr8", DXGI_FORMAT_R8G8B8A8_UNORM, Texel::Rgba8, None),
@@ -212,10 +260,10 @@ fn the_card_is_glass_and_nothing_else_changes() {
             let got = drawn(&device, &player(), &scene(size[0], size[1]), scale, format, texel, hdr);
             if let Some(out) = std::env::var_os("GLASS_OUT") {
                 let out = std::path::Path::new(&out);
-                write_bitmap(&got, &out.join(format!("glass-{name}-{scale}.bmp")));
-                let got = drawn(&device, &paused(), &curves(size[0], size[1]), scale, format, texel, hdr);
-                write_bitmap(&got, &out.join(format!("curves-{name}-{scale}.bmp")));
-                write_bitmap(&draw::raster(&player(), scale), &out.join(format!("plain-{scale}.bmp")));
+                write_bitmap(&got, &out.join(format!("glass-{name}-{scale:.2}.bmp")));
+                let got = drawn(&device, &paused(), &view(size[0], size[1]), scale, format, texel, hdr);
+                write_bitmap(&got, &out.join(format!("view-{name}-{scale:.2}.bmp")));
+                write_bitmap(&draw::raster(&player(), scale), &out.join(format!("plain-{scale:.2}.bmp")));
             }
             check(&got, scale, name);
             match &first {
@@ -328,7 +376,7 @@ fn drawn(device: &ID3D12Device, panel: &Panel, picture: &Picture, scale: f32, fo
     };
     let up = buffer(D3D12_HEAP_TYPE_UPLOAD, bytes, D3D12_RESOURCE_STATE_GENERIC_READ);
     let down = buffer(D3D12_HEAP_TYPE_READBACK, bytes, D3D12_RESOURCE_STATE_COPY_DEST);
-    let pixels = draw::raster_clear(panel, scale);
+    let pixels = content_of(panel, scale);
     let content = buffer(D3D12_HEAP_TYPE_UPLOAD, size_of_val(&pixels[..]) as u64, D3D12_RESOURCE_STATE_GENERIC_READ);
     let mut target = description([width, height], format);
     target.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
@@ -356,7 +404,9 @@ fn drawn(device: &ID3D12Device, panel: &Panel, picture: &Picture, scale: f32, fo
             Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
             Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 },
         };
-        for _ in 0..2 {
+        // `GLASS_TIMES=<n>` draws it so many times over, for a look at how long the card takes.
+        let times = std::env::var("GLASS_TIMES").ok().and_then(|v| v.parse().ok()).unwrap_or(2);
+        for _ in 0..times {
             list.CopyTextureRegion(&texture, 0, 0, 0, &rows(&up), None);
             draw_card(device, &list, &pass, &textures, &content, &back, &look);
         }
@@ -364,10 +414,14 @@ fn drawn(device: &ID3D12Device, panel: &Panel, picture: &Picture, scale: f32, fo
         list.CopyTextureRegion(&rows(&down), 0, 0, 0, &texture, None);
         list.Close().expect("the list is as D3D12 wants it");
         queue.ExecuteCommandLists(&[Some(list.cast().unwrap())]);
+        let start = std::time::Instant::now();
         let fence: ID3D12Fence = device.CreateFence(0, D3D12_FENCE_FLAG_NONE).unwrap();
         queue.Signal(&fence, 1).unwrap();
         while fence.GetCompletedValue() < 1 {
             std::thread::yield_now();
+        }
+        if times > 2 {
+            println!("MEASURED {size:?} format {}: {:?} of the card's time for each draw", format.0, start.elapsed() / times);
         }
         device.GetDeviceRemovedReason().unwrap();
         let data = mapped(&down);
