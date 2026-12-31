@@ -25,7 +25,7 @@ const KEYS: [&str; 10] = [
 
 pub fn presets(card: &Card) -> Vec<Preset> {
     // Blood says what each sets (`blood/presets.blood`); the Rust table
-    // without the DLL. The names and descriptions are here.
+    // without the DLL.
     let mut all = presets_in_rust(card);
     for (at, preset) in all.iter_mut().enumerate() {
         in_blood(at as u64, preset, card);
@@ -38,9 +38,11 @@ fn in_blood(at: u64, preset: &mut Preset, card: &Card) -> Option<()> {
     let vram = card.vram_mb;
     let values = (0..KEYS.len() as u64).map(|key| crate::blood::preset_value(at, key, card.family, vram)).collect::<Option<Vec<_>>>()?;
     let (best, series_s) = (crate::blood::suggested(vram)?, crate::blood::series_s(at, vram)?);
+    let (name, about) = crate::blood::preset_words(at)?;
     preset.changes = KEYS.iter().zip(values).map(|(k, value)| Change { key: (*k).into(), value }).collect();
     preset.suggested = best == at;
     preset.series_s = series_s;
+    (preset.name, preset.about) = (name, about);
     Some(())
 }
 

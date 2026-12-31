@@ -6,9 +6,10 @@
 use crate::card::Family;
 use crate::docs::Switch;
 use crate::keys::{Action, Tune};
+use crate::check::Driver;
+use crate::model::Change;
 use crate::log::Fact;
 use crate::play::{How, Launch, Shaders};
-use crate::model::Change;
 use crate::crash::Reason;
 use crate::pcinfo::Facts;
 use crate::warn::{Level, Pc, Warning};
@@ -80,6 +81,14 @@ exports! {
     outlook: fn(u64, u64, u64, *const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
     summary: fn(*const u8, usize, *mut u8, usize) -> u64;
     runtime_lines: fn(*const u8, usize, *mut u8, usize) -> u64;
+    lacking: fn(*const u8, usize, u64, u64, *const u8, usize, *mut u8, usize) -> u64;
+    made_day: fn(*const u8, usize, *mut u8, usize) -> u64;
+    driver_advice: fn(*const u8, usize, *mut u8, usize) -> u64;
+    marked_files: fn(u64, u64, *mut u8, usize) -> u64;
+    unused_reason: fn(*const u8, usize, *const u8, usize, u64, u64, *mut u8, usize) -> u64;
+    preset_words: fn(u64, *mut u8, usize) -> u64;
+    backup_stamp: fn(*const u8, usize, *mut u8, usize) -> u64;
+    set_mod_lines: fn(*const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
 }
 
 #[cfg(windows)]
@@ -580,6 +589,71 @@ pub fn runtime_lines(head: &str) -> Option<Vec<String>> {
     // SAFETY: a text with its length, only read; `p` is writable for `n`.
     let out = answer(|b, p, n| unsafe { (b.runtime_lines)(head.as_ptr(), head.len(), p, n) })?;
     Some(out.split_terminator(RECORD).map(str::to_owned).collect())
+}
+
+pub fn lacking(text: &str, words: usize, letters: usize, what: &str) -> Option<Option<String>> {
+    let (w, l) = (words as u64, letters as u64);
+    // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.lacking)(text.as_ptr(), text.len(), w, l, what.as_ptr(), what.len(), p, n) })?;
+    Some((!out.is_empty()).then_some(out))
+}
+
+pub fn made_day(date: &str) -> Option<Option<i64>> {
+    // SAFETY: a text with its length, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.made_day)(date.as_ptr(), date.len(), p, n) })?;
+    Some(out.parse().ok())
+}
+
+pub fn driver_advice(all: &[Driver]) -> Option<Option<String>> {
+    let mut fields = Vec::new();
+    for d in all.iter().filter(|d| d.card.contains("NVIDIA")) {
+        let age = d.age.and_then(|a| u64::try_from(a).ok());
+        fields.extend([d.card.clone(), d.version.clone(), u64::from(age.is_some()).to_string(), age.unwrap_or(0).to_string()]);
+    }
+    let fields = pack(&fields);
+    // SAFETY: a text with its length, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.driver_advice)(fields.as_ptr(), fields.len(), p, n) })?;
+    Some((!out.is_empty()).then_some(out))
+}
+
+/// How sure (0 good, 1 note, 2 bad), whether there is a button, and the words.
+pub fn marked_files(marked: usize, unread: usize) -> Option<(u8, bool, String)> {
+    let (m, u) = (marked as u64, unread as u64);
+    // SAFETY: `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.marked_files)(m, u, p, n) })?;
+    let mut parts = out.split(FIELD);
+    Some((parts.next()?.parse().ok()?, parts.next()? == "1", parts.next()?.into()))
+}
+
+pub fn unused_reason(kind: &str, file: &str, family: Family, there: bool) -> Option<Option<&'static str>> {
+    let (family, there) = (code(family), u64::from(there));
+    // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.unused_reason)(kind.as_ptr(), kind.len(), file.as_ptr(), file.len(), family, there, p, n) })?;
+    Some(some(&out))
+}
+
+/// A preset's name and description.
+pub fn preset_words(preset: u64) -> Option<(&'static str, &'static str)> {
+    // SAFETY: `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.preset_words)(preset, p, n) })?;
+    let (name, about) = out.split_once(FIELD)?;
+    Some((keep(name), keep(about)))
+}
+
+pub fn backup_stamp(name: &str) -> Option<Option<&str>> {
+    // SAFETY: a text with its length, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.backup_stamp)(name.as_ptr(), name.len(), p, n) })?;
+    if out.is_empty() {
+        return Some(None);
+    }
+    name.ends_with(&out).then(|| Some(&name[name.len() - out.len()..]))
+}
+
+pub fn set_mod_lines(ini: &str, changes: &[Change]) -> Option<String> {
+    let changes = pack(&changes.iter().flat_map(|c| [c.key.clone(), c.value.clone()]).collect::<Vec<_>>());
+    // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.set_mod_lines)(ini.as_ptr(), ini.len(), changes.as_ptr(), changes.len(), p, n) })?;
+    (!out.is_empty()).then_some(out)
 }
 
 #[cfg(test)]

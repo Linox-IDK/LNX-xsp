@@ -220,3 +220,43 @@ pub fn export_summary(log: [u8], mut out: [u8]) -> u64 {
 pub fn export_runtime_lines(head: [u8], mut out: [u8]) -> u64 {
     give(runtime_lines(text(head)), mut out)
 }
+
+@export("lnx_lacking")
+pub fn export_lacking(of: [u8], words: u64, letters: u64, what: [u8], mut out: [u8]) -> u64 {
+    give(lacking(text(of), words, letters, text(what)), mut out)
+}
+
+@export("lnx_made_day")
+pub fn export_made_day(date: [u8], mut out: [u8]) -> u64 {
+    give(made_day(text(date)), mut out)
+}
+
+@export("lnx_driver_advice")
+pub fn export_driver_advice(drivers: [u8], mut out: [u8]) -> u64 {
+    give(driver_advice(text(drivers)), mut out)
+}
+
+@export("lnx_marked_files")
+pub fn export_marked_files(marked: u64, unread: u64, mut out: [u8]) -> u64 {
+    give(marked_files(marked, unread), mut out)
+}
+
+@export("lnx_unused_reason")
+pub fn export_unused_reason(kind: [u8], file: [u8], family: u64, there: u64, mut out: [u8]) -> u64 {
+    give(unused_reason(text(kind), text(file), family, there != 0), mut out)
+}
+
+@export("lnx_preset_words")
+pub fn export_preset_words(preset: u64, mut out: [u8]) -> u64 {
+    give(preset_words(preset), mut out)
+}
+
+@export("lnx_backup_stamp")
+pub fn export_backup_stamp(name: [u8], mut out: [u8]) -> u64 {
+    give(backup_stamp(text(name)), mut out)
+}
+
+@export("lnx_set_mod_lines")
+pub fn export_set_mod_lines(ini: [u8], changes: [u8], mut out: [u8]) -> u64 {
+    give(set_mod_lines(text(ini), text(changes)), mut out)
+}

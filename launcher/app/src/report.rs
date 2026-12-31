@@ -21,6 +21,11 @@ const MOST: u64 = 8 << 20;
 
 /// What a report lacks to be of use, if anything.
 pub fn lacking(text: &str, words: usize, letters: usize, what: &str) -> Option<String> {
+    // Blood says (`blood/`); the Rust below without the DLL.
+    crate::blood::lacking(text, words, letters, what).unwrap_or_else(|| lacking_in_rust(text, words, letters, what))
+}
+
+pub(crate) fn lacking_in_rust(text: &str, words: usize, letters: usize, what: &str) -> Option<String> {
     const EMPTY: [&str; 14] = [
         "idk", "help", "it crashes", "crash", "crashed", "bug", "broken", "not working", "doesnt work", "does not work", "game crashes",
         "it doesnt work", "fix", "test",

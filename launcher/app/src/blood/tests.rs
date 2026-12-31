@@ -343,3 +343,69 @@ fn logs_as_rust_says() {
         assert_eq!(super::minutes_left(&log), Some(minutes_left_in_rust(&log)), "{log}");
     }
 }
+
+#[test]
+#[ignore = "needs LNX_BLOOD_DLL"]
+fn words_and_checks_as_rust_says() {
+    use crate::check::{Driver, driver_advice_in_rust, made_in_rust};
+    assert!(on(), "no DLL");
+    let mut dice = Dice(13);
+    let words = [
+        "idk", "help", "it", "crashes", "crash", "game", "not", "working", "Does", "DOESN'T", "work", "the", "car", "é", "É", "ß", "字", "1", "42", "!!", "'", "-",
+        "aaaaaaaa", "xxxx", " ", " ", " ", " ", "\n", "\t", "\u{a0}", "\u{3000}", "İ", "Σ",
+    ];
+    for _ in 0..60_000 {
+        let text = dice.text(&words, 20);
+        let (w, l) = (dice.roll(9) as usize, dice.roll(30) as usize);
+        assert_eq!(super::lacking(&text, w, l, "It"), Some(crate::report::lacking_in_rust(&text, w, l, "It")), "{text:?} {w} {l}");
+    }
+    let dates = ["1", "2", "12", "13", "0", "28", "29", "30", "31", "32", "1969", "1970", "2000", "2024", "2026", "2100", "-", "-", "-", " ", "x", "+"];
+    for _ in 0..60_000 {
+        let date = dice.text(&dates, 7);
+        assert_eq!(super::made_day(&date), Some(made_in_rust(&date)), "{date:?}");
+    }
+    let cards = ["NVIDIA GeForce RTX 5070", "NVIDIA GeForce RTX 4060", "NVIDIA GeForce GTX 1660", "AMD Radeon", "NVIDIA"];
+    let versions = ["32.0.16.1656", "32.0.15.6170", "32.0.16.1742", "1.2", "x.y", ""];
+    for _ in 0..30_000 {
+        let all: Vec<Driver> = (0..dice.roll(3))
+            .map(|_| Driver {
+                card: cards[dice.roll(cards.len() as u64) as usize].into(),
+                version: versions[dice.roll(versions.len() as u64) as usize].into(),
+                age: (dice.roll(4) > 0).then(|| dice.roll(400) as i64 - 50),
+                device: None,
+            })
+            .collect();
+        assert_eq!(super::driver_advice(&all), Some(driver_advice_in_rust(&all)), "{all:?}");
+    }
+}
+
+#[test]
+#[ignore = "needs LNX_BLOOD_DLL"]
+fn files_as_rust_says() {
+    use crate::card::{Family, unused_in_rust};
+    use crate::model::Change;
+    assert!(on(), "no DLL");
+    for family in [Family::Rtx50, Family::Rtx40, Family::Rtx, Family::Nvidia, Family::Amd, Family::Intel, Family::Unknown] {
+        for kind in ["DLSS", "FSR", "XeSS"] {
+            for file in ["nvngx_dlss.dll", "nvngx_dlssg.dll", "nvngx_dlssnr.dll", "libxess.dll"] {
+                for there in [false, true] {
+                    assert_eq!(super::unused_reason(kind, file, family, there), Some(unused_in_rust(kind, file, family, there)), "{kind} {file} {family:?} {there}");
+                }
+            }
+        }
+    }
+    let mut dice = Dice(14);
+    let names = ["before-restore-", "2026", "1201", "20261201", "235959", "-", "-", "x", "é", " "];
+    for _ in 0..60_000 {
+        let name = dice.text(&names, 6);
+        assert_eq!(super::backup_stamp(&name), Some(crate::saves::stamp_of_in_rust(&name)), "{name:?}");
+    }
+    let ini = ["god", "money", "=", "=", "on", "1", "#", " ", "\n", "\n", "\r\n", "\t", "é", "\u{a0}"];
+    for _ in 0..60_000 {
+        let text = dice.text(&ini, 20);
+        let changes: Vec<Change> = (0..dice.roll(4))
+            .map(|_| Change { key: ["god", "money", "é"][dice.roll(3) as usize].into(), value: ["", "on", "1"][dice.roll(3) as usize].into() })
+            .collect();
+        assert_eq!(super::set_mod_lines(&text, &changes), Some(crate::mods::lines_in_rust(&text, &changes)), "{text:?} {changes:?}");
+    }
+}

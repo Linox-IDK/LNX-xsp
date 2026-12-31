@@ -98,6 +98,11 @@ pub fn drivers() -> Vec<Driver> {
 
 /// The day of a driver's date, `9-24-2026`.
 fn made(date: &str) -> Option<i64> {
+    // Blood says (`blood/`); the Rust below without the DLL.
+    crate::blood::made_day(date).unwrap_or_else(|| made_in_rust(date))
+}
+
+pub(crate) fn made_in_rust(date: &str) -> Option<i64> {
     let mut p = date.split('-').map(|n| n.trim().parse::<i64>().ok());
     let (m, d, y) = (p.next()??, p.next()??, p.next()??);
     let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
@@ -130,6 +135,11 @@ pub fn kept_on_purpose(card: &str, number: &str) -> bool {
 
 /// Why another NVIDIA driver would be better, if so.
 pub fn driver_advice(all: &[Driver]) -> Option<String> {
+    // Blood says (`blood/`); the Rust below without the DLL.
+    crate::blood::driver_advice(all).unwrap_or_else(|| driver_advice_in_rust(all))
+}
+
+pub(crate) fn driver_advice_in_rust(all: &[Driver]) -> Option<String> {
     let mut nvidia = all.iter().filter(|d| d.card.contains("NVIDIA"));
     let d = nvidia.next()?;
     // Entries of different versions: one of them may be of a card taken out.
@@ -181,6 +191,18 @@ impl Scan {
 
     #[cfg_attr(not(windows), allow(dead_code))]
     fn finding(&self) -> Finding {
+        match crate::blood::marked_files(self.marked.len(), self.unread) {
+            Some((mark, button, text)) => Finding {
+                mark: [Mark::Good, Mark::Note, Mark::Bad][usize::from(mark.min(2))],
+                text,
+                fix: button.then_some("unblock"),
+            },
+            None => self.finding_in_rust(),
+        }
+    }
+
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub(crate) fn finding_in_rust(&self) -> Finding {
         let unread = match self.unread {
             0 => String::new(),
             n => format!(" {n} {} in the bin folder could not be looked at.", if n == 1 { "place" } else { "places" }),

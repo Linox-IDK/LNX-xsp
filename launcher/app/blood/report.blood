@@ -1,0 +1,99 @@
+namespace Launcher
+
+// Whether a player's words in a bug report say enough to be of use.
+
+fn empty_phrases() -> Vec<str> {
+    ["idk", "help", "it crashes", "crash", "crashed", "bug", "broken", "not working", "doesnt work", "does not work", "game crashes", "it doesnt work", "fix", "test"]
+}
+
+// The words, split at any white space.
+fn words_of(text: str) -> Vec<str> {
+    let all: Vec<str> = []
+    let word: str = ""
+    for c in text.chars() {
+        if std.text.is_whitespace(c) {
+            if word.len() > 0 {
+                all.push(word.clone())
+                word = ""
+            }
+        } else {
+            std.text.push_char(mut word, c)
+        }
+    }
+    if word.len() > 0 {
+        all.push(word)
+    }
+    all
+}
+
+// Why `text` will not do, at least `words` words and `letters` characters
+// being asked for; empty if it will. `what`: which answer it is.
+pub fn lacking(text: str, words: u64, letters: u64, what: str) -> str {
+    let all = words_of(text)
+    let t = std.text.join(all, " ")
+    let long: u64 = 0
+    let alphabetic: u64 = 0
+    let run: u64 = 0
+    let filler = false
+    let last: std.text.Char = 0
+    for c in t.chars() {
+        long += 1
+        if std.text.is_alphabetic(c) {
+            alphabetic += 1
+        }
+        if run > 0 && c == last {
+            run += 1
+        } else {
+            run = 1
+            last = c
+        }
+        if run > 6 {
+            filler = true
+        }
+    }
+    // The small letters a to z and the spaces of it.
+    let bare: str = ""
+    for c in std.text.lower(t).chars() {
+        if c == 32 || (c >= 97 && c <= 122) {
+            std.text.push_char(mut bare, c)
+        }
+    }
+    if empty_phrases().contains(trim_all(bare)) {
+        return "$what says nothing specific."
+    }
+    let count = all.len()
+    if count < words {
+        return "$what has $count words, and at least $words are needed."
+    }
+    if long < letters {
+        return "$what is too short."
+    }
+    if filler {
+        return "$what looks like filler."
+    }
+    let different: Vec<str> = []
+    for word in all {
+        let kept: str = ""
+        for c in std.text.lower(word).chars() {
+            if std.text.is_alphanumeric(c) {
+                std.text.push_char(mut kept, c)
+            }
+        }
+        if kept.len() > 0 && !different.contains(kept) {
+            different.push(kept)
+        }
+    }
+    if different.len() * 10 < words * 6 {
+        return "$what repeats the same words."
+    }
+    if alphabetic * 100 < long * 55 {
+        return "$what is mostly not words."
+    }
+    ""
+}
+
+test "report words" {
+    assert lacking("idk", 3, 5, "It") == "It says nothing specific."
+    assert lacking("one two", 3, 5, "It") == "It has 2 words, and at least 3 are needed."
+    assert lacking("the game stops when I drive fast", 3, 5, "It") == ""
+}

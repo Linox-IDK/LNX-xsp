@@ -83,19 +83,24 @@ pub fn runtimes(bin: &Path, family: Family) -> Vec<Runtime> {
         .iter()
         .map(|&(kind, name, folder, file)| {
             let path = bin.join(folder).join(file);
-            let unused = match (file, family) {
-                _ if kind == "FSR" => None,
-                // Not part of the package: the player adds it, or does without.
-                _ if kind == "XeSS" => (!path.is_file()).then_some("optional, comes with Intel's XeSS SDK"),
-                (_, f) if !f.dlss() => Some("needs a GeForce RTX card"),
-                ("nvngx_dlssg.dll", f) if !f.dlss_frames() => Some("needs an RTX 40 or 50 card"),
-                ("nvngx_dlssnr.dll", f) if f != Family::Rtx50 => Some("needs an RTX 50 card"),
-                _ => None,
-            };
             let there = path.is_file();
+            let unused = crate::blood::unused_reason(kind, file, family, there).unwrap_or_else(|| unused_in_rust(kind, file, family, there));
             Runtime { kind, name, file, there, version: there.then(|| version(&path)).flatten(), unused }
         })
         .collect()
+}
+
+/// Why a card does not use one of the package's upscaler files, if it does not.
+pub(crate) fn unused_in_rust(kind: &str, file: &str, family: Family, there: bool) -> Option<&'static str> {
+    match (file, family) {
+        _ if kind == "FSR" => None,
+        // Not part of the package: the player adds it, or does without.
+        _ if kind == "XeSS" => (!there).then_some("optional, comes with Intel's XeSS SDK"),
+        (_, f) if !f.dlss() => Some("needs a GeForce RTX card"),
+        ("nvngx_dlssg.dll", f) if !f.dlss_frames() => Some("needs an RTX 40 or 50 card"),
+        ("nvngx_dlssnr.dll", f) if f != Family::Rtx50 => Some("needs an RTX 50 card"),
+        _ => None,
+    }
 }
 
 /// Windows' file version record is not read here.

@@ -106,18 +106,25 @@ fn entry(line: &str) -> Option<(&str, &str)> {
 /// The settings file's text with `changes` made: only what is listed, and only
 /// values it takes. Other lines stay.
 pub fn set(ini: &str, changes: &[Change], mods: &Mods) -> Result<String, String> {
-    let mut lines: Vec<String> = if ini.trim().is_empty() { HEAD } else { ini }.lines().map(str::to_owned).collect();
     for c in changes {
         let feature = mods.groups.iter().flat_map(|g| &g.features).find(|f| f.preset.as_ref() == Some(&c.key));
         if !feature.is_some_and(|f| f.takes(&c.value)) {
             return Err(format!("the mod menu has no {} = {}", c.key, c.value));
         }
+    }
+    Ok(crate::blood::set_mod_lines(ini, changes).unwrap_or_else(|| lines_in_rust(ini, changes)))
+}
+
+/// The settings file with the changes in.
+pub(crate) fn lines_in_rust(ini: &str, changes: &[Change]) -> String {
+    let mut lines: Vec<String> = if ini.trim().is_empty() { HEAD } else { ini }.lines().map(str::to_owned).collect();
+    for c in changes {
         lines.retain(|l| entry(l).is_none_or(|e| e.0 != c.key));
         if !c.value.is_empty() {
             lines.push(format!("{} = {}", c.key, c.value));
         }
     }
-    Ok(lines.join("\n") + "\n")
+    lines.join("\n") + "\n"
 }
 
 #[cfg(test)]

@@ -28,6 +28,10 @@ pub struct Backup {
 
 /// The day and time in a copy's name: `20261227-090000`.
 fn stamp_of(name: &str) -> Option<&str> {
+    crate::blood::backup_stamp(name).unwrap_or_else(|| stamp_of_in_rust(name))
+}
+
+pub(crate) fn stamp_of_in_rust(name: &str) -> Option<&str> {
     let stamp = name.strip_prefix(BEFORE).unwrap_or(name);
     let digits = |t: &str, n| t.len() == n && t.bytes().all(|b| b.is_ascii_digit());
     stamp.split_once('-').filter(|(day, time)| digits(day, 8) && digits(time, 6)).map(|_| stamp)

@@ -1,0 +1,185 @@
+namespace Launcher
+
+// What "Check this PC" and the upscaler list say, and small reading of files.
+
+// A driver younger than this is not mentioned.
+const AGING_DAYS: u64 = 90
+
+// Days since 1970 of the date in a driver's entry, `5-22-2026`; nothing (an
+// empty text) if it is not a date.
+pub fn made_day(date: str) -> str {
+    let parts = date.split("-")
+    if parts.len() != 3 {
+        return ""
+    }
+    let .Some(m) = signed(trim_all(parts[0])) else {
+        return ""
+    }
+    let .Some(d) = signed(trim_all(parts[1])) else {
+        return ""
+    }
+    let .Some(y) = signed(trim_all(parts[2])) else {
+        return ""
+    }
+    let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)
+    let days: i64 = 31
+    if m == 2 {
+        days = if leap { 29 } else { 28 }
+    } else if m == 4 || m == 6 || m == 9 || m == 11 {
+        days = 30
+    } else if m < 1 || m > 12 {
+        return ""
+    }
+    if d < 1 || d > days {
+        return ""
+    }
+    let n = day_of(y, m, d)
+    "$n"
+}
+
+// Why another NVIDIA driver would be better, if so (else empty). `drivers`:
+// for each NVIDIA card its name, driver version, whether its age is known and
+// the days.
+pub fn driver_advice(drivers: str) -> str {
+    let f = fields(drivers)
+    if f.len() < 4 {
+        return ""
+    }
+    let card = f[0].clone()
+    // Entries of different versions: one of them may be of a card taken out.
+    let at: u64 = 4
+    while at + 3 < f.len() {
+        if f[at + 1] != f[1] {
+            return ""
+        }
+        at += 4
+    }
+    let .Some(number) = nvidia_number(f[1]) else {
+        return ""
+    }
+    if number.starts_with("616.") && card.contains("RTX 50") {
+        return "NVIDIA driver $number can crash RTX 50 cards while shaders are built. Another version is safer."
+    }
+    if number_at(f, 2) == 1 && number_at(f, 3) > AGING_DAYS && !kept_on_purpose(card, number) {
+        return "NVIDIA driver $number is more than 3 months old. A newer one may run better."
+    }
+    ""
+}
+
+// The files Windows marked as downloaded: how sure (0 good, 1 note, 2 bad),
+// whether there is a button to unmark them, and the words.
+pub fn marked_files(marked: u64, unread: u64) -> str {
+    let more: str = ""
+    if unread > 0 {
+        let places: str = if unread == 1 { "place" } else { "places" }
+        more = " $unread $places in the bin folder could not be looked at."
+    }
+    if marked == 0 && unread == 0 {
+        return "0${FIELD}0${FIELD}No file is marked as downloaded from the internet."
+    }
+    if marked == 0 {
+        return "1${FIELD}0${FIELD}It is not known whether a file is marked as downloaded from the internet.$more"
+    }
+    let files: str = if marked == 1 { "file is" } else { "files are" }
+    "2${FIELD}1${FIELD}$marked $files marked as downloaded, and Windows may refuse to load them.$more"
+}
+
+// Why a card does not use one of the package's upscaler files; empty if it
+// does. Families as in `card.blood`.
+pub fn unused_reason(kind: str, file: str, family: u64, there: bool) -> str {
+    if kind == "FSR" {
+        return ""
+    }
+    // Not part of the package: the player adds it, or does without.
+    if kind == "XeSS" {
+        return if there { "" } else { "optional, comes with Intel's XeSS SDK" }
+    }
+    if family > 2 {
+        return "needs a GeForce RTX card"
+    }
+    if file == "nvngx_dlssg.dll" && family > 1 {
+        return "needs an RTX 40 or 50 card"
+    }
+    if file == "nvngx_dlssnr.dll" && family != 0 {
+        return "needs an RTX 50 card"
+    }
+    ""
+}
+
+// The name and the description of each preset, in the order of `presets.blood`.
+pub fn preset_words(preset: u64) -> str {
+    match preset {
+        0 => "Low-end PC${FIELD}For weak or old cards. Lowest detail, blurrier textures, half the render size, a third of the people.",
+        1 => "Performance${FIELD}Most frames a second. Lower detail, a small render size, far fewer people and cars.",
+        2 => "Balanced${FIELD}Upscaled from two thirds of your resolution, with FPS mode on: fewer people and cars, shorter draw distance, plain reflections.",
+        3 => "Quality${FIELD}Best picture this card can be expected to hold. FPS mode off.",
+        4 => "PS5 Pro${FIELD}In the spirit of the PS5 Pro: Series X, ultra detail and full ray tracing. For cards with 12 GB or more.",
+        5 => "Game's own${FIELD}Puts these options back to the values the game and the layer choose.",
+        _ => "",
+    }
+}
+
+// The day and time in a save backup's name, `20261201-235959`, maybe with
+// "before-restore-" before it; empty if it is not one.
+pub fn backup_stamp(name: str) -> str {
+    let stamp = name.clone()
+    if stamp.starts_with("before-restore-") {
+        stamp = stamp["before-restore-".len()..stamp.len()].clone()
+    }
+    if stamp.len() != 15 || !stamp.is_char_boundary(8) || stamp.byte(8) != '-' {
+        return ""
+    }
+    for i in 0..15 {
+        if i != 8 && !is_digit(stamp.byte(i)) {
+            return ""
+        }
+    }
+    stamp
+}
+
+// The mod menu's settings file with the changes in (`changes`: names and
+// values in turn, an empty value taking the line out).
+pub fn set_mod_lines(ini: str, changes: str) -> str {
+    let start: str = ini.clone()
+    if trim_all(ini).len() == 0 {
+        start = "# What the mod menu does from the start. The launcher's Mods page writes this.\n"
+    }
+    let lines = lines_of(start)
+    let list: Vec<str> = []
+    if changes.len() > 0 {
+        list = fields(changes)
+    }
+    let at: u64 = 0
+    while at + 1 < list.len() {
+        let key = list[at].clone()
+        let value = list[at + 1].clone()
+        let kept: Vec<str> = []
+        for line in lines {
+            if !is_mod_line(line, key) {
+                kept.push(line.clone())
+            }
+        }
+        if value.len() > 0 {
+            kept.push("$key = $value")
+        }
+        lines = kept
+        at += 2
+    }
+    joined(lines)
+}
+
+fn is_mod_line(line: str, key: str) -> bool {
+    let pieces = line.split("#")
+    let head = pieces[0].clone()
+    let sign = head.find("=") catch {
+        std.NotFound { .. } => return false
+    }
+    trim_all(head[0..sign].clone()) == key
+}
+
+test "dates and backups" {
+    assert made_day("1-2-1970") == "1"
+    assert made_day("2-30-2026") == ""
+    assert backup_stamp("before-restore-20261201-235959") == "20261201-235959"
+    assert backup_stamp("20261201") == ""
+}
