@@ -134,7 +134,7 @@ fn what_it_costs() {
     }
 }
 
-/// The pixels come from the other thread, once for each panel, and only for the one asked for last.
+/// The pixels come from the other thread, once for each panel; an older one's until the last one asked for is made.
 #[test]
 fn pixels_are_made_on_the_side() {
     let panel = |width: f32| {
@@ -145,8 +145,10 @@ fn pixels_are_made_on_the_side() {
     let one = 1.0f32.to_bits();
     let wait = |key: Key, width: f32| {
         for _ in 0..500 {
-            if let Some(made) = Work::take(key, || panel(width)) {
-                return Some(made);
+            if let Some((made, size, pixels)) = Work::take(key, || panel(width))
+                && made == key
+            {
+                return Some((size, pixels));
             }
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -155,8 +157,14 @@ fn pixels_are_made_on_the_side() {
     assert!(Work::take((1, one), || panel(20.0)).is_none(), "nobody waits for it");
     let (size, pixels) = wait((1, one), 20.0).expect("made");
     assert_eq!((size, pixels.len(), pixels[0]), ([20, 10], 200, [9, 8, 7, 255]));
-    // Another before the first is taken: the first is not wanted any more.
-    assert!(Work::take((2, one), || panel(20.0)).is_none());
+    // A new panel at every look, faster than they are taken: older ones still come out.
+    let mut seen = 0;
+    for n in 4..40 {
+        std::thread::sleep(Duration::from_millis(10));
+        seen += u32::from(Work::take((n, one), || panel(20.0)).is_some_and(|m| m.0.0 < n));
+    }
+    assert!(seen > 0, "a panel that always changes is still shown");
+    // Another scale: what was made at the old one is not handed out.
     let (size, _) = wait((3, 2.0f32.to_bits()), 30.0).expect("made");
     assert_eq!(size, [60, 20]);
     assert!(Work::take((3, one), || None).is_none(), "gone before it was asked for: nothing");

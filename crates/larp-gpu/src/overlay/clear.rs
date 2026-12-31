@@ -96,15 +96,15 @@ impl Work {
         WORK.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// The pixels `key` stands for, if they are made. If not they are asked
-    /// for, of the panel `panel` gives.
-    fn take(key: Key, panel: impl FnOnce() -> Option<Panel>) -> Option<([u32; 2], Vec<[u8; 4]>)> {
+    /// The newest pixels made at `key`'s scale, and which panel they are of:
+    /// `key`'s, or one asked for before it. A panel that changes every frame
+    /// is then shown a little late, not never. If `key`'s are not made yet
+    /// they are asked for, of the panel `panel` gives.
+    fn take(key: Key, panel: impl FnOnce() -> Option<Panel>) -> Option<(Key, [u32; 2], Vec<[u8; 4]>)> {
         let mut work = Work::lock();
-        if work.made.as_ref().is_some_and(|m| m.0 == key) {
-            return work.made.take().map(|(_, size, pixels)| (size, pixels));
-        }
-        if work.asked != Some(key) {
-            (work.asked, work.made) = (Some(key), None);
+        let made = work.made.take_if(|m| m.0.1 == key.1);
+        if made.as_ref().is_none_or(|m| m.0 != key) && work.asked != Some(key) {
+            work.asked = Some(key);
             work.next = panel().map(|p| (key, p));
             if work.runs {
                 MORE.notify_one();
@@ -115,7 +115,7 @@ impl Work {
                 }
             }
         }
-        None
+        made
     }
 
     fn run() {
@@ -140,7 +140,8 @@ impl Work {
             // A fault in the drawing takes this one panel, not the thread.
             let pixels = std::panic::catch_unwind(|| draw::raster_see_through(&panel, scale)).ok();
             work = Work::lock();
-            if work.asked == Some(key) {
+            // (Another may have been asked for meanwhile: this one still shows until that is made.)
+            if work.asked.is_some_and(|a| a.1 == key.1) {
                 work.made = pixels.map(|p| (key, draw::size(&panel, scale), p));
             }
         }
@@ -207,7 +208,7 @@ pub(super) fn record(
         *kept = None;
     }
     if kept.as_ref().is_none_or(|k| k.key != key)
-        && let Some((size, pixels)) = Work::take(key, || slot().as_ref().filter(|(n, _)| *n == key.0).map(|(_, p)| p.clone()))
+        && let Some((made, size, pixels)) = Work::take(key, || slot().as_ref().filter(|(n, _)| *n == key.0).map(|(_, p)| p.clone()))
     {
         let bytes = pixels.as_flattened();
         let Some((content, data)) = host.upload_buffer(crate::hostmem::Pool::Upload, bytes.len() as u64) else {
@@ -217,7 +218,7 @@ pub(super) fn record(
         // SAFETY: the new buffer, mapped, is as large as the bytes, and nothing reads it yet.
         unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), data, bytes.len()) };
         match kept.as_mut().filter(|k| k.textures.size == size) {
-            Some(k) => (k.key, k.content) = (key, content),
+            Some(k) => (k.key, k.content) = (made, content),
             None => match Textures::new(&host.device, size, format) {
                 Ok(textures) => {
                     static SAID: AtomicBool = AtomicBool::new(false);
@@ -225,7 +226,7 @@ pub(super) fn record(
                         let kb = video_memory(&host.device, size, format) >> 10;
                         tracing::info!(width = size[0], height = size[1], kb, "overlay: a plugin's panel low on the right: video memory while it shows (said once)");
                     }
-                    *kept = Some(Shown { key, content, textures });
+                    *kept = Some(Shown { key: made, content, textures });
                 }
                 Err(e) => {
                     *kept = None;
