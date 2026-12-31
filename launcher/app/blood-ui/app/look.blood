@@ -359,8 +359,7 @@ fn slanted_tab(mut v: ui.View<Msg>, key: str, kanji: str, label: str, here: bool
 }
 
 fn diamond(mut c: ui.canvas.Ctx, x: f32, y: f32, r: f32, ink: ui.Color) {
-    c.tri_solid(pt(x - r, y), pt(x, y - r), pt(x + r, y), ink, 0u32)
-    c.tri_solid(pt(x - r, y), pt(x + r, y), pt(x, y + r), ink, 0u32)
+    four(mut c, pt(x, y - r), pt(x + r, y), pt(x, y + r), pt(x - r, y), ink, ink)
 }
 
 fn capital(text: str) -> str {

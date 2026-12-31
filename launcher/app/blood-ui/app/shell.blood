@@ -477,8 +477,10 @@ fn large_photo(s: State, mut v: ui.View<Msg>, size: ui.Size, ix: u64) {
             para(mut v, "n", "${p.when}, ${p.w} × ${p.h}", 13.0, DIM)
             link(mut v, "no", "Close", 14.0, Msg.ClosePhoto)
         }
-        gap(mut v, "g2", 8.0)
-        para(mut v, "said", if s.shown_said.len() > 0 { s.shown_said.clone() } else { " " }, 14.0, WHITE)
-        v.describe_live_polite()
+        if s.shown_said.len() > 0 {
+            gap(mut v, "g2", 8.0)
+            para(mut v, "said", s.shown_said, 14.0, WHITE)
+            v.describe_live_polite()
+        }
     }
 }
