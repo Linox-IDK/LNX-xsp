@@ -1,0 +1,6 @@
+namespace Launcher
+
+// The launcher's decisions, written in Blood. `export.blood` is where the
+// Rust side comes in; `../src/blood.rs` loads the DLL and calls them.
+pub fn main() {
+}

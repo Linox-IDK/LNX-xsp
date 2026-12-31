@@ -40,6 +40,11 @@ fn numbers(version: &str) -> Option<Vec<u32>> {
 
 /// Whether `other` is a later release than `than`. A test version never is.
 pub fn is_newer(other: &str, than: &str) -> bool {
+    // Blood says (`blood/version.blood`); the Rust below without the DLL.
+    crate::blood::is_newer(other, than).unwrap_or_else(|| is_newer_in_rust(other, than))
+}
+
+pub(crate) fn is_newer_in_rust(other: &str, than: &str) -> bool {
     matches!((numbers(other), numbers(than)), (Some(a), Some(b)) if a > b)
 }
 

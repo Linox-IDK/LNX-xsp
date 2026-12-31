@@ -1,0 +1,120 @@
+//! Decisions written in Blood (`blood/`), from `lnx_blood.dll` beside the
+//! launcher or in its `bin\`. Every function gives `None` without the DLL, or
+//! if the call trapped, and the Rust beside each use answers instead.
+//! `LNX_BLOOD=0`: the DLL is not loaded.
+
+use std::sync::OnceLock;
+
+/// The DLL's functions, as in the header Blood writes for its exports.
+macro_rules! exports {
+    ($($name:ident: fn($($arg:ty),*) -> $out:ty;)*) => {
+        #[derive(Clone, Copy)]
+        struct Blood {
+            enter: unsafe extern "C" fn() -> i32,
+            leave: unsafe extern "C" fn(),
+            trap: unsafe extern "C" fn() -> i32,
+            $($name: unsafe extern "C" fn($($arg),*) -> $out,)*
+        }
+
+        /// Every address, or nothing: a DLL of another build is not used.
+        #[cfg(windows)]
+        fn bind(find: impl Fn(&str) -> Option<*const c_void>) -> Option<Blood> {
+            // SAFETY: each address is used as what Blood's header says it is.
+            unsafe {
+                Some(Blood {
+                    enter: std::mem::transmute::<*const c_void, unsafe extern "C" fn() -> i32>(find("blood_thread_enter")?),
+                    leave: std::mem::transmute::<*const c_void, unsafe extern "C" fn()>(find("blood_thread_leave")?),
+                    trap: std::mem::transmute::<*const c_void, unsafe extern "C" fn() -> i32>(find("blood_last_trap_code")?),
+                    $($name: std::mem::transmute::<*const c_void, unsafe extern "C" fn($($arg),*) -> $out>(find(concat!("lnx_", stringify!($name)))?),)*
+                })
+            }
+        }
+    };
+}
+
+exports! {
+    is_newer: fn(*const u8, usize, *const u8, usize) -> u64;
+}
+
+#[cfg(windows)]
+use std::ffi::c_void;
+
+static BLOOD: OnceLock<Option<Blood>> = OnceLock::new();
+
+fn blood() -> Option<&'static Blood> {
+    BLOOD.get_or_init(load).as_ref()
+}
+
+/// Whether the Blood code is in use.
+pub fn on() -> bool {
+    blood().is_some()
+}
+
+fn off(value: Option<&str>) -> bool {
+    value.is_some_and(|v| ["0", "off", "false", "no"].contains(&v.trim().to_ascii_lowercase().as_str()))
+}
+
+#[cfg(windows)]
+fn load() -> Option<Blood> {
+    if off(std::env::var("LNX_BLOOD").ok().as_deref()) {
+        return None;
+    }
+    // A test names the DLL; the launcher looks only in its own folders.
+    #[cfg(test)]
+    let places: Vec<std::path::PathBuf> = std::env::var_os("LNX_BLOOD_DLL").map(Into::into).into_iter().collect();
+    #[cfg(not(test))]
+    let places = {
+        let folder = std::env::current_exe().ok()?.parent()?.to_path_buf();
+        vec![folder.join("lnx_blood.dll"), folder.join("bin").join("lnx_blood.dll")]
+    };
+    places.iter().find(|p| p.is_file()).and_then(|p| open(p))
+}
+
+#[cfg(not(windows))]
+fn load() -> Option<Blood> {
+    None
+}
+
+#[cfg(windows)]
+fn open(file: &std::path::Path) -> Option<Blood> {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn LoadLibraryW(name: *const u16) -> *mut c_void;
+        fn GetProcAddress(library: *mut c_void, name: *const u8) -> *const c_void;
+    }
+    let name: Vec<u16> = file.as_os_str().encode_wide().chain([0]).collect();
+    // SAFETY: a text that ends with a zero; the library is kept for good.
+    let library = unsafe { LoadLibraryW(name.as_ptr()) };
+    if library.is_null() {
+        return None;
+    }
+    bind(|name| {
+        let name = format!("{name}\0");
+        // SAFETY: the library is loaded and the name ends with a zero.
+        let at = unsafe { GetProcAddress(library, name.as_ptr()) };
+        (!at.is_null()).then_some(at)
+    })
+}
+
+/// Runs `f` with Blood's runtime entered on this thread.
+fn call<R>(f: impl FnOnce(&Blood) -> R) -> Option<R> {
+    let blood = blood()?;
+    // SAFETY: enter and leave around one call on the same thread.
+    unsafe {
+        (blood.enter)();
+        let out = f(blood);
+        // A call that trapped gave 0, which would read as an answer.
+        let fine = (blood.trap)() == 0;
+        (blood.leave)();
+        fine.then_some(out)
+    }
+}
+
+pub fn is_newer(other: &str, than: &str) -> Option<bool> {
+    // SAFETY: two texts with their lengths, only read.
+    call(|b| unsafe { (b.is_newer)(other.as_ptr(), other.len(), than.as_ptr(), than.len()) != 0 })
+}
+
+#[cfg(test)]
+mod tests;

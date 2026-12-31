@@ -1,0 +1,72 @@
+namespace Launcher
+
+// Is there a newer release? Versions are compared by their numbers,
+// part by part: 2.10 is after 2.9, and 2.1.0 is the same as 2.1.
+
+// One part of a version: digits, with a `+` allowed before them.
+fn part(text: str) -> Option<u64> {
+    let first: u64 = if text.starts_with("+") { 1 } else { 0 }
+    if first >= text.len() {
+        return .None
+    }
+    let n: u64 = 0
+    for i in first..text.len() {
+        let b = text.byte(i)
+        if b < '0' || b > '9' {
+            return .None
+        }
+        n = n * 10 + (b - '0').to_u64()
+        if n > 4294967295 {
+            return .None
+        }
+    }
+    .Some(n)
+}
+
+// "v2.10.0" as [2, 10]. Nothing if a part is not a number ("2.2-test").
+fn numbers(version: str) -> Option<Vec<u64>> {
+    let text = version.trim().clone()
+    while text.starts_with("v") {
+        text = text[1..text.len()].clone()
+    }
+    let list: Vec<u64> = []
+    for piece in text.split(".") {
+        let .Some(n) = part(piece) else {
+            return .None
+        }
+        list.push(n)
+    }
+    while list.len() > 0 && list[list.len() - 1] == 0 {
+        let _last = list.pop() ?? 0
+    }
+    .Some(list)
+}
+
+// Whether `other` is a later release than `than`.
+pub fn is_newer(other: str, than: str) -> bool {
+    let .Some(a) = numbers(other) else {
+        return false
+    }
+    let .Some(b) = numbers(than) else {
+        return false
+    }
+    let shorter = std.num.min(a.len(), b.len())
+    for i in 0..shorter {
+        if a[i] != b[i] {
+            return a[i] > b[i]
+        }
+    }
+    a.len() > b.len()
+}
+
+test "newer releases" {
+    assert is_newer("2.1.2", "2.1.1")
+    assert is_newer("v2.2", "2.1.1")
+    assert is_newer("2.10.0", "2.9.0")
+    assert !is_newer("2.1.1", "2.1.1")
+    assert !is_newer("2.1", "2.1.0")
+    assert !is_newer("2.1.0", "2.1.1")
+    assert !is_newer("", "2.1.1")
+    assert !is_newer("2.2-test", "2.1.1")
+    assert !is_newer("2..3", "1")
+}

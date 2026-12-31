@@ -1,0 +1,6 @@
+Package {
+    name: "launcher"
+    version: "0.1.0"
+    entry: "launcher.main"
+    ffi: Ffi { symbols: ["lnx_is_newer"] }
+}

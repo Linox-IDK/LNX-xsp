@@ -1,0 +1,17 @@
+namespace Launcher
+
+// Where the Rust side comes in. Texts arrive as bytes, a yes or no leaves as
+// 1 or 0.
+
+fn yes(answer: bool) -> u64 {
+    if answer { 1 } else { 0 }
+}
+
+fn text(bytes: [u8]) -> str {
+    std.text.from_utf8_lossy(bytes)
+}
+
+@export("lnx_is_newer")
+pub fn export_is_newer(other: [u8], than: [u8]) -> u64 {
+    yes(is_newer(text(other), text(than)))
+}
