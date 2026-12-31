@@ -5,11 +5,11 @@ namespace launcher_ui
 const NVIDIA: str = "The game needs one setting of the NVIDIA driver: the shader heap bit (0x001ABC0F = 0x40000000), for the game only. Without it the graphics card can reset and the game closes."
 
 fn says(mut v: ui.View<Msg>, key: str, text: str, width: f32) {
-    v.col(key, ui.Box { max_w: std.num.min<f32>(width, 560.0), pad: pads(0.0, 0.0, 0.0, 12.0) }) { mut v => para(mut v, "t", text, 14.0, SILVER) }
+    v.col(key, ui.Box { max_w: std.num.min<f32>(width, 510.0), pad: pads(0.0, 0.0, 0.0, 12.0) }) { mut v => para(mut v, "t", text, 14.0, SILVER) }
 }
 
 fn says_with(mut v: ui.View<Msg>, key: str, parts: Vec<Part>, width: f32) {
-    v.col(key, ui.Box { pad: pads(0.0, 0.0, 0.0, 12.0) }) { mut v => flow(mut v, "t", std.num.min<f32>(width, 560.0), parts, 14.0, SILVER) }
+    v.col(key, ui.Box { pad: pads(0.0, 0.0, 0.0, 12.0) }) { mut v => flow(mut v, "t", std.num.min<f32>(width, 510.0), parts, 14.0, SILVER) }
 }
 
 // A name and what belongs to it, as a line of a list.
@@ -150,7 +150,7 @@ fn fix_tool(what: str) -> Option<Tool> {
 fn check_page(s: State, mut v: ui.View<Msg>, w: f32) {
     says(mut v, "p", "For a game that closes at once. It looks at Windows, the package's files, your graphics cards and their settings. Looking changes nothing; each fix is a button of its own.", w)
     if s.warns.len() > 0 {
-        h2(mut v, "h1", "Warnings before you play")
+        h2(mut v, "h0", "Warnings before you play")
         warn_list(mut v, s.warns)
         h2(mut v, "h2", "Checks")
     }
@@ -354,19 +354,27 @@ fn ask_words(mut v: ui.View<Msg>, key: str, name: str, hint: str, now: str, whic
 
 fn place_line(mut v: ui.View<Msg>, key: str, name: str, path: str, w: f32, all: Vec<Tool>) {
     v.col(key, ui.Box { max_w: 780.0 }) { mut v =>
+        let room = std.num.min<f32>(w, 780.0) - 130.0 - 16.0
+        for x in all { room -= 17.0 + v.measure_text(x.label, font(14.0, BODY)) }
+        let shown = path.clone()
+        while path.contains(":\\") && path.len() > 24 && v.measure_text(shown, font(14.0, BODY)) > room - 4.0 {
+            let next = short_path(path, shown.len() - 4)
+            if next.len() >= shown.len() { break }
+            shown = next
+        }
         v.row("r", ui.Box { h: .Hug, gap: 16.0, pad: ui.Insets.xy(0.0, 8.0) }) { mut v =>
             v.col("n", ui.Box { w: fixed(130.0), h: .Hug }) { mut v => words(mut v, "t", name, 14.0, BODY, SILVER) }
             let clip = v.style(ui.Style { clip_children: true })
-            v.col("p", ui.Box { w: .Fill, h: fixed(21.0), style: clip }) { mut v => para(mut v, "t", if path.len() > 0 { short_path(path, w - 330.0) } else { "Not chosen yet" }, 14.0, DIM) }
+            v.col("p", ui.Box { w: .Fill, h: fixed(21.0), style: clip }) { mut v => para(mut v, "t", if path.len() > 0 { shown.clone() } else { "Not chosen yet" }, 14.0, DIM) }
             for i in 0..all.len() { link(mut v, "l$i", all[i].label, 14.0, all[i].msg) }
         }
         line(mut v, "line", 1.0, RULE)
     }
 }
 
-// A path cut in its middle where there is no room for it.
-fn short_path(path: str, room: f32) -> str {
-    let most = std.num.max<u64>(16, (std.num.max<f32>(room, 0.0) / 7.6).to_u64())
+// A path cut in its middle to so many letters.
+fn short_path(path: str, letters: u64) -> str {
+    let most = std.num.max<u64>(16, letters)
     if path.len() <= most { return path.clone() }
     let from = path.len() - (most - 10)
     while !path.is_char_boundary(from) { from += 1 }
@@ -382,13 +390,13 @@ fn files_page(s: State, mut v: ui.View<Msg>, w: f32) {
     place_line(mut v, "a", "Package", s.at.root, w, [tool("Change", Msg.ChoosePackage), opens("package")])
     let game: Vec<Tool> = [tool(if s.at.game.len() > 0 { "Change" } else { "Choose" }, Msg.ChooseGame { program: false }), tool("Pick its program", Msg.ChooseGame { program: true })]
     if s.at.game.len() > 0 { game.push(opens("game")) }
-    place_line(mut v, "b", "Game", s.at.game, w - 130.0, game)
+    place_line(mut v, "b", "Game", s.at.game, w, game)
     let cache: Vec<Tool> = [tool(if s.at.cache.len() > 0 { "Move" } else { "Choose" }, Msg.Cache { here: false })]
     if s.at.cache.len() > 0 { cache.push(opens("cache")) }
     place_line(mut v, "c", "Shader cache", s.at.cache, w, cache)
-    place_line(mut v, "d", "Saves", "The game's own progress", w + 200.0, [opens("saves")])
-    place_line(mut v, "e", "Save copies", "Your saves before each of the last 5 starts", w + 200.0, [tool("Restore", Msg.Go { page: "Restore a save" }), opens("backups")])
-    place_line(mut v, "f", "Copies", "Settings files as they were before your last 20 saves here", w + 300.0, [opens("copies")])
+    place_line(mut v, "d", "Saves", "The game's own progress", w, [opens("saves")])
+    place_line(mut v, "e", "Save copies", "Your saves before each of the last 5 starts", w, [tool("Restore", Msg.Go { page: "Restore a save" }), opens("backups")])
+    place_line(mut v, "f", "Copies", "Settings files as they were before your last 20 saves here", w, [opens("copies")])
     place_line(mut v, "g", "Keys", "bin\\bindings.ini", w, [opens("keys")])
     place_line(mut v, "h", "Start options", "options.ini", w, [opens("options")])
     h2(mut v, "h2", "DLSS and FSR")

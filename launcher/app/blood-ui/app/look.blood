@@ -78,8 +78,9 @@ fn h1(mut v: ui.View<Msg>, text: str) {
     }
 }
 
+// One with the key h1 is the first thing on its page.
 fn h2(mut v: ui.View<Msg>, key: str, text: str) {
-    v.col(key, ui.Box { pad: pads(0.0, 22.0, 0.0, 8.0) }) { mut v =>
+    v.col(key, ui.Box { pad: pads(0.0, if key == "h1" { 4.0 } else { 22.0 }, 0.0, 8.0) }) { mut v =>
         words(mut v, "t", text, 14.0, HALF, WHITE)
         v.describe_heading()
     }
@@ -126,7 +127,7 @@ fn blade(mut v: ui.View<Msg>, key: str, label: str, msg: Msg, on: bool) {
 
 fn plain(mut v: ui.View<Msg>, key: str, label: str, msg: Msg) {
     let st = v.style(ui.Style {
-        color: .Some(rgb(SILVER)), hover_color: .Some(rgb(0xffffff)), font: font(14.0, BODY), pad: ui.Insets.xy(16.0, 8.0),
+        color: .Some(rgb(SILVER)), hover_color: .Some(rgb(0xffffff)), font: font(14.0, BODY), pad: ui.Insets.xy(17.0, 10.0),
         bg: .Some(rgb(INK)), hover_bg: .Some(rgb(INK)), pressed_bg: .Some(rgb(0x16131a)), border_w: 1.0, border: .Some(rgb(LINE)), hover_border: .Some(rgb(SILVER)),
     })
     v.button_box(key, label, .Hug, .Hug, st, msg.clone())

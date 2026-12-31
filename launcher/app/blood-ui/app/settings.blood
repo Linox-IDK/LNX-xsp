@@ -261,7 +261,7 @@ fn sheet(mut v: ui.View<Msg>, broad: bool, body: |mut ui.View<Msg>| -> ()) {
 }
 
 fn rail_button(mut v: ui.View<Msg>, ix: u64, name: str, about: str, n: u64, here: bool, low: bool) {
-    let up: f32 = if low { 6.0 } else { 8.0 }
+    let up: f32 = if low { 6.0 } else { 9.0 }
     v.stack_ix(ix, ui.Box { pad: pads(0.0, 0.0, 0.0, if low { 2.0 } else { 4.0 }) }) { mut v =>
         let id = v.scope_id().child("b")
         let hot = v.is_hovered(id)
@@ -602,9 +602,9 @@ fn mods_page(s: State, mut v: ui.View<Msg>) {
         h1(mut v, if s.at.mods_there { "Acheron" } else { "Acheron Mod menu missing" })
         v.scroll("rows", ui.Box { h: .Fill, pad: pads(0.0, 0.0, 0.0, 80.0) }) { mut v =>
             if !s.at.mods_there {
-                para_in(mut v, "p1", "The mod menu is not part of this package. The game runs the same without it.", 14.0, SILVER, 560.0)
+                para_in(mut v, "p1", "The mod menu is not part of this package. The game runs the same without it.", 14.0, SILVER, 510.0)
                 gap(mut v, "g1", 12.0)
-                para_in(mut v, "p2", "If you have it, put Acheron.dll and Acheron.json into bin\\mods, a folder beside the game's program.", 14.0, SILVER, 560.0)
+                para_in(mut v, "p2", "If you have it, put Acheron.dll and Acheron.json into bin\\mods, a folder beside the game's program.", 14.0, SILVER, 510.0)
             } else {
                 if s.at.mods_problem.len() > 0 { para(mut v, "bad", dotted(s.at.mods_problem), 15.0, BRIGHT) }
                 let key = if s.at.mods_key.len() > 0 { s.at.mods_key.clone() } else { "F4" }
