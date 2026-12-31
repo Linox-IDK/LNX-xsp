@@ -53,3 +53,33 @@ pub fn export_preset_value(preset: u64, key: u64, family: u64, vram: u64, mut ou
     }
     bytes.len()
 }
+
+@export("lnx_stopped_itself")
+pub fn export_stopped_itself(log: [u8]) -> u64 {
+    yes(stopped_itself(text(log)))
+}
+
+@export("lnx_out_of_memory")
+pub fn export_out_of_memory(log: [u8]) -> u64 {
+    yes(out_of_memory(text(log)))
+}
+
+@export("lnx_was_removed")
+pub fn export_was_removed(log: [u8]) -> u64 {
+    yes(was_removed(text(log)))
+}
+
+@export("lnx_pool_was_full")
+pub fn export_pool_was_full(log: [u8]) -> u64 {
+    yes(pool_was_full(text(log)))
+}
+
+@export("lnx_exception")
+pub fn export_exception(of: [u8]) -> u64 {
+    exception(text(of))
+}
+
+@export("lnx_code_of_log")
+pub fn export_code_of_log(of: [u8]) -> u64 {
+    code_of_log(text(of))
+}

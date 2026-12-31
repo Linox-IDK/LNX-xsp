@@ -41,6 +41,12 @@ exports! {
     suggested: fn(u64) -> u64;
     series_s: fn(u64, u64) -> u64;
     preset_value: fn(u64, u64, u64, u64, *mut u8, usize) -> u64;
+    stopped_itself: fn(*const u8, usize) -> u64;
+    out_of_memory: fn(*const u8, usize) -> u64;
+    was_removed: fn(*const u8, usize) -> u64;
+    pool_was_full: fn(*const u8, usize) -> u64;
+    exception: fn(*const u8, usize) -> u64;
+    code_of_log: fn(*const u8, usize) -> u64;
 }
 
 #[cfg(windows)]
@@ -180,6 +186,41 @@ pub fn preset_value(preset: u64, key: u64, family: Family, vram_mb: u64) -> Opti
     let n = call(|b| unsafe { (b.preset_value)(preset, key, code(family), vram_mb, out.as_mut_ptr(), out.len()) })? as usize;
     let text = std::str::from_utf8(out.get(..n)?).ok()?;
     (!text.is_empty()).then(|| text.to_string())
+}
+
+pub fn stopped_itself(log: &str) -> Option<bool> {
+    // SAFETY: a text with its length, only read.
+    call(|b| unsafe { (b.stopped_itself)(log.as_ptr(), log.len()) != 0 })
+}
+
+pub fn out_of_memory(log: &str) -> Option<bool> {
+    // SAFETY: a text with its length, only read.
+    call(|b| unsafe { (b.out_of_memory)(log.as_ptr(), log.len()) != 0 })
+}
+
+pub fn was_removed(log: &str) -> Option<bool> {
+    // SAFETY: a text with its length, only read.
+    call(|b| unsafe { (b.was_removed)(log.as_ptr(), log.len()) != 0 })
+}
+
+pub fn pool_was_full(log: &str) -> Option<bool> {
+    // SAFETY: a text with its length, only read.
+    call(|b| unsafe { (b.pool_was_full)(log.as_ptr(), log.len()) != 0 })
+}
+
+/// Blood gives an exit code as its 32 bits, and one more than the largest for none.
+fn number(value: u64) -> Option<i32> {
+    u32::try_from(value).ok().map(|n| n as i32)
+}
+
+pub fn exception(text: &str) -> Option<Option<i32>> {
+    // SAFETY: a text with its length, only read.
+    call(|b| unsafe { (b.exception)(text.as_ptr(), text.len()) }).map(number)
+}
+
+pub fn code_of_log(text: &str) -> Option<Option<i32>> {
+    // SAFETY: a text with its length, only read.
+    call(|b| unsafe { (b.code_of_log)(text.as_ptr(), text.len()) }).map(number)
 }
 
 #[cfg(test)]

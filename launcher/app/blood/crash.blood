@@ -1,0 +1,136 @@
+namespace Launcher
+
+// What a run that ended left in its log. A number that is not there is
+// given as `NO_NUMBER`: one more than the largest exit code.
+
+const NO_NUMBER: u64 = 4294967296
+
+// Where `what` begins for the last time.
+fn last(text: str, what: str) -> Option<u64> {
+    let found: Option<u64> = .None
+    let from: u64 = 0
+    while from <= text.len() {
+        let at = text.find_from(what, from) catch {
+            std.NotFound { .. } => return found
+        }
+        found = .Some(at)
+        from = at + 1
+    }
+    found
+}
+
+// The program says in its log that it ends itself.
+pub fn stopped_itself(log: str) -> bool {
+    log.contains("; ending the process") || log.contains("larp: unimplemented import")
+}
+
+pub fn out_of_memory(log: str) -> bool {
+    log.contains("paging file is too small") || log.contains("LLVM ERROR: out of memory") || log.contains("memory allocation of ") || log.contains("refused to commit pages") || log.contains("Windows commit limit reached")
+}
+
+// What failed on the card says that the card was lost.
+pub fn was_removed(what: str) -> bool {
+    what.contains("device removed") || what.contains("DEVICE_REMOVED") || what.contains("0x887A0005") || what.contains("0x887A0006") || what.contains("0x887A0007") || what.contains("0x887A0020")
+}
+
+// The texture pool was full in a loading pause that had not ended.
+pub fn pool_was_full(log: str) -> bool {
+    let .Some(at) = last(log, "waits for streaming with its pool full") else {
+        return false
+    }
+    !log[at..log.len()].contains("the streaming pause is over")
+}
+
+fn hex(b: u8) -> Option<u64> {
+    if b >= '0' && b <= '9' {
+        .Some((b - '0').to_u64())
+    } else if b >= 'a' && b <= 'f' {
+        .Some((b - 'a').to_u64() + 10)
+    } else if b >= 'A' && b <= 'F' {
+        .Some((b - 'A').to_u64() + 10)
+    } else {
+        .None
+    }
+}
+
+// The number of the exception that ended the run, from the program's own line.
+pub fn exception(log: str) -> u64 {
+    let mark = "unhandled exception 0x"
+    let .Some(found) = last(log, mark) else {
+        return NO_NUMBER
+    }
+    let at = found + mark.len()
+    let n: u64 = 0
+    let digits: u64 = 0
+    while at < log.len() {
+        let .Some(d) = hex(log.byte(at)) else {
+            break
+        }
+        n = n * 16 + d
+        if n >= NO_NUMBER {
+            return NO_NUMBER
+        }
+        digits += 1
+        at += 1
+    }
+    if digits == 0 { NO_NUMBER } else { n }
+}
+
+// The exit code in a kept crash log's name,
+// `crashes/crash-<day>-<time>-<code>.log`. A code below zero comes back as
+// its 32 bits.
+pub fn code_of_log(name: str) -> u64 {
+    let start = "crashes/crash-"
+    let end = ".log"
+    if !name.starts_with(start) || !name.ends_with(end) || name.len() < start.len() + end.len() {
+        return NO_NUMBER
+    }
+    let stamped = name[start.len()..name.len() - end.len()].clone()
+    // Past the day and the time, each with its dash: "YYYYmmdd-HHMMSS-".
+    if stamped.len() <= 16 || !stamped.is_char_boundary(16) {
+        return NO_NUMBER
+    }
+    let first: u64 = 16
+    let below = stamped.byte(first) == '-'
+    if below || stamped.byte(first) == '+' {
+        first += 1
+    }
+    if first >= stamped.len() {
+        return NO_NUMBER
+    }
+    let n: u64 = 0
+    for i in first..stamped.len() {
+        let b = stamped.byte(i)
+        if b < '0' || b > '9' {
+            return NO_NUMBER
+        }
+        n = n * 10 + (b - '0').to_u64()
+        if n > 2147483648 {
+            return NO_NUMBER
+        }
+    }
+    if below {
+        if n == 0 { 0 } else { NO_NUMBER - n }
+    } else if n > 2147483647 {
+        NO_NUMBER
+    } else {
+        n
+    }
+}
+
+test "crash log marks" {
+    assert stopped_itself("x; ending the process")
+    assert out_of_memory("LLVM ERROR: out of memory")
+    assert was_removed("DXGI_ERROR_DEVICE_REMOVED")
+    assert pool_was_full("waits for streaming with its pool full at 2054 MB")
+    assert !pool_was_full("waits for streaming with its pool full\nthe streaming pause is over")
+    assert !pool_was_full("")
+}
+
+test "numbers from a crash" {
+    assert exception("larp: unhandled exception 0xc0000005 at a.dll+0x1") == 3221225477
+    assert exception("first-chance exception 0x80000003") == NO_NUMBER
+    assert code_of_log("crashes/crash-20261227-004230--2147483645.log") == 2147483651
+    assert code_of_log("crashes/crash-20261227-004230-3.log") == 3
+    assert code_of_log("play.log") == NO_NUMBER
+}

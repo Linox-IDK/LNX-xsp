@@ -46,7 +46,7 @@ pub fn explain(code: Option<i32>, log: &str, said: &str) -> Option<Reason> {
         return reason("Your game files were changed.", "Put back the original files, or reinstall the game.", None);
     }
     // Out of memory ends the game with the same numbers as other faults.
-    if OUT_OF_MEMORY.iter().any(|mark| log.contains(mark)) || said.contains("Your PC ran out of memory") {
+    if out_of_memory(log) || said.contains("Your PC ran out of memory") {
         return reason(
             "Your PC ran out of memory.",
             "Close browsers and big programs, make the Windows page file 32768 MB, then restart the PC.",
@@ -114,6 +114,11 @@ pub fn explain(code: Option<i32>, log: &str, said: &str) -> Option<Reason> {
 
 /// The exit code in a kept crash log's name, `crashes/crash-<day>-<time>-<code>.log`.
 pub fn code_of_log(name: &str) -> Option<i32> {
+    // Blood says (`blood/crash.blood`), here and below; the Rust without the DLL.
+    crate::blood::code_of_log(name).unwrap_or_else(|| code_of_log_in_rust(name))
+}
+
+pub(crate) fn code_of_log_in_rust(name: &str) -> Option<i32> {
     let stamped = name.strip_prefix("crashes/crash-")?.strip_suffix(".log")?;
     // Past the day and the time, each with its dash.
     stamped.get("YYYYmmdd-HHMMSS-".len()..)?.parse().ok()
@@ -125,16 +130,28 @@ fn reset() -> Option<Reason> {
 
 /// Whether what failed on the card says that the card was lost.
 fn was_removed(what: &str) -> bool {
+    crate::blood::was_removed(what).unwrap_or_else(|| was_removed_in_rust(what))
+}
+
+pub(crate) fn was_removed_in_rust(what: &str) -> bool {
     ["device removed", "DEVICE_REMOVED", "0x887A0005", "0x887A0006", "0x887A0007", "0x887A0020"].iter().any(|mark| what.contains(mark))
 }
 
 /// Whether the program says in its log that it ends itself.
 fn stopped_itself(log: &str) -> bool {
+    crate::blood::stopped_itself(log).unwrap_or_else(|| stopped_itself_in_rust(log))
+}
+
+pub(crate) fn stopped_itself_in_rust(log: &str) -> bool {
     STOPPED_ITSELF.iter().any(|mark| log.contains(mark))
 }
 
 /// The number of the exception that ended the run, from the program's own line.
 fn exception(log: &str) -> Option<i32> {
+    crate::blood::exception(log).unwrap_or_else(|| exception_in_rust(log))
+}
+
+pub(crate) fn exception_in_rust(log: &str) -> Option<i32> {
     let (_, rest) = log.rsplit_once("unhandled exception 0x")?;
     let digits: String = rest.chars().take_while(char::is_ascii_hexdigit).collect();
     u32::from_str_radix(&digits, 16).ok().map(|n| n as i32)
@@ -142,7 +159,19 @@ fn exception(log: &str) -> Option<i32> {
 
 /// Whether the texture pool was full in a loading pause that had not ended.
 fn pool_was_full(log: &str) -> bool {
+    crate::blood::pool_was_full(log).unwrap_or_else(|| pool_was_full_in_rust(log))
+}
+
+pub(crate) fn pool_was_full_in_rust(log: &str) -> bool {
     log.rfind(POOL_FULL).is_some_and(|at| !log[at..].contains(PAUSE_OVER))
+}
+
+fn out_of_memory(log: &str) -> bool {
+    crate::blood::out_of_memory(log).unwrap_or_else(|| out_of_memory_in_rust(log))
+}
+
+pub(crate) fn out_of_memory_in_rust(log: &str) -> bool {
+    OUT_OF_MEMORY.iter().any(|mark| log.contains(mark))
 }
 
 #[cfg(test)]

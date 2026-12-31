@@ -76,3 +76,30 @@ fn presets_as_rust_says() {
         }
     }
 }
+
+#[test]
+#[ignore = "needs LNX_BLOOD_DLL"]
+fn crash_logs_as_rust_says() {
+    use crate::crash::*;
+    assert!(on(), "no DLL");
+    let pieces = [
+        "; ending the process", "larp: unimplemented import", "paging file is too small", "LLVM ERROR: out of memory",
+        "memory allocation of ", "refused to commit pages", "Windows commit limit reached", "waits for streaming with its pool full",
+        "the streaming pause is over", "device removed", "DEVICE_REMOVED", "0x887A0005", "0x887A0020", "unhandled exception 0x",
+        "c0000005", "80000003", "1ffffffff", "A", " ", "\n", "é", "x", "0",
+    ];
+    let mut dice = Dice(3);
+    for _ in 0..100_000 {
+        let log = dice.text(&pieces, 8);
+        assert_eq!(stopped_itself(&log), Some(stopped_itself_in_rust(&log)), "{log:?}");
+        assert_eq!(out_of_memory(&log), Some(out_of_memory_in_rust(&log)), "{log:?}");
+        assert_eq!(was_removed(&log), Some(was_removed_in_rust(&log)), "{log:?}");
+        assert_eq!(pool_was_full(&log), Some(pool_was_full_in_rust(&log)), "{log:?}");
+        assert_eq!(exception(&log), Some(exception_in_rust(&log)), "{log:?}");
+    }
+    let pieces = ["crashes/", "crash-", "crashes/crash-", ".log", "20261227-004230-", "-", "+", "0", "3", "2147483647", "2147483648", "2147483649", "é", "x"];
+    for _ in 0..100_000 {
+        let name = dice.text(&pieces, 6);
+        assert_eq!(super::code_of_log(&name), Some(code_of_log_in_rust(&name)), "{name:?}");
+    }
+}
