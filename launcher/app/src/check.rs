@@ -284,6 +284,11 @@ pub fn prefer_strong_card(i: &Install) -> Result<usize, String> {
 /// Whether Resizable BAR is off, from nvidia-smi's memory report.
 #[cfg(windows)]
 fn small_bar(report: &str) -> Option<bool> {
+    // Blood says (`blood/`); the Rust below without the DLL.
+    crate::blood::small_bar(report).unwrap_or_else(|| small_bar_in_rust(report))
+}
+
+pub(crate) fn small_bar_in_rust(report: &str) -> Option<bool> {
     let total = |part: &str| -> Option<u64> {
         let after = report.split_once(part)?.1;
         let line = after.lines().find(|l| l.trim_start().starts_with("Total"))?;
@@ -305,55 +310,101 @@ pub fn rebar_off() -> Option<bool> {
     None
 }
 
+/// What was found out on the PC.
+#[derive(Debug, Clone)]
+pub struct PcFacts {
+    pub build: u32,
+    /// Files of the package that are not there.
+    pub missing: Vec<String>,
+    /// The finding about files marked as downloaded: how sure, whether there is a button, the words.
+    pub marked: (u8, bool, String),
+    /// Each graphics card Windows lists, with its driver's version.
+    pub drivers: Vec<(String, String)>,
+    /// The card in use is listed with more than one driver version.
+    pub unclear: bool,
+    pub card: String,
+    pub advice: Option<String>,
+    /// Programs Windows is not told to start on the strong card.
+    pub weak: usize,
+    pub rebar_off: Option<bool>,
+}
+
 #[cfg(windows)]
 pub fn run(i: &Install, card: &Card) -> Vec<Finding> {
     let bin = i.root.join("bin");
-    let mut all = Vec::new();
     let build = win::machine(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber").and_then(|b| b.parse::<u32>().ok()).unwrap_or(0);
+    let program = play::exe_name(i);
+    let missing: Vec<String> =
+        [program.as_str(), "SDL3.dll", r"D3D12\D3D12Core.dll"].into_iter().filter(|f| !bin.join(f).is_file()).map(str::to_owned).collect();
+    let marked = blocked(&bin).finding();
+    let marked = (marked.mark as u8, marked.fix.is_some(), marked.text);
+    let all = drivers();
+    let facts = PcFacts {
+        build,
+        missing,
+        marked,
+        drivers: all.iter().map(|d| (d.card.clone(), d.version.clone())).collect(),
+        unclear: driver_of(&all, card) == Found::Unclear,
+        card: card.name.clone(),
+        advice: driver_advice(&all),
+        weak: weak(HKEY_CURRENT_USER, &programs(i)).len(),
+        rebar_off: rebar_off(),
+    };
+    findings_of(&facts)
+}
+
+/// The lines for what was found: Blood's (`blood/findings.blood`), or these.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn findings_of(facts: &PcFacts) -> Vec<Finding> {
+    crate::blood::findings(facts).unwrap_or_else(|| findings_in_rust(facts))
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn findings_in_rust(facts: &PcFacts) -> Vec<Finding> {
+    let mut all = Vec::new();
+    let build = facts.build;
     all.push(if build >= 19045 {
         finding(Mark::Good, format!("Windows build {build} is new enough."))
     } else {
         finding(Mark::Bad, format!("Windows build {build} is too old. Update to Windows 10 22H2 or Windows 11."))
     });
-    let program = play::exe_name(i);
-    let missing: Vec<&str> = [program.as_str(), "SDL3.dll", r"D3D12\D3D12Core.dll"].into_iter().filter(|f| !bin.join(f).is_file()).collect();
-    all.push(if missing.is_empty() {
+    all.push(if facts.missing.is_empty() {
         finding(Mark::Good, "The program's files are all there.")
     } else {
         finding(
             Mark::Bad,
             format!(
                 "Missing in the bin folder: {}. Your antivirus may have taken them away. Restore them there (or make this folder an exception), or unpack the zip again.",
-                missing.join(", ")
+                facts.missing.join(", ")
             ),
         )
     });
-    all.push(blocked(&bin).finding());
-    let drivers = drivers();
-    for d in &drivers {
-        let number = if d.card.contains("NVIDIA") { nvidia_number(&d.version) } else { None };
-        all.push(finding(Mark::Note, format!("{}, driver {}.", d.card, number.as_deref().unwrap_or(&d.version))));
+    let (mark, button, words) = &facts.marked;
+    all.push(Finding { mark: [Mark::Good, Mark::Note, Mark::Bad][usize::from((*mark).min(2))], fix: button.then_some("unblock"), text: words.clone() });
+    let drivers = &facts.drivers;
+    for (card, version) in drivers {
+        let number = if card.contains("NVIDIA") { nvidia_number(version) } else { None };
+        all.push(finding(Mark::Note, format!("{card}, driver {}.", number.as_deref().unwrap_or(version))));
     }
-    if !drivers.iter().any(|d| d.card.contains("NVIDIA")) {
+    if !drivers.iter().any(|d| d.0.contains("NVIDIA")) {
         all.push(finding(Mark::Bad, "No NVIDIA card was found. The game is tested on NVIDIA RTX cards only."));
-    } else if drivers.iter().any(|d| d.card != drivers[0].card) {
+    } else if drivers.iter().any(|d| d.0 != drivers[0].0) {
         all.push(finding(Mark::Note, "This PC has more than one graphics card, and Windows may start the game on the wrong one."));
     }
-    if driver_of(&drivers, card) == Found::Unclear {
-        all.push(finding(Mark::Note, format!("Windows lists more than one driver version for {}, so its driver was not judged.", card.name)));
+    if facts.unclear {
+        all.push(finding(Mark::Note, format!("Windows lists more than one driver version for {}, so its driver was not judged.", facts.card)));
     }
-    if let Some(why) = driver_advice(&drivers) {
-        all.push(Finding { fix: Some("driver"), ..finding(Mark::Bad, why) });
+    if let Some(why) = &facts.advice {
+        all.push(Finding { fix: Some("driver"), ..finding(Mark::Bad, why.clone()) });
     }
-    let weak = weak(HKEY_CURRENT_USER, &programs(i)).len();
-    all.push(if weak == 0 {
+    all.push(if facts.weak == 0 {
         finding(Mark::Good, "Windows starts the game on the strong graphics card.")
     } else {
         Finding { fix: Some("card"), ..finding(Mark::Bad, "Windows is not told to start the game on the strong graphics card.") }
     });
     // An RTX 20 card and older has no Resizable BAR to turn on.
-    let can = drivers.iter().any(|d| crate::warn::has_rebar(&d.card));
-    match rebar_off() {
+    let can = drivers.iter().any(|d| crate::warn::has_rebar(&d.0));
+    match facts.rebar_off {
         Some(true) if can => all.push(finding(
             Mark::Bad,
             "Resizable BAR is off, so textures load much slower. Turn on \"Re-Size BAR Support\" and \"Above 4G Decoding\" in the BIOS (CSM must be off).",

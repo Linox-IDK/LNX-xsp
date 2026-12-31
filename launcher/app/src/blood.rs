@@ -6,7 +6,7 @@
 use crate::card::Family;
 use crate::docs::Switch;
 use crate::keys::{Action, Tune};
-use crate::check::Driver;
+use crate::check::{Driver, Finding, Mark, PcFacts};
 use crate::model::Change;
 use crate::log::Fact;
 use crate::play::{How, Launch, Shaders};
@@ -89,6 +89,12 @@ exports! {
     preset_words: fn(u64, *mut u8, usize) -> u64;
     backup_stamp: fn(*const u8, usize, *mut u8, usize) -> u64;
     set_mod_lines: fn(*const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
+    findings: fn(*const u8, usize, *mut u8, usize) -> u64;
+    small_bar: fn(*const u8, usize, *mut u8, usize) -> u64;
+    pad_name: fn(u64, u64, *mut u8, usize) -> u64;
+    photo_name: fn(*const u8, usize, *mut u8, usize) -> u64;
+    jpeg_length: fn(*const u8, usize) -> u64;
+    plain_name: fn(*const u8, usize, *mut u8, usize) -> u64;
 }
 
 #[cfg(windows)]
@@ -653,6 +659,76 @@ pub fn set_mod_lines(ini: &str, changes: &[Change]) -> Option<String> {
     let changes = pack(&changes.iter().flat_map(|c| [c.key.clone(), c.value.clone()]).collect::<Vec<_>>());
     // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
     let out = answer(|b, p, n| unsafe { (b.set_mod_lines)(ini.as_ptr(), ini.len(), changes.as_ptr(), changes.len(), p, n) })?;
+    (!out.is_empty()).then_some(out)
+}
+
+/// What was found out on the PC, for the lines "Check this PC" shows.
+pub fn findings(facts: &PcFacts) -> Option<Vec<Finding>> {
+    let (mark, button, words) = &facts.marked;
+    // In the order `blood/findings.blood` reads them.
+    let mut fields = vec![
+        facts.build.to_string(),
+        facts.missing.join(", "),
+        mark.to_string(),
+        u64::from(*button).to_string(),
+        words.clone(),
+        u64::from(facts.unclear).to_string(),
+        facts.card.clone(),
+        facts.advice.clone().unwrap_or_default(),
+        facts.weak.to_string(),
+        facts.rebar_off.map_or(0, |off| if off { 1 } else { 2 }).to_string(),
+    ];
+    for (card, version) in &facts.drivers {
+        fields.extend([card.clone(), version.clone()]);
+    }
+    let fields = pack(&fields);
+    // SAFETY: a text with its length, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.findings)(fields.as_ptr(), fields.len(), p, n) })?;
+    let all = records(&out)
+        .map(|f| match f[..] {
+            [mark, fix, words] => Some(Finding {
+                mark: [Mark::Good, Mark::Note, Mark::Bad][mark.parse::<usize>().ok()?.min(2)],
+                fix: some(fix),
+                text: words.to_owned(),
+            }),
+            _ => None,
+        })
+        .collect::<Option<Vec<_>>>()?;
+    (!all.is_empty()).then_some(all)
+}
+
+pub fn small_bar(report: &str) -> Option<Option<bool>> {
+    // SAFETY: a text with its length, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.small_bar)(report.as_ptr(), report.len(), p, n) })?;
+    Some(match out.as_str() {
+        "1" => Some(true),
+        "0" => Some(false),
+        _ => None,
+    })
+}
+
+pub fn pad_name(vendor: u32, product: u32) -> Option<Option<&'static str>> {
+    // SAFETY: plain numbers; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.pad_name)(u64::from(vendor), u64::from(product), p, n) })?;
+    Some(some(&out))
+}
+
+pub fn photo_name(file: &str) -> Option<Option<(u8, &str)>> {
+    // SAFETY: a text with its length, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.photo_name)(file.as_ptr(), file.len(), p, n) })?;
+    let Some((kind, name)) = out.split_once(FIELD) else { return Some(None) };
+    file.ends_with(name).then(|| Some((kind.as_bytes()[0], &file[file.len() - name.len()..])))
+}
+
+pub fn jpeg_length(bytes: &[u8]) -> Option<Option<usize>> {
+    // SAFETY: bytes with their length, only read.
+    let length = call(|b| unsafe { (b.jpeg_length)(bytes.as_ptr(), bytes.len()) })? as usize;
+    Some((length > 0 && length <= bytes.len()).then_some(length))
+}
+
+pub fn plain_name(name: &str) -> Option<String> {
+    // SAFETY: a text with its length, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.plain_name)(name.as_ptr(), name.len(), p, n) })?;
     (!out.is_empty()).then_some(out)
 }
 

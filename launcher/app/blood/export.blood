@@ -260,3 +260,33 @@ pub fn export_backup_stamp(name: [u8], mut out: [u8]) -> u64 {
 pub fn export_set_mod_lines(ini: [u8], changes: [u8], mut out: [u8]) -> u64 {
     give(set_mod_lines(text(ini), text(changes)), mut out)
 }
+
+@export("lnx_findings")
+pub fn export_findings(facts: [u8], mut out: [u8]) -> u64 {
+    give(findings(text(facts)), mut out)
+}
+
+@export("lnx_small_bar")
+pub fn export_small_bar(report: [u8], mut out: [u8]) -> u64 {
+    give(small_bar(text(report)), mut out)
+}
+
+@export("lnx_pad_name")
+pub fn export_pad_name(vendor: u64, product: u64, mut out: [u8]) -> u64 {
+    give(pad_name(vendor, product), mut out)
+}
+
+@export("lnx_photo_name")
+pub fn export_photo_name(file: [u8], mut out: [u8]) -> u64 {
+    give(photo_name(text(file)), mut out)
+}
+
+@export("lnx_jpeg_length")
+pub fn export_jpeg_length(b: [u8]) -> u64 {
+    jpeg_length(b)
+}
+
+@export("lnx_plain_name")
+pub fn export_plain_name(name: [u8], mut out: [u8]) -> u64 {
+    give(plain_name(text(name)), mut out)
+}

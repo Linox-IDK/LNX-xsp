@@ -1,0 +1,260 @@
+namespace Launcher
+
+// "Check this PC": from what was found out on the PC to the lines shown.
+// Also small reading: a controller's name, a photo file's name and its JPEG.
+
+// One finding: how sure (0 good, 1 note, 2 bad), the button under it (empty:
+// none), and the words.
+fn say(mut out: Vec<str>, mark: u64, fix: str, words: str) {
+    out.push("$mark${FIELD}$fix${FIELD}$words")
+}
+
+// `facts`: the Windows build, the missing files, the marked files' finding (mark, button, words), whether the card the driver was
+// judged for is unclear, the card's name, the driver advice, how many of the
+// programs are not on the strong card, whether Resizable BAR is off (0 not
+// known, 1 off, 2 on), then each driver's card name and version.
+pub fn findings(facts: str) -> str {
+    let f = fields(facts)
+    let out: Vec<str> = []
+    if f.len() < 10 {
+        return ""
+    }
+    let build = number_at(f, 0)
+    if build >= 19045 {
+        say(mut out, 0, "", "Windows build $build is new enough.")
+    } else {
+        say(mut out, 2, "", "Windows build $build is too old. Update to Windows 10 22H2 or Windows 11.")
+    }
+    let missing = f[1].clone()
+    if missing.len() == 0 {
+        say(mut out, 0, "", "The program's files are all there.")
+    } else {
+        say(mut out, 2, "", "Missing in the bin folder: $missing. Your antivirus may have taken them away. Restore them there (or make this folder an exception), or unpack the zip again.")
+    }
+    let marked_mark = number_at(f, 2)
+    let marked_fix: str = if f[3] == "1" { "unblock" } else { "" }
+    let marked_words = f[4].clone()
+    say(mut out, marked_mark, marked_fix, marked_words)
+    let nvidia = false
+    let can = false
+    let several = false
+    let at: u64 = 10
+    while at + 1 < f.len() {
+        let card = f[at].clone()
+        let version = f[at + 1].clone()
+        let shown = version.clone()
+        if card.contains("NVIDIA") {
+            nvidia = true
+            if nvidia_number(version) is .Some(number) {
+                shown = number
+            }
+        }
+        if card != f[10] {
+            several = true
+        }
+        if has_rebar(card) {
+            can = true
+        }
+        say(mut out, 1, "", "$card, driver $shown.")
+        at += 2
+    }
+    if !nvidia {
+        say(mut out, 2, "", "No NVIDIA card was found. The game is tested on NVIDIA RTX cards only.")
+    } else if several {
+        say(mut out, 1, "", "This PC has more than one graphics card, and Windows may start the game on the wrong one.")
+    }
+    if f[5] == "1" {
+        let name = f[6].clone()
+        say(mut out, 1, "", "Windows lists more than one driver version for $name, so its driver was not judged.")
+    }
+    let advice = f[7].clone()
+    if advice.len() > 0 {
+        say(mut out, 2, "driver", advice)
+    }
+    if number_at(f, 8) == 0 {
+        say(mut out, 0, "", "Windows starts the game on the strong graphics card.")
+    } else {
+        say(mut out, 2, "card", "Windows is not told to start the game on the strong graphics card.")
+    }
+    // An RTX 20 card and older has no Resizable BAR to turn on.
+    if f[9] == "1" && can {
+        say(mut out, 2, "", "Resizable BAR is off, so textures load much slower. Turn on \"Re-Size BAR Support\" and \"Above 4G Decoding\" in the BIOS (CSM must be off).")
+    } else if f[9] == "2" {
+        say(mut out, 0, "", "Resizable BAR is on.")
+    }
+    std.text.join(out, RECORD)
+}
+
+// The number of MiB on the "Total" line under `part` of nvidia-smi's report.
+fn total_under(report: str, part: str) -> Option<u64> {
+    let at = report.find(part) catch {
+        std.NotFound { .. } => return .None
+    }
+    let rest = report[at + part.len()..report.len()].clone()
+    for line in lines_of(rest) {
+        if !trim_all(line).starts_with("Total") {
+            continue
+        }
+        let colon = line.find(":") catch {
+            std.NotFound { .. } => return .None
+        }
+        let value = trim_all(line[colon + 1..line.len()].clone())
+        if !value.ends_with("MiB") {
+            return .None
+        }
+        return whole(trim_all(value[0..value.len() - 3].clone()))
+    }
+    .None
+}
+
+// Whether Resizable BAR is off, from nvidia-smi: "1" off, "0" on, "" not said.
+pub fn small_bar(report: str) -> str {
+    let .Some(vram) = total_under(report, "FB Memory Usage") else {
+        return ""
+    }
+    let .Some(bar) = total_under(report, "BAR1 Memory Usage") else {
+        return ""
+    }
+    if vram > 2048 && bar < 1024 {
+        "1"
+    } else {
+        "0"
+    }
+}
+
+// Sony's DualShock 4 (both models and the USB adapter), DualSense and
+// DualSense Edge.
+pub fn pad_name(vendor: u64, product: u64) -> str {
+    if vendor != 0x054c {
+        ""
+    } else if product == 0x05c4 || product == 0x09cc || product == 0x0ba0 {
+        "DualShock 4"
+    } else if product == 0x0ce6 {
+        "DualSense"
+    } else if product == 0x0df2 {
+        "DualSense Edge"
+    } else {
+        ""
+    }
+}
+
+fn all_digits(text: str) -> bool {
+    if text.len() == 0 {
+        return false
+    }
+    for i in 0..text.len() {
+        if !is_digit(text.byte(i)) {
+            return false
+        }
+    }
+    true
+}
+
+// What a photo file is of: `GA4_<number>` is the wide picture and `GA8_...`
+// the square one. The kind's first figure and the name without the "GA" and
+// that figure; empty for any other file.
+pub fn photo_name(file: str) -> str {
+    if !file.starts_with("GA") {
+        return ""
+    }
+    let rest = file[2..file.len()].clone()
+    let at = rest.find("_") catch {
+        std.NotFound { .. } => return ""
+    }
+    let kind = rest[0..at].clone()
+    let number = rest[at + 1..rest.len()].clone()
+    if kind.len() != 3 || !all_digits(kind) || !all_digits(number) {
+        return ""
+    }
+    let first = kind[0..1].clone()
+    let name = file[3..file.len()].clone()
+    "$first$FIELD$name"
+}
+
+// The length of the JPEG the bytes begin with, if it is whole: each segment
+// follows the one before, there is a frame and a scan, and the end mark comes.
+// 0: not one.
+pub fn jpeg_length(b: [u8]) -> u64 {
+    let n = b.len()
+    if n < 2 || b[0] != 0xFF || b[1] != 0xD8 {
+        return 0
+    }
+    let at: u64 = 2
+    let frame = false
+    let scan = false
+    while true {
+        if at >= n || b[at] != 0xFF || at + 1 >= n {
+            return 0
+        }
+        let mark = b[at + 1]
+        if mark == 0xFF {
+            at += 1 // filling before a mark
+            continue
+        }
+        if mark == 0xD9 {
+            return if frame && scan { at + 2 } else { 0 }
+        }
+        // Marks that have no place here: none, a restart outside a scan, another start.
+        if mark <= 0x01 || (mark >= 0xD0 && mark <= 0xD8) {
+            return 0
+        }
+        if at + 3 >= n {
+            return 0
+        }
+        let size = b[at + 2].to_u64() * 256 + b[at + 3].to_u64()
+        if size < 2 || at + 2 + size > n {
+            return 0
+        }
+        at += 2 + size
+        if mark >= 0xC0 && mark <= 0xCF && mark != 0xC4 && mark != 0xC8 && mark != 0xCC {
+            frame = true
+        }
+        if mark == 0xDA {
+            scan = true
+            // The picture's data: up to a mark that is neither a plain FF nor a restart.
+            let found = false
+            while at + 1 < n {
+                let next = b[at + 1]
+                if b[at] == 0xFF && next != 0 && !(next >= 0xD0 && next <= 0xD7) {
+                    found = true
+                    break
+                }
+                at += 1
+            }
+            if !found {
+                return 0
+            }
+        }
+    }
+    0
+}
+
+// A file name from the page: letters, digits, spaces, dots and dashes only.
+pub fn plain_name(name: str) -> str {
+    let kept: str = ""
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        if kept.len() < 80 && (is_digit(b) || is_letter(b) || b == ' ' || b == '-' || b == '.') {
+            kept.push(name[i..i + 1].clone())
+        }
+    }
+    let from: u64 = 0
+    let to = kept.len()
+    while from < to && (kept.byte(from) == ' ' || kept.byte(from) == '.') {
+        from += 1
+    }
+    while to > from && (kept.byte(to - 1) == ' ' || kept.byte(to - 1) == '.') {
+        to -= 1
+    }
+    if from == to {
+        return "Photo"
+    }
+    kept[from..to].clone()
+}
+
+test "small reading" {
+    assert pad_name(0x054c, 0x0ce6) == "DualSense"
+    assert photo_name("GA400_12") == "4${FIELD}00_12"
+    assert photo_name("GA400_x") == ""
+    assert plain_name(" a/b.. ") == "ab"
+}

@@ -2,6 +2,11 @@
 
 /// Sony's DualShock 4 (both models and the USB adapter), DualSense and DualSense Edge.
 pub fn name(vendor: u32, product: u32) -> Option<&'static str> {
+    // Blood says (`blood/`); the Rust below without the DLL.
+    crate::blood::pad_name(vendor, product).unwrap_or_else(|| name_in_rust(vendor, product))
+}
+
+pub(crate) fn name_in_rust(vendor: u32, product: u32) -> Option<&'static str> {
     match (vendor, product) {
         (0x054c, 0x05c4 | 0x09cc | 0x0ba0) => Some("DualShock 4"),
         (0x054c, 0x0ce6) => Some("DualSense"),

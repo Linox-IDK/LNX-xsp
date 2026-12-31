@@ -409,3 +409,70 @@ fn files_as_rust_says() {
         assert_eq!(super::set_mod_lines(&text, &changes), Some(crate::mods::lines_in_rust(&text, &changes)), "{text:?} {changes:?}");
     }
 }
+
+#[test]
+#[ignore = "needs LNX_BLOOD_DLL"]
+fn pc_checks_as_rust_says() {
+    use crate::check::{PcFacts, findings_in_rust, small_bar_in_rust};
+    assert!(on(), "no DLL");
+    let mut dice = Dice(15);
+    let cards = ["NVIDIA GeForce RTX 5070", "NVIDIA GeForce RTX 2060", "AMD Radeon RX 6600", "Intel Arc"];
+    let versions = ["32.0.16.1656", "31.0.21001.1", "1", ""];
+    for _ in 0..30_000 {
+        let facts = PcFacts {
+            build: [0, 19044, 19045, 26100][dice.roll(4) as usize],
+            missing: ["lnx.exe", "SDL3.dll"].into_iter().take(dice.roll(3) as usize).map(str::to_owned).collect(),
+            marked: (dice.roll(3) as u8, dice.roll(2) == 1, "Marked.".into()),
+            drivers: (0..dice.roll(4)).map(|_| (cards[dice.roll(4) as usize].into(), versions[dice.roll(4) as usize].into())).collect(),
+            unclear: dice.roll(2) == 1,
+            card: cards[dice.roll(4) as usize].into(),
+            advice: (dice.roll(2) == 1).then(|| "Old driver.".into()),
+            weak: dice.roll(3) as usize,
+            rebar_off: [None, Some(true), Some(false)][dice.roll(3) as usize],
+        };
+        assert_eq!(super::findings(&facts), Some(findings_in_rust(&facts)), "{facts:?}");
+    }
+    let report = ["FB Memory Usage", "BAR1 Memory Usage", "\n", "\n", "Total", "  ", ":", "256", "8188", "12288", " MiB", "MiB", "Used", "x", "\r\n"];
+    for _ in 0..60_000 {
+        let text = dice.text(&report, 18);
+        assert_eq!(super::small_bar(&text), Some(small_bar_in_rust(&text)), "{text:?}");
+    }
+}
+
+#[test]
+#[ignore = "needs LNX_BLOOD_DLL"]
+fn pads_and_photos_as_rust_says() {
+    use crate::photos::{jpeg_length_in_rust, name_of_in_rust, plain_name_in_rust};
+    assert!(on(), "no DLL");
+    for vendor in [0, 0x054c, 0x045e] {
+        for product in 0..0x1000 {
+            assert_eq!(super::pad_name(vendor, product), Some(crate::pads::name_in_rust(vendor, product)));
+        }
+    }
+    let mut dice = Dice(16);
+    let names = ["GA", "GA", "400", "8", "12", "_", "_", "x", "é", ".", " ", "-", "/", "\\", "a"];
+    for _ in 0..60_000 {
+        let name = dice.text(&names, 8);
+        assert_eq!(super::photo_name(&name), Some(name_of_in_rust(&name)), "{name:?}");
+        assert_eq!(super::plain_name(&name), Some(plain_name_in_rust(&name)), "{name:?}");
+    }
+    let long = "ab. ".repeat(60);
+    assert_eq!(super::plain_name(&long), Some(plain_name_in_rust(&long)));
+    let marks = [0xFF, 0xFF, 0xFF, 0x00, 0x01, 0x02, 0x03, 0x05, 0xC0, 0xC4, 0xD0, 0xD8, 0xD9, 0xDA, 0xE0, 0x41];
+    let mut whole = 0;
+    for _ in 0..200_000 {
+        let mut bytes = vec![0xFF, 0xD8];
+        bytes.extend((0..dice.roll(30)).map(|_| marks[dice.roll(marks.len() as u64) as usize]));
+        whole += usize::from(jpeg_length_in_rust(&bytes).is_some());
+        assert_eq!(super::jpeg_length(&bytes), Some(jpeg_length_in_rust(&bytes)), "{bytes:02x?}");
+    }
+    // Some with a frame, a scan and an end.
+    for _ in 0..2_000 {
+        let mut bytes = vec![0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x03, 0x07, 0xFF, 0xDA, 0x00, 0x02];
+        bytes.extend((0..dice.roll(20)).map(|_| marks[dice.roll(marks.len() as u64) as usize]));
+        bytes.extend([0xFF, 0xD9]);
+        whole += usize::from(jpeg_length_in_rust(&bytes).is_some());
+        assert_eq!(super::jpeg_length(&bytes), Some(jpeg_length_in_rust(&bytes)), "{bytes:02x?}");
+    }
+    assert!(whole > 100, "{whole}");
+}

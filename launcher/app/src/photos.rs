@@ -46,6 +46,11 @@ pub fn folder(settings: &Path) -> PathBuf {
 /// What a file is of: its kind, and the shot's name without the kind.
 /// `GA4` is the wide picture and `GA8` the square one of the same shot.
 fn name_of(file: &str) -> Option<(u8, &str)> {
+    // Blood says (`blood/`); the Rust below without the DLL.
+    crate::blood::photo_name(file).unwrap_or_else(|| name_of_in_rust(file))
+}
+
+pub(crate) fn name_of_in_rust(file: &str) -> Option<(u8, &str)> {
     let rest = file.strip_prefix("GA")?;
     let (kind, number) = rest.split_once('_')?;
     let digits = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
@@ -55,6 +60,11 @@ fn name_of(file: &str) -> Option<(u8, &str)> {
 /// The length of the JPEG `b` begins with, if it is whole: each segment follows
 /// the one before, there is a frame and a scan, and the end mark comes.
 fn jpeg_length(b: &[u8]) -> Option<usize> {
+    // Blood says (`blood/`); the Rust below without the DLL.
+    crate::blood::jpeg_length(b).unwrap_or_else(|| jpeg_length_in_rust(b))
+}
+
+pub(crate) fn jpeg_length_in_rust(b: &[u8]) -> Option<usize> {
     if b.get(..2)? != [0xFF, 0xD8] {
         return None;
     }
@@ -257,6 +267,11 @@ fn fresh(to: &Path, name: &str) -> io::Result<(PathBuf, File)> {
 
 /// A file name from the page: letters, digits, spaces, dots and dashes only.
 pub fn plain_name(name: &str) -> String {
+    // Blood says (`blood/`); the Rust below without the DLL.
+    crate::blood::plain_name(name).unwrap_or_else(|| plain_name_in_rust(name))
+}
+
+pub(crate) fn plain_name_in_rust(name: &str) -> String {
     let kept: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '-' | '.')).take(80).collect();
     let kept = kept.trim_matches([' ', '.']);
     if kept.is_empty() { "Photo".into() } else { kept.into() }
