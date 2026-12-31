@@ -78,6 +78,11 @@ fn after(mut r: ui.app.Runner<Wins, Msg>, mut s: State, mut told_head: str) need
         }
         s.open_at = now
     }
+    let bar = bar_of(s, lw)
+    if bar != s.bar {
+        s.bar = bar
+        again = true
+    }
     if s.log_end {
         let id = ui.key("root").child("page").child("main:help").child("sheet").child("in").child("split").child("pane:Last run").child("pre").child("log")
         if lw.session.scene.scroll_range_of(id) is .Some(q) {
@@ -89,6 +94,21 @@ fn after(mut r: ui.app.Runner<Wins, Msg>, mut s: State, mut told_head: str) need
     }
     r.restore_slot(ix, move lw)
     if again { r.invalidate_all() }
+}
+
+// The scrolled part of the page, if it is longer than its place.
+fn bar_of(s: State, lw: ui.app.WindowSlot<Wins, Msg>) -> Option<Bar> {
+    if !s.loaded || s.at.root.len() == 0 { return .None }
+    let tab = tab_of(s.page)
+    let inner = ui.key("root").child("page").child(if s.find.len() > 0 { "main:find" } else { "main:$tab" }).child("sheet").child("in")
+    let pane = inner.child("split").child("pane:${s.page}")
+    let id = if s.find.len() > 0 || tab == "mods" { inner.child("rows") } else if s.page == "Last run" { pane.child("pre").child("log") } else { pane.child(if tab == "help" { "panel" } else { "rows" }) }
+    let r = lw.session.scene.scroll_range_of(id)?
+    let q = lw.session.scene.rect_of(id)?
+    if r.most < 1.0 { return .None }
+    let long = std.num.max<f32>(r.height * r.height / (r.height + r.most), 24.0)
+    let at = lw.session.scene.scroll_of(id)
+    .Some(Bar { x: q.x + q.w - (if tab == "help" { 6.0 } else { 0.0 - 5.0 }), y: q.y, h: r.height, from: std.f32.round((r.height - long) * std.num.clamp<f32>(at / r.most, 0.0, 1.0)), long: long })
 }
 
 fn put_up(mut r: ui.app.Runner<Wins, Msg>, mut s: State, u: Upload) needs { ui.WindowHost } {

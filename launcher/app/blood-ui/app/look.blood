@@ -260,12 +260,18 @@ fn drop_down(s: State, mut v: ui.View<Msg>, key: str, of: str, label: str, now: 
             v.describe_label("$label: $now")
             v.describe(if s.open == of { ui.EXPANDED } else { 0u8 }, "")
         } else {
-            v.text_box("b", now, .Fill, .Fill, st)
-            v.describe(ui.DISABLED, "")
+            still(mut v, "b", now, wide)
         }
         v.canvas_static("m", ui.Size.new(wide, h)) { mut c => cut_mark(mut c, wide - 24.0, 10.0) }
         v.decorative()
     }
+}
+
+// What looks like a field or a list and cannot be used now.
+fn still(mut v: ui.View<Msg>, key: str, text: str, w: f32) {
+    let st = v.style(ui.Style { bg: .Some(rgb(INK)), border_w: 1.0, border: .Some(rgb(LINE)), opacity: 0.55 })
+    v.col(key, ui.Box { w: fixed(w), h: fixed(34.0), justify: .Center, pad: ui.Insets.xy(12.0, 0.0), style: st }) { mut v => words(mut v, "t", if text.len() > 0 { text.clone() } else { " " }, 14.0, BODY, SILVER) }
+    v.describe(ui.DISABLED, "")
 }
 
 fn field_style(mut v: ui.View<Msg>) -> ui.StyleId {

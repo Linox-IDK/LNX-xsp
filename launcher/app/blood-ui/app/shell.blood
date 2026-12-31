@@ -33,6 +33,13 @@ fn draw(s: State, mut v: ui.View<Msg>) {
             }
         }
         links(mut v)
+        if s.bar is .Some(q) {
+            v.col("scrolled", ui.Box { w: .Fill, h: .Fill, pad: pads(q.x, q.y + q.from, 0.0, 0.0) }) { mut v =>
+                let st = v.style(ui.Style { bg: .Some(rgb(0x3a3442)) })
+                v.rect("b", ui.Box { style: st, w: fixed(4.0), h: fixed(q.long) })
+                v.decorative()
+            }
+        }
         if s.art.is_some() && s.at.credit.len() > 0 {
             v.col("credit", ui.Box { w: .Fill, h: .Fill, justify: .End, align: .End, pad: pads(0.0, 0.0, size.w * 0.085, 9.0) }) { mut v => words(mut v, "t", s.at.credit, 11.0, BODY, SILVER) }
         }

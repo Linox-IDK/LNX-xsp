@@ -129,8 +129,9 @@ fn warn_list(mut v: ui.View<Msg>, all: Vec<Warning>) {
                     2 => (rgb(0xffffff), rgb(0xc4152f), rgb(0xc4152f)),
                     _ => (rgb(0xffffff), rgb(0x3b0a66), rgb(0xa259ff)),
                 }
-                let st = v.style(ui.Style { color: .Some(ink), bg: .Some(fill), border_w: 1.0, border: .Some(edge), font: ui.Font { face: HALF, size_pt: 12.0, explicit_face: true }, text_align: .Some(.Center), pad: ui.Insets.xy(2.0, 2.0) })
-                v.text_box("l", level_word(all[i].level), fixed(66.0), .Hug, st)
+                let box = v.style(ui.Style { bg: .Some(fill), border_w: 1.0, border: .Some(edge) })
+                let st = v.style(ui.Style { color: .Some(ink), font: ui.Font { face: BOLD, size_pt: 12.0, explicit_face: true } })
+                v.col("l", ui.Box { w: fixed(66.0), h: fixed(21.0), justify: .Center, align: .Center, style: box }) { mut v => v.text("t", level_word(all[i].level), st) }
                 para(mut v, "t", all[i].words, 14.0, SILVER)
             }
         }
@@ -341,7 +342,7 @@ fn ask_words(mut v: ui.View<Msg>, key: str, name: str, hint: str, now: str, whic
         words(mut v, "n", name, 14.0, HALF, WHITE)
         para(mut v, "h", hint, 14.0, DIM)
         let st = field_style(mut v)
-        v.field("f", "Type here", now, ui.FieldSpec { w: .Fill, h: fixed(36.0), style: st }, { move text => Msg.Words { which: which, text: text } })
+        v.field("f", " ", now, ui.FieldSpec { w: .Fill, h: fixed(36.0), style: st }, { move text => Msg.Words { which: which, text: text } })
         v.describe_label(name)
         // The field is one line: what does not fit in it can be read back here.
         if v.measure_text(now, font(14.0, BODY)) > std.num.min<f32>(w, 640.0) - 30.0 { para(mut v, "all", now, 13.0, DIM) }
@@ -539,8 +540,8 @@ fn photo_tile(s: State, mut v: ui.View<Msg>, ix: u64, p: Photo, side: f32) {
                 let empty = v.style(ui.Style { bg: .Some(rgb(0x16131a)) })
                 v.rect("i", ui.Box { style: empty, w: fixed(side), h: fixed(side) })
             }
-            let st = v.style(ui.Style { bg: .Some(rgb(INK)), color: .Some(rgb(if hot || on { WHITE } else { DIM })), font: font(12.0, BODY), pad: ui.Insets.xy(8.0, 6.0) })
-            v.text_box("w", p.when, .Fill, fixed(31.0), st)
+            let st = v.style(ui.Style { bg: .Some(rgb(INK)) })
+            v.col("w", ui.Box { h: fixed(31.0), justify: .Center, pad: ui.Insets.xy(8.0, 0.0), style: st }) { mut v => words(mut v, "t", p.when, 12.0, BODY, if hot || on { WHITE } else { DIM }) }
             line(mut v, "l", 3.0, if on { BRIGHT } else { LINE })
         }
         v.decorative()

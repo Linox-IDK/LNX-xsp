@@ -283,7 +283,11 @@ pub struct Picture { pub mark: str, pub id: ui.ImageId, pub w: u64, pub h: u64 }
 // Points on their way to the graphics card; the window's loop puts them there.
 pub struct Upload { pub kind: u64, pub mark: str, pub rgba: Vec<u8>, pub w: u64, pub h: u64 }
 
+// How far the page is scrolled: where its bar stands, and the part of it that is lit.
+@derive(Copy, Eq) pub struct Bar { pub x: f32, pub y: f32, pub h: f32, pub from: f32, pub long: f32 }
+
 pub struct State {
+    pub bar: Option<Bar> = Option.None
     pub loaded: bool = false
     pub at: Loaded = Loaded {}
     pub first_page: str = ""

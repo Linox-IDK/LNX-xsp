@@ -14,7 +14,7 @@ fn control(s: State, mut v: ui.View<Msg>, r: Row, off: bool) {
             v.field("f", "Default", if value == "default" { "" } else { value }, ui.FieldSpec { w: fixed(176.0), h: fixed(34.0), style: st }, { move text => Msg.Number { key: key.clone(), value: text } })
             v.describe_label(r.label)
         } else {
-            v.text_box("f", value, fixed(176.0), fixed(34.0), st)
+            still(mut v, "f", if value == "default" { "Default" } else { value }, 176.0)
         }
         return
     }
@@ -131,8 +131,7 @@ fn switch_row(s: State, mut v: ui.View<Msg>, ix: u64, sw: Switch, width: f32) {
             v.field("f", "Value", value, ui.FieldSpec { w: fixed(176.0), h: fixed(34.0), style: st }, { move text => Msg.FlipTo { name: sw.name.clone(), on: true, value: text } })
             v.describe_label("${sw.name} value")
         } else {
-            v.text_box("off", value, fixed(176.0), fixed(34.0), st)
-            v.describe(ui.DISABLED, "")
+            still(mut v, "off", value, 176.0)
         }
     })
 }
