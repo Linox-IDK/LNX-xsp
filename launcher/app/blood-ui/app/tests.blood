@@ -1,0 +1,170 @@
+namespace launcher_ui
+
+// The window without a window: what clicks and answers do to its state, and that every page draws.
+
+// A package as the workers would answer it, with nothing chosen yet.
+fn sample() -> State {
+    let at = Loaded { root: "D:\\pkg", home: "D:\\home", game: "D:\\game", cache: "D:\\cache", card: "A card", vram: 8 }
+    let script = Launcher.read_script("param([switch]$$Safe)")
+    let f = Launcher.fields(script)
+    let i = Install { root: "D:\\pkg", bin: "D:\\pkg\\bin", safe: true, script: "${f[4]}$F${f[6]}$F${f[7]}" }
+    view_rows(Files { settings: Table.first_settings(), options: "", env: "" }, i, mut at.rows, mut at.cats)
+    let keys = "MoveUp = W\nMoveDown = S\nA = Shift, Enter\nSensitivity = 0.045\nInvertY = 0\n"
+    at.keys = read_keys(keys)
+    at.tunes = read_tunes(keys)
+    at.first_keys = read_keys(keys)
+    at.first_tunes = read_tunes(keys)
+    at.presets = presets(1, 8)
+    read_mod_list("{\"version\":\"1\",\"interface\":1,\"key\":\"F4\",\"groups\":[{\"name\":\"G\",\"features\":[{\"name\":\"A\",\"about\":\"B\",\"preset\":\"a\"}]}]}", "a = on", mut at)
+    at.mods_there = true
+    let s = State { screen_w: 1920, screen_h: 1080 }
+    let c = ui.Cmds.new<Msg>()
+    on(mut s, Msg.Took { of: Done.Loaded { of: at } }, mut c)
+    s.jobs = []
+    s
+}
+
+fn tell(mut s: State, move msg: Msg) {
+    let c = ui.Cmds.new<Msg>()
+    on(mut s, move msg, mut c)
+}
+
+fn hear(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    on(mut s, move msg, mut cmds)
+    cmds
+}
+
+fn see(s: State, w: f32, h: f32) -> ui.Scene<Msg> {
+    let scene = ui.Scene.open<Msg>(8192, w, h)
+    let sh = ui.FakeShell {}
+    let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+    scene
+}
+
+fn head_id() -> ui.Id { ui.key("root").child("page").child("head") }
+
+test "every page draws, in a small window and in a large one" {
+    let s = sample()
+    let all: Vec<str> = [PLAY, MODS]
+    for d in doors(s) { all.push(d.name.clone()) }
+    for t in TOOLS { all.push(t.clone()) }
+    assert all.len() > 25
+    for page in all {
+        tell(mut s, Msg.Go { page: page.clone() })
+        assert s.page == page
+        for big in 0..2 {
+            let scene = if big == 1 { see(s, 1900.0, 1000.0) } else { see(s, 980.0, 620.0) }
+            assert scene.rect_of(head_id().child("tabs")).is_some()
+            assert scene.rect_of(ui.key("root").child("page").child("main:${tab_of(page)}")).is_some()
+        }
+    }
+}
+
+test "a click on a tab opens its page, and Back returns" {
+    let s = sample()
+    let scene = see(s, 1240.0, 760.0)
+    scene.input_with(mut s, ui.Input.Activate { id: head_id().child("tabs").child("settings").child("b") }, draw, hear)
+    assert s.page == MOST
+    tell(mut s, Msg.Go { page: "Shaders" })
+    tell(mut s, Msg.Back)
+    assert s.page == MOST
+    tell(mut s, Msg.Back)
+    assert s.page == PLAY
+    // The settings are opened again where they were left.
+    tell(mut s, Msg.Go { page: PRESETS })
+    tell(mut s, Msg.Go { page: PLAY })
+    assert door_into(s, doors(s), "Basics") == PRESETS
+}
+
+test "a change waits until it is saved, and the old value takes it back" {
+    let s = sample()
+    let row = s.at.rows[row_at(s, "upscaler") ?? 9999].clone()
+    let other = if row.value == "fsr" { "dlss" } else { "fsr" }
+    tell(mut s, Msg.Set { key: "upscaler", value: other.clone() })
+    assert changes(s) == 1
+    tell(mut s, Msg.Set { key: "upscaler", value: row.value })
+    assert changes(s) == 0
+    tell(mut s, Msg.Save)
+    assert s.jobs.len() == 0
+    tell(mut s, Msg.Set { key: "upscaler", value: other.clone() })
+    tell(mut s, Msg.Bind { name: "MoveUp", value: "W, K" })
+    assert changes(s) == 2
+    tell(mut s, Msg.Save)
+    let found = false
+    for j in s.jobs {
+        if j is .Save { root, changes: c, flips, keys, mods, then } {
+            found = root == "D:\\pkg" && c.len() == 1 && c[0].key == "upscaler" && c[0].value == other && keys.len() == 1 && keys[0].value == "W, K"
+        }
+    }
+    assert found
+    tell(mut s, Msg.Undo)
+    assert changes(s) == 0
+}
+
+test "a preset fills in its values, and is then the one in use" {
+    let s = sample()
+    for ix in 0..s.at.presets.len() {
+        tell(mut s, Msg.UsePreset { ix: ix })
+        // Only which console it is goes at once, as on the Play page.
+        assert !s.jobs.any({ j => j is .Save { .. } })
+        for k in 0..PRESET_KEYS.len() {
+            if row_at(s, PRESET_KEYS[k]) is .Some(i) { assert value_of(s, s.at.rows[i]) == s.at.presets[ix].values[k] }
+        }
+    }
+}
+
+test "a file of settings is taken only if a launcher wrote it" {
+    let new = Import {}
+    assert parse_import("[settings]\nupscaler = fsr\n", mut new).len() > 0
+    let good = Import {}
+    let text = "[larp-settings]\nformat = larp-settings\n[settings]\nupscaler = fsr\nupscaler = dlss\nupscaler_mode = nonsense\nnothing = 1\n[bindings]\nMoveUp = W, K\n"
+    assert parse_import(text, mut good).len() == 0
+    assert good.settings.len() == 1 && good.settings[0].value == "dlss"
+    assert good.keys.len() == 1
+    assert good.skipped.len() == 2
+}
+
+test "nothing starts without a game or a cache folder" {
+    let s = sample()
+    s.at.cache = ""
+    tell(mut s, Msg.Start { how: 0 })
+    assert !s.jobs.any({ j => j is .Play { .. } })
+    s = sample()
+    s.at.game = ""
+    s.at.game_problem = "no game folder chosen yet"
+    tell(mut s, Msg.Start { how: 0 })
+    assert !s.jobs.any({ j => j is .Play { .. } })
+}
+
+test "making a report does not send it" {
+    let s = sample()
+    tell(mut s, Msg.Go { page: "Report a problem" })
+    tell(mut s, Msg.Words { which: 0, text: "what happened" })
+    s.jobs = []
+    tell(mut s, Msg.MakeReport { words: true })
+    assert s.jobs.len() == 1
+    tell(mut s, Msg.Took { of: Done.Report { of: Report {} } })
+    assert s.report.is_some()
+    assert !s.jobs.any({ j => j is .ReportSend { .. } })
+    // Sending is asked first.
+    tell(mut s, Msg.SendReport)
+    assert s.ask.is_some()
+    assert !s.jobs.any({ j => j is .ReportSend { .. } })
+}
+
+test "the window stays open while files are moved" {
+    let s = sample()
+    s.moving = true
+    tell(mut s, Msg.Close)
+    assert !s.quit
+    s.moving = false
+    tell(mut s, Msg.Close)
+    assert s.quit
+}
+
+test "a long path is cut in its middle" {
+    let p = "D:\\one folder\\another folder\\a third one\\the last"
+    assert short_path(p, 100) == p
+    let cut = short_path(p, 24)
+    assert cut.len() < p.len() && cut.starts_with("D:\\one") && cut.ends_with("the last")
+}
