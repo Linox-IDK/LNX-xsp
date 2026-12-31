@@ -8,6 +8,8 @@ use std::path::Path;
 /// Takes the user's and the PC's names out of text.
 pub struct Scrubber {
     rules: Vec<(Regex, &'static str)>,
+    /// The user, the PC and the user's folder, for Blood (`blood/scrub.blood`).
+    names: [String; 3],
 }
 
 impl Scrubber {
@@ -37,7 +39,7 @@ impl Scrubber {
             }
         }
         rule(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}".into(), "<mail>");
-        Scrubber { rules }
+        Scrubber { rules, names: [user, pc, profile].map(str::to_owned) }
     }
 
     pub fn here() -> Scrubber {
@@ -51,6 +53,11 @@ impl Scrubber {
     }
 
     pub fn clean(&self, text: &str) -> String {
+        let [user, pc, profile] = &self.names;
+        crate::blood::scrub(text, user, pc, profile).unwrap_or_else(|| self.clean_in_rust(text))
+    }
+
+    pub(crate) fn clean_in_rust(&self, text: &str) -> String {
         let mut out = text.to_owned();
         for (find, put) in &self.rules {
             out = find.replace_all(&out, *put).into_owned();
@@ -62,6 +69,18 @@ impl Scrubber {
 /// The last `lines` whole lines of the file, reading no more than its last
 /// `most` bytes.
 pub fn tail(path: &Path, lines: usize, most: u64) -> std::io::Result<String> {
+    match text_of(path).and_then(|p| crate::blood::log_tail(p, lines, most)) {
+        Some(out) => out,
+        None => tail_in_rust(path, lines, most),
+    }
+}
+
+/// A path as the text Blood takes; none while Rust is to do the reading.
+fn text_of(path: &Path) -> Option<&str> {
+    crate::blood::files_on().then(|| path.to_str()).flatten()
+}
+
+pub(crate) fn tail_in_rust(path: &Path, lines: usize, most: u64) -> std::io::Result<String> {
     let mut file = File::open(path)?;
     let from = file.metadata()?.len().saturating_sub(most);
     // One byte before, to see whether a line starts right there.
@@ -79,6 +98,13 @@ pub fn tail(path: &Path, lines: usize, most: u64) -> std::io::Result<String> {
 
 /// The first `lines` lines.
 pub fn head(path: &Path, lines: usize) -> std::io::Result<String> {
+    match text_of(path).and_then(|p| crate::blood::log_head(p, lines)) {
+        Some(out) => out,
+        None => head_in_rust(path, lines),
+    }
+}
+
+pub(crate) fn head_in_rust(path: &Path, lines: usize) -> std::io::Result<String> {
     let mut out = Vec::new();
     for line in BufReader::new(File::open(path)?).split(b'\n').take(lines) {
         out.push(String::from_utf8_lossy(&line?).trim_end().to_owned());
@@ -114,6 +140,11 @@ pub fn live(log: &Path) -> std::path::PathBuf {
 
 /// The newest `most` logs of a folder, by the time in their names.
 pub fn newest(dir: &Path, most: usize) -> Vec<String> {
+    let ours = text_of(dir).and_then(|d| crate::blood::newest_logs(d, most));
+    ours.unwrap_or_else(|| newest_in_rust(dir, most))
+}
+
+pub(crate) fn newest_in_rust(dir: &Path, most: usize) -> Vec<String> {
     let names = std::fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok());
     let mut all: Vec<String> = names.filter(|n| n.ends_with(".log")).collect();
     all.sort_by(|a, b| b.cmp(a));

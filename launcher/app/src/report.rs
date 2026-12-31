@@ -62,11 +62,16 @@ pub(crate) fn lacking_in_rust(text: &str, words: usize, letters: usize, what: &s
 
 /// Names and the IDs of owned add-ons out of a text.
 fn clean(scrub: &Scrubber, text: &str) -> String {
+    let text = scrub.clean(text);
+    crate::blood::scrub_owned(&text).unwrap_or_else(|| owned_in_rust(&text))
+}
+
+pub(crate) fn owned_in_rust(text: &str) -> String {
     // The second form is the store's own line, up to 2.1.1: the ids come after
     // the name's closing bracket.
     let owned = Regex::new(r"LARP_OWNED(?:\) owned=\[[^\]\r\n]*\]|[^\r\n)]*)").unwrap();
     let asked = Regex::new(r"(durable licence asked)[^\r\n]*owned=[^\r\n]*").unwrap();
-    let text = owned.replace_all(&scrub.clean(text), "LARP_OWNED (removed)").into_owned();
+    let text = owned.replace_all(text, "LARP_OWNED (removed)").into_owned();
     asked.replace_all(&text, "$1 (removed)").into_owned()
 }
 

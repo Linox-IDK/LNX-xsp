@@ -553,3 +553,65 @@ fn releases_and_checksums_as_rust_says() {
     }
     assert_eq!(super::file_sha(dir.path().join("none").to_str().unwrap()), Some(None));
 }
+
+#[test]
+#[ignore = "needs LNX_BLOOD_DLL"]
+fn log_cleanup_as_rust_says() {
+    use crate::log::Scrubber;
+    use crate::report::owned_in_rust;
+    assert!(on(), "no DLL");
+    let users = ["marie", "Jo", "", "a.b", "José", "x y", "admin", "$1"];
+    let pcs = ["PC-Lefevre", "DESKTOP-A1B2C3D", "", "pc", "Marie_Home Tower", "ÉLODIE-PC", "rig(1)"];
+    let profiles = [r"C:\Users\marie", r"D:\U s\José", "", r"C:\Users\a.b\", "/home/marie", r"\\srv\u\x", "C:\\Users\\x y"];
+    let pieces = [
+        "marie", "MARIE", "mariette", "Jo", "José", "JOSÉ", "a.b", "x y", "admin", "$1", "Lefevre", "lefevre", "PC-Lefevre", "DESKTOP-A1B2C3D", "Marie_Home Tower",
+        "Home", "ÉLODIE-PC", "élodie", "rig(1)", "C:", "D:", "U s", "Users", "users", "home", "srv", "u", "x", "\\", "\\", "\\", "/", "~1", "~", "1", "_", "-", " ", " ", ".", "@",
+        "example.org", "a", "b.co", ".c", "4", "+", "%", "é", "字", "'", "\"", "<", ">", "|", "\r", "\n", "(", ")", "[", "]", "=", "LARP_OWNED", ") owned=[", "owned=",
+        "durable licence asked",
+    ];
+    let mut dice = Dice(19);
+    for round in 0..80_000 {
+        let (user, pc, profile) = (users[dice.roll(users.len() as u64) as usize], pcs[dice.roll(pcs.len() as u64) as usize], profiles[dice.roll(profiles.len() as u64) as usize]);
+        let mut text = dice.text(&pieces, 14);
+        if round % 4 == 0 && !profile.is_empty() {
+            text += profile;
+            text += &dice.text(&pieces, 4);
+        }
+        let s = Scrubber::new(user, pc, profile);
+        assert_eq!(super::scrub(&text, user, pc, profile), Some(s.clean_in_rust(&text)), "{text:?} user {user:?} pc {pc:?} profile {profile:?}");
+        assert_eq!(super::scrub_owned(&text), Some(owned_in_rust(&text)), "{text:?}");
+    }
+}
+
+#[test]
+#[ignore = "needs LNX_BLOOD_DLL"]
+fn log_reading_as_rust_says() {
+    use crate::log::{head_in_rust, newest_in_rust, tail_in_rust};
+    assert!(files_on(), "no DLL");
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("é play.log");
+    let path = file.to_str().unwrap();
+    let pieces: [&[u8]; 8] = [b"one", b"\n", b"\n", b"\r\n", b" ", b"\xc3\xa9", b"\xff", b"two  "];
+    let mut dice = Dice(20);
+    for _ in 0..3_000 {
+        let bytes: Vec<u8> = (0..dice.roll(24)).flat_map(|_| pieces[dice.roll(8) as usize].to_vec()).collect();
+        std::fs::write(&file, &bytes).unwrap();
+        let (lines, most) = (dice.roll(8) as usize, dice.roll(60));
+        assert_eq!(super::log_tail(path, lines, most).unwrap().unwrap(), tail_in_rust(&file, lines, most).unwrap(), "{bytes:?} {lines} {most}");
+        assert_eq!(super::log_head(path, lines).unwrap().unwrap(), head_in_rust(&file, lines).unwrap(), "{bytes:?} {lines}");
+    }
+    let long = "a line of the log\r\n".repeat(20_000);
+    std::fs::write(&file, &long).unwrap();
+    for (lines, most) in [(5, 1 << 20), (usize::MAX, 100_000), (100_000, 1 << 40)] {
+        assert_eq!(super::log_tail(path, lines, most).unwrap().unwrap(), tail_in_rust(&file, lines, most).unwrap(), "{lines} {most}");
+    }
+    assert_eq!(super::log_head(path, 9_000).unwrap().unwrap(), head_in_rust(&file, 9_000).unwrap());
+    let none = dir.path().join("none");
+    assert_eq!(super::log_tail(none.to_str().unwrap(), 1, 1).unwrap().unwrap_err().kind(), std::io::ErrorKind::NotFound);
+    for name in ["play-2.log", "play-10.log", "play-1.log", "x.txt", "a.LOG"] {
+        std::fs::write(dir.path().join(name), "").unwrap();
+    }
+    for most in 0..6 {
+        assert_eq!(super::newest_logs(dir.path().to_str().unwrap(), most), Some(newest_in_rust(dir.path(), most)));
+    }
+}

@@ -106,6 +106,11 @@ exports! {
     file_sha: fn(*const u8, usize, *mut u8, usize) -> u64;
     mod_fetch: fn(*const u8, usize, *const u8, usize, *const u8, usize, *const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
     mod_swap: fn(*const u8, usize, u64, *const u8, usize, *mut u8, usize) -> u64;
+    scrub: fn(*const u8, usize, *const u8, usize, *const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
+    scrub_owned: fn(*const u8, usize, *mut u8, usize) -> u64;
+    log_tail: fn(*const u8, usize, u64, u64, *mut u8, usize) -> u64;
+    log_head: fn(*const u8, usize, u64, *mut u8, usize) -> u64;
+    newest_logs: fn(*const u8, usize, u64, *mut u8, usize) -> u64;
     saves_list: fn(*const u8, usize, *mut u8, usize) -> u64;
     saves_restore: fn(*const u8, usize, *const u8, usize, *const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
     plain_path: fn(*const u8, usize, *mut u8, usize) -> u64;
@@ -998,6 +1003,45 @@ pub fn mod_swap(bin: &str, on: bool, sum: &str) -> Result<(), String> {
     let on = u64::from(on);
     // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
     done(once(|b, p, n| unsafe { (b.mod_swap)(bin.as_ptr(), bin.len(), on, sum.as_ptr(), sum.len(), p, n) }))
+}
+
+pub fn scrub(text: &str, user: &str, pc: &str, profile: &str) -> Option<String> {
+    // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
+    answer(|b, p, n| unsafe { (b.scrub)(text.as_ptr(), text.len(), user.as_ptr(), user.len(), pc.as_ptr(), pc.len(), profile.as_ptr(), profile.len(), p, n) })
+}
+
+pub fn scrub_owned(text: &str) -> Option<String> {
+    // SAFETY: a text with its length, only read; `p` is writable for `n`.
+    answer(|b, p, n| unsafe { (b.scrub_owned)(text.as_ptr(), text.len(), p, n) })
+}
+
+/// `1` and a file's text, or `0` and why not.
+fn read_answer(out: String) -> std::io::Result<String> {
+    match out.split_at_checked(1) {
+        Some(("1", text)) => Ok(text.to_owned()),
+        Some(("0", "NotFound")) => Err(std::io::ErrorKind::NotFound.into()),
+        Some((_, why)) => Err(std::io::Error::other(why.to_owned())),
+        None => Err(std::io::Error::other(STOPPED)),
+    }
+}
+
+pub fn log_tail(path: &str, lines: usize, most: u64) -> Option<std::io::Result<String>> {
+    let lines = lines as u64;
+    // SAFETY: a text with its length, only read; `p` is writable for `n`.
+    answer(|b, p, n| unsafe { (b.log_tail)(path.as_ptr(), path.len(), lines, most, p, n) }).map(read_answer)
+}
+
+pub fn log_head(path: &str, lines: usize) -> Option<std::io::Result<String>> {
+    let lines = lines as u64;
+    // SAFETY: a text with its length, only read; `p` is writable for `n`.
+    answer(|b, p, n| unsafe { (b.log_head)(path.as_ptr(), path.len(), lines, p, n) }).map(read_answer)
+}
+
+pub fn newest_logs(dir: &str, most: usize) -> Option<Vec<String>> {
+    let most = most as u64;
+    // SAFETY: a text with its length, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.newest_logs)(dir.as_ptr(), dir.len(), most, p, n) })?;
+    Some(out.split_terminator(RECORD).map(str::to_owned).collect())
 }
 
 #[cfg(test)]

@@ -1,0 +1,516 @@
+namespace Launcher
+
+// Takes the user's and the PC's names, their folder and mail addresses out of
+// a log, and reading the parts of a log. What is looked for is matched by
+// hand: letters of either size, at a word's edge.
+
+fn letters(text: str) -> Vec<std.text.Char> {
+    let out: Vec<std.text.Char> = []
+    for c in text.chars() {
+        out.push(c)
+    }
+    out
+}
+
+fn small(c: std.text.Char) -> std.text.Char {
+    std.text.lower_char(c)
+}
+
+fn word_char(c: std.text.Char) -> bool {
+    c == 95 || std.text.is_alphanumeric(c)
+}
+
+fn word_at(t: Vec<std.text.Char>, at: u64) -> bool {
+    at < t.len() && word_char(t[at])
+}
+
+// Whether a word begins or ends between `at - 1` and `at`.
+fn edge(t: Vec<std.text.Char>, at: u64) -> bool {
+    let before = at > 0 && word_at(t, at - 1)
+    before != word_at(t, at)
+}
+
+fn is_slash_char(c: std.text.Char) -> bool {
+    c == 92 || c == 47
+}
+
+fn stands_at(t: Vec<std.text.Char>, at: u64, small_word: Vec<std.text.Char>) -> bool {
+    if at + small_word.len() > t.len() {
+        return false
+    }
+    for i in 0..small_word.len() {
+        if small(t[at + i]) != small_word[i] {
+            return false
+        }
+    }
+    true
+}
+
+fn add_text(mut out: str, text: str) {
+    out.push(text)
+}
+
+fn add_range(mut out: str, t: Vec<std.text.Char>, from: u64, to: u64) {
+    for i in from..to {
+        std.text.push_char(mut out, t[i])
+    }
+}
+
+fn small_letters(text: str) -> Vec<std.text.Char> {
+    let out: Vec<std.text.Char> = []
+    for c in text.chars() {
+        out.push(small(c))
+    }
+    out
+}
+
+// Every `name` standing as a word of its own becomes `put`.
+fn hide_word(text: str, name: str, put: str) -> str {
+    let t = letters(text)
+    let find = small_letters(name)
+    let out: str = ""
+    let at: u64 = 0
+    while at < t.len() {
+        if stands_at(t, at, find) && edge(t, at) && edge(t, at + find.len()) {
+            add_text(mut out, put)
+            at += find.len()
+        } else {
+            add_range(mut out, t, at, at + 1)
+            at += 1
+        }
+    }
+    out
+}
+
+// The user's folder, however its slashes are written, with a short name's
+// `~1` after it, becomes `%USERPROFILE%`.
+fn hide_profile(text: str, profile: str) -> str {
+    // Its parts, and the fewest slashes before each.
+    let parts: Vec<Vec<std.text.Char>> = []
+    let gaps: Vec<u64> = []
+    let slashes: u64 = 0
+    let first = true
+    for piece in std.text.join(profile.split("/"), "\\").split("\\") {
+        if !first {
+            slashes += 1
+        }
+        first = false
+        if piece.len() > 0 {
+            parts.push(small_letters(piece))
+            gaps.push(slashes)
+            slashes = 0
+        }
+    }
+    let t = letters(text)
+    let out: str = ""
+    let at: u64 = 0
+    while at < t.len() {
+        let end = at
+        let found = true
+        for p in 0..parts.len() {
+            if gaps[p] > 0 {
+                let run: u64 = 0
+                while end < t.len() && is_slash_char(t[end]) {
+                    end += 1
+                    run += 1
+                }
+                if run < gaps[p] {
+                    found = false
+                    break
+                }
+            }
+            if !stands_at(t, end, parts[p]) {
+                found = false
+                break
+            }
+            end += parts[p].len()
+        }
+        if found && slashes > 0 {
+            let run: u64 = 0
+            while end < t.len() && is_slash_char(t[end]) {
+                end += 1
+                run += 1
+            }
+            found = run >= slashes
+        }
+        if found && end > at {
+            let with_number = end
+            if with_number < t.len() && t[with_number] == 126 {
+                let digit = with_number + 1
+                while digit < t.len() && t[digit] >= 48 && t[digit] <= 57 {
+                    digit += 1
+                }
+                if digit > with_number + 1 {
+                    with_number = digit
+                }
+            }
+            if with_number > end && edge(t, with_number) {
+                add_text(mut out, "%USERPROFILE%")
+                at = with_number
+                continue
+            }
+            if edge(t, end) {
+                add_text(mut out, "%USERPROFILE%")
+                at = end
+                continue
+            }
+        }
+        add_range(mut out, t, at, at + 1)
+        at += 1
+    }
+    out
+}
+
+fn name_ends(c: std.text.Char) -> bool {
+    is_slash_char(c) || c == 13 || c == 10 || c == 34 || c == 39 || c == 60 || c == 62 || c == 124
+}
+
+// Any other account's folder keeps its place: `\Users\name` to `\Users\<user>`.
+fn hide_accounts(text: str) -> str {
+    let t = letters(text)
+    let users = small_letters("users")
+    let out: str = ""
+    let at: u64 = 0
+    while at < t.len() {
+        if is_slash_char(t[at]) && stands_at(t, at + 1, users) && at + 6 < t.len() && is_slash_char(t[at + 6]) {
+            let start = at + 6
+            while start < t.len() && is_slash_char(t[start]) {
+                start += 1
+            }
+            let end = start
+            while end < t.len() && !name_ends(t[end]) {
+                end += 1
+            }
+            if end > start {
+                add_range(mut out, t, at, start)
+                add_text(mut out, "<user>")
+                at = end
+                continue
+            }
+        }
+        add_range(mut out, t, at, at + 1)
+        at += 1
+    }
+    out
+}
+
+fn ascii_letter(c: std.text.Char) -> bool {
+    (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+}
+
+fn domain_char(c: std.text.Char) -> bool {
+    ascii_letter(c) || (c >= 48 && c <= 57) || c == 45
+}
+
+fn local_char(c: std.text.Char) -> bool {
+    domain_char(c) || c == 46 || c == 95 || c == 37 || c == 43
+}
+
+// Mail addresses.
+fn hide_mail(text: str) -> str {
+    let t = letters(text)
+    let out: str = ""
+    // What is written already, and where to look from.
+    let written: u64 = 0
+    let at: u64 = 0
+    while at < t.len() {
+        if t[at] != 64 {
+            at += 1
+            continue
+        }
+        let start = at
+        while start > written && local_char(t[start - 1]) {
+            start -= 1
+        }
+        // The domain's parts; the last that begins with two letters ends it.
+        let end: u64 = 0
+        let part = at + 1
+        let count: u64 = 0
+        while true {
+            let stop = part
+            while stop < t.len() && domain_char(t[stop]) {
+                stop += 1
+            }
+            if stop == part {
+                break
+            }
+            if count > 0 {
+                let letter = part
+                while letter < stop && ascii_letter(t[letter]) {
+                    letter += 1
+                }
+                if letter >= part + 2 {
+                    end = letter
+                }
+            }
+            count += 1
+            if stop >= t.len() || t[stop] != 46 {
+                break
+            }
+            part = stop + 1
+        }
+        if start < at && end > 0 {
+            add_range(mut out, t, written, start)
+            add_text(mut out, "<mail>")
+            written = end
+            at = end
+        } else {
+            at += 1
+        }
+    }
+    add_range(mut out, t, written, t.len())
+    out
+}
+
+fn chars_in(text: str) -> u64 {
+    letters(text).len()
+}
+
+// The log without who and which PC it is from.
+pub fn scrub(text: str, user: str, pc: str, profile: str) -> str {
+    let out: str = text.clone()
+    if profile.len() > 0 {
+        out = hide_profile(out, profile)
+    }
+    out = hide_accounts(out)
+    // A name of a letter or two would take parts of the text with it.
+    if chars_in(user) > 2 {
+        out = hide_word(out, user, "<user>")
+    }
+    if chars_in(pc) > 2 {
+        out = hide_word(out, pc, "<pc>")
+    }
+    // A PC is often named for its owner: PC-Name.
+    let common: Vec<str> = ["desktop", "laptop", "home", "gaming", "game", "office", "work", "tower", "windows"]
+    let spaced = std.text.join(std.text.join(pc.split("_"), "-").split(" "), "-")
+    for part in spaced.split("-") {
+        let all_letters = true
+        for c in part.chars() {
+            if !std.text.is_alphabetic(c) {
+                all_letters = false
+            }
+        }
+        if chars_in(part) > 3 && all_letters && !common.contains(std.text.lower(part)) {
+            out = hide_word(out, part, "<pc>")
+        }
+    }
+    hide_mail(out)
+}
+
+fn line_end(c: std.text.Char) -> bool {
+    c == 13 || c == 10
+}
+
+// Two lines that name what the player owns, taken out of a report's files.
+pub fn scrub_owned(text: str) -> str {
+    let t = letters(text)
+    let mark = letters("LARP_OWNED")
+    let listed = letters(") owned=[")
+    let out: str = ""
+    let at: u64 = 0
+    while at < t.len() {
+        if exact_at(t, at, mark) {
+            let end = at + mark.len()
+            let with_list: u64 = 0
+            if exact_at(t, end, listed) {
+                let close = end + listed.len()
+                while close < t.len() && t[close] != 93 && !line_end(t[close]) {
+                    close += 1
+                }
+                if close < t.len() && t[close] == 93 {
+                    with_list = close + 1
+                }
+            }
+            if with_list > 0 {
+                end = with_list
+            } else {
+                while end < t.len() && !line_end(t[end]) && t[end] != 41 {
+                    end += 1
+                }
+            }
+            add_text(mut out, "LARP_OWNED (removed)")
+            at = end
+        } else {
+            add_range(mut out, t, at, at + 1)
+            at += 1
+        }
+    }
+    let s = letters(out)
+    let asked = letters("durable licence asked")
+    let owned = letters("owned=")
+    let done: str = ""
+    let i: u64 = 0
+    while i < s.len() {
+        if exact_at(s, i, asked) {
+            let end = i + asked.len()
+            let has = false
+            while end < s.len() && !line_end(s[end]) {
+                if exact_at(s, end, owned) {
+                    has = true
+                }
+                end += 1
+            }
+            if has {
+                add_text(mut done, "durable licence asked (removed)")
+                i = end
+                continue
+            }
+        }
+        add_range(mut done, s, i, i + 1)
+        i += 1
+    }
+    done
+}
+
+fn exact_at(t: Vec<std.text.Char>, at: u64, word: Vec<std.text.Char>) -> bool {
+    if at + word.len() > t.len() {
+        return false
+    }
+    for i in 0..word.len() {
+        if t[at + i] != word[i] {
+            return false
+        }
+    }
+    true
+}
+
+// "0" and why a read failed; a file that is not there is named as Rust does.
+fn failed_read(kind: std.sys.IoKind) -> str {
+    match kind {
+        .NotFound => "0NotFound",
+        _ => "0$kind",
+    }
+}
+
+// The last `lines` whole lines of a file, reading no more than its last `most`
+// bytes. "1" and the text, or "0" and why not.
+pub fn log_tail(path: str, lines: u64, most: u64) -> str needs { std.sys.Fs } {
+    let fd = std.sys.Fs.open(path, .Read) catch {
+        std.sys.IoError { kind, .. } => return failed_read(kind)
+    }
+    defer std.sys.Fs.close_quiet(move fd)
+    let size = std.sys.Fs.size(fd) catch {
+        std.sys.IoError { kind, .. } => return failed_read(kind)
+    }
+    let from: u64 = 0
+    if size > most {
+        from = size - most
+    }
+    // One byte before, to see whether a line starts right there.
+    let at: u64 = 0
+    if from > 0 {
+        at = from - 1
+    }
+    let want = size - at
+    if want > most && want - 1 > most {
+        want = most + 1
+    }
+    let buf = std.bytes.Bytes.with_capacity(want)
+    while buf.len() < want {
+        let have = buf.len()
+        let got = std.sys.Fs.read_at(fd, at + have, want - have, mut buf) catch {
+            std.sys.IoError { kind, .. } => return failed_read(kind)
+        }
+        if got == 0 {
+            break
+        }
+    }
+    let view = buf.view_of()
+    let start: u64 = 0
+    if from > 0 {
+        start = view.len()
+        for i in 0..view.len() {
+            if view[i] == '\n' {
+                start = i + 1
+                break
+            }
+        }
+    }
+    let all = lines_of(std.text.from_utf8_lossy(view[start..view.len()]))
+    let first: u64 = 0
+    if all.len() > lines {
+        first = all.len() - lines
+    }
+    let out: str = "1"
+    for i in first..all.len() {
+        if i > first {
+            out.push("\n")
+        }
+        out.push(all[i])
+    }
+    out
+}
+
+// The first `lines` lines of a file. "1" and the text, or "0" and why not.
+pub fn log_head(path: str, lines: u64) -> str needs { std.sys.Fs } {
+    let fd = std.sys.Fs.open(path, .Read) catch {
+        std.sys.IoError { kind, .. } => return failed_read(kind)
+    }
+    defer std.sys.Fs.close_quiet(move fd)
+    let all: Vec<u8> = []
+    let chunk = std.bytes.Bytes.with_capacity(65536)
+    let ends: u64 = 0
+    while ends < lines {
+        chunk.clear()
+        let got = std.sys.Fs.read_some(fd, mut chunk) catch {
+            std.sys.IoError { kind, .. } => return failed_read(kind)
+        }
+        if got == 0 {
+            break
+        }
+        let view = chunk.view_of()
+        for i in 0..view.len() {
+            if view[i] == '\n' {
+                ends += 1
+            }
+        }
+        for i in 0..view.len() {
+            all.push(view[i])
+        }
+    }
+    let view = all[0..all.len()]
+    let out: str = "1"
+    let start: u64 = 0
+    let done: u64 = 0
+    let i: u64 = 0
+    while done < lines && start < view.len() {
+        i = start
+        while i < view.len() && view[i] != '\n' {
+            i += 1
+        }
+        if done > 0 {
+            out.push("\n")
+        }
+        out.push(trim_end_all(std.text.from_utf8_lossy(view[start..i])))
+        done += 1
+        start = i + 1
+    }
+    out
+}
+
+// The newest `most` logs of a folder, by the time in their names, one a record.
+pub fn newest_logs(dir: str, most: u64) -> str needs { std.sys.Fs } {
+    let all: Vec<str> = []
+    for name in names_in(dir) {
+        if name.ends_with(".log") {
+            all.push(name.clone())
+        }
+    }
+    all.sort()
+    let out: str = ""
+    let i = all.len()
+    let taken: u64 = 0
+    while i > 0 && taken < most {
+        i -= 1
+        out.push(all[i])
+        out.push(RECORD)
+        taken += 1
+    }
+    out
+}
+
+test "scrubbing" {
+    assert scrub("C:/Users/marie/x by Marie", "marie", "", "C:\\Users\\marie") == "%USERPROFILE%/x by <user>"
+    assert scrub("mail a.b@example.org now", "", "", "") == "mail <mail> now"
+    assert scrub_owned("LARP_OWNED) owned=[1,2] ok") == "LARP_OWNED (removed) ok"
+}

@@ -447,3 +447,35 @@ pub fn export_mod_swap(bin: [u8], on: u64, sum: [u8], mut out: [u8]) -> u64 {
     }
 }
 
+
+@export("lnx_scrub")
+pub fn export_scrub(of: [u8], user: [u8], pc: [u8], profile: [u8], mut out: [u8]) -> u64 {
+    give(scrub(text(of), text(user), text(pc), text(profile)), mut out)
+}
+
+@export("lnx_scrub_owned")
+pub fn export_scrub_owned(of: [u8], mut out: [u8]) -> u64 {
+    give(scrub_owned(text(of)), mut out)
+}
+
+@export("lnx_log_tail")
+pub fn export_log_tail(path: [u8], lines: u64, most: u64, mut out: [u8]) -> u64 {
+    provide { std.sys.SystemFs } {
+        give(log_tail(text(path), lines, most), mut out)
+    }
+}
+
+@export("lnx_log_head")
+pub fn export_log_head(path: [u8], lines: u64, mut out: [u8]) -> u64 {
+    provide { std.sys.SystemFs } {
+        give(log_head(text(path), lines), mut out)
+    }
+}
+
+@export("lnx_newest_logs")
+pub fn export_newest_logs(dir: [u8], most: u64, mut out: [u8]) -> u64 {
+    provide { std.sys.SystemFs } {
+        give(newest_logs(text(dir), most), mut out)
+    }
+}
+
