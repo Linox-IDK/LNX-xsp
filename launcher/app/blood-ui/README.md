@@ -25,7 +25,7 @@ Tests, from this folder:
 
 ## What is in the window
 
-Every page and action of the launcher's window, and where it stands. "Tested" is said of what was tried in the running window with a made-up package.
+Every page and action of the launcher's window. All of them are there and were opened in the running window with a made-up package; what was not tried is said below the list.
 
 | Page | What can be done there |
 |---|---|
@@ -50,6 +50,20 @@ Every page and action of the launcher's window, and where it stands. "Tested" is
 | Ultrawide mod | download, on, off, its page and settings |
 | Photos | small pictures, one large, pick several, export |
 | Everywhere | Back, what is not saved, Save, Discard, questions, messages, Website, Ko-fi, Ctrl+S, Ctrl+F, Alt+Left, the mouse's back button, Escape |
+
+What is different from the other launcher:
+
+- The two boxes of a report are one line each; the package has no field of several lines. What is written is shown whole under them.
+- The names on the closed presets go down letter by letter. Text cannot be turned here.
+- Going from one page to another shows the red blade, but does not cut the old page away behind it.
+- The scrollbar only shows where the page stands. It cannot be dragged.
+- It says "LNX-XSP (blood)" in the head, so that the two are not mistaken for each other.
+
+What was not tried:
+
+- the real game, a real update, sending a report, setting or removing the NVIDIA setting, downloading the ultrawide mod
+- the light bar with a controller connected
+- a screen with another scale than 100 %, and screen readers
 
 ## How it is made
 

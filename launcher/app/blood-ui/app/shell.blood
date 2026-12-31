@@ -60,13 +60,19 @@ fn behind(s: State, mut v: ui.View<Msg>, size: ui.Size, wide: bool) {
         let h = p.h.to_f32() * by
         v.col("art", ui.Box { w: .Fill, h: .Fill, justify: .End, align: .End }) { mut v => v.image("i", ui.Size.new(w, h), p.id) }
         v.decorative()
-        v.canvas_static("shade", size) { mut c =>
-            if wide {
-                shade(mut c, 0.0, size.w * 0.6, size.h, tint(0x070609, 0.97), tint(0x070609, 0.94))
-                shade(mut c, size.w * 0.6, size.w, size.h, tint(0x070609, 0.94), tint(0x070609, 0.4))
-            } else {
-                shade(mut c, 0.0, size.w * 0.24, size.h, tint(0x070609, 0.97), tint(0x070609, 0.92))
-                shade(mut c, size.w * 0.24, size.w * 0.46, size.h, tint(0x070609, 0.92), tint(0x070609, 0.0))
+        v.row("shade", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            let first = std.f32.round(size.w * (if wide { 0.6 } else { 0.24 }))
+            let second = if wide { size.w - first } else { std.f32.round(size.w * 0.22) }
+            let mid: f32 = if wide { 0.94 } else { 0.92 }
+            let end: f32 = if wide { 0.4 } else { 0.0 }
+            let a = v.style(ui.Style { gradient: .Some(ui.Gradient { from: tint(0x070609, 0.97), to: tint(0x070609, mid), vertical: false }) })
+            v.rect("a", ui.Box { style: a, w: fixed(first), h: .Fill })
+            // In parts, because the window mixes light and not the numbers of a colour.
+            for i in 0..8u64 {
+                let from = i.to_f32() / 8.0
+                let to = (i + 1).to_f32() / 8.0
+                let b = v.style(ui.Style { gradient: .Some(ui.Gradient { from: tint(0x070609, mid + (end - mid) * from), to: tint(0x070609, mid + (end - mid) * to), vertical: false }) })
+                v.rect("b$i", ui.Box { style: b, w: fixed(std.f32.round(second * to) - std.f32.round(second * from)), h: .Fill })
             }
         }
         v.decorative()
@@ -89,11 +95,6 @@ fn behind(s: State, mut v: ui.View<Msg>, size: ui.Size, wide: bool) {
         c.line(pt(x + lean, 0.0), pt(x - lean, size.h), ui.canvas.StrokeStyle { width: 1.6, ink: tint(RED, 0.33) })
     }
     v.decorative()
-}
-
-fn shade(mut c: ui.canvas.Ctx, x0: f32, x1: f32, h: f32, left: ui.Color, right: ui.Color) {
-    c.tri(pt(x0, 0.0), pt(x1, 0.0), pt(x1, h), left, right, right, 0u32)
-    c.tri(pt(x0, 0.0), pt(x1, h), pt(x0, h), left, right, left, 0u32)
 }
 
 fn finder_width(size: ui.Size) -> f32 { std.num.clamp<f32>(size.w * 0.24, 200.0, 300.0) }
