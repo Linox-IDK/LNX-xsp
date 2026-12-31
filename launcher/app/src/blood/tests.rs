@@ -476,3 +476,43 @@ fn pads_and_photos_as_rust_says() {
     }
     assert!(whole > 100, "{whole}");
 }
+
+#[test]
+#[ignore = "needs LNX_BLOOD_DLL"]
+fn package_files_as_rust_says() {
+    use crate::install::{Script, game_config_in_rust};
+    assert!(on(), "no DLL");
+    let appdata = std::path::Path::new("C:\\A");
+    let pieces = [
+        "$home_", "$pick", "$opt", "=", "=", "'", "'", "'", "D:\\x", "a\\b", "Join-Path", "$env:APPDATA", "$opt['frame_rate']", "-notin", "(", ")", "@{", "}",
+        "frame_rate", "keyboard", "full", "60", ";", "$env:LARP_FRAME_RATE = $opt[", "[switch]$Safe", " ", " ", " ", "\n", "\r\n", "\t", "é", "\u{a0}", "x",
+    ];
+    let mut dice = Dice(17);
+    let check = |text: &str| {
+        let real = super::read_script(text).is_some();
+        assert!(real);
+        assert_eq!(Script::read(text, appdata), Script::read_in_rust(text, appdata), "{text:?}");
+    };
+    for _ in 0..60_000 {
+        check(&dice.text(&pieces, 24));
+    }
+    // The shapes the real script has, with pieces around them.
+    let lines = [
+        "$home_ = 'D:\\home'\n", "  $home_ = Join-Path $env:APPDATA 'Gimzzy\\x'\n", "$pick = 'D:\\p'\n", "$opt = @{ frame_rate = '60'; keyboard='on' ; wide = 0 }\n",
+        "if ($opt['frame_rate'] -notin @('30', '60', '120')) { }\n", "if ($opt['frame_rate'] -notin '30','60') {}\n", "# $home_ = 'no'\n",
+    ];
+    for _ in 0..30_000 {
+        let mut text = dice.text(&lines, 4);
+        text += &dice.text(&pieces, 6);
+        text += &dice.text(&lines, 3);
+        check(&text);
+    }
+    let config = [
+        "<Executable", "<Executables>", " Name", "Name", "=", "\"", "\"", "g.exe", "a/b", "a:b", ">", "/>", "<TitleId>", "</TitleId>", "0a1B2c3D", "1234567", "Alias",
+        " ", " ", "\n", "é", "x_",
+    ];
+    for _ in 0..150_000 {
+        let xml = dice.text(&config, 16);
+        assert_eq!(super::game_config(&xml), Some(game_config_in_rust(&xml)), "{xml:?}");
+    }
+}

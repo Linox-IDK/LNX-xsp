@@ -95,6 +95,8 @@ exports! {
     photo_name: fn(*const u8, usize, *mut u8, usize) -> u64;
     jpeg_length: fn(*const u8, usize) -> u64;
     plain_name: fn(*const u8, usize, *mut u8, usize) -> u64;
+    read_script: fn(*const u8, usize, *mut u8, usize) -> u64;
+    game_config: fn(*const u8, usize, *mut u8, usize) -> u64;
 }
 
 #[cfg(windows)]
@@ -730,6 +732,42 @@ pub fn plain_name(name: &str) -> Option<String> {
     // SAFETY: a text with its length, only read; `p` is writable for `n`.
     let out = answer(|b, p, n| unsafe { (b.plain_name)(name.as_ptr(), name.len(), p, n) })?;
     (!out.is_empty()).then_some(out)
+}
+
+/// What `bin\launch.ps1` says, as written.
+#[derive(Debug, PartialEq)]
+pub struct ScriptText {
+    /// `$home_` and `$pick`: the folder as written, or the one under APPDATA.
+    pub home: (Option<String>, Option<String>),
+    pub pick: (Option<String>, Option<String>),
+    pub rate_from_options: bool,
+    pub safe: bool,
+    pub rates: Vec<String>,
+    pub options: Vec<String>,
+}
+
+pub fn read_script(text: &str) -> Option<ScriptText> {
+    // SAFETY: a text with its length, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.read_script)(text.as_ptr(), text.len(), p, n) })?;
+    let parts: Vec<&str> = out.split(FIELD).collect();
+    let [home, home_under, pick, pick_under, rate, safe, rates, options] = parts[..] else { return None };
+    let said = |t: &str| (!t.is_empty()).then(|| t.to_owned());
+    // An empty list and a list of one empty text look alike: the script has no such rate.
+    let list = |t: &str| t.split(RECORD).filter(|p| !p.is_empty()).map(str::to_owned).collect();
+    Some(ScriptText {
+        home: (said(home), said(home_under)),
+        pick: (said(pick), said(pick_under)),
+        rate_from_options: rate == "1",
+        safe: safe == "1",
+        rates: list(rates),
+        options: list(options),
+    })
+}
+
+pub fn game_config(xml: &str) -> Option<Option<(String, String)>> {
+    // SAFETY: a text with its length, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.game_config)(xml.as_ptr(), xml.len(), p, n) })?;
+    Some(out.split_once(FIELD).map(|(exe, id)| (exe.into(), id.into())))
 }
 
 #[cfg(test)]

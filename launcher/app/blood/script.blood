@@ -1,0 +1,335 @@
+namespace Launcher
+
+// Reading two files of the package and the game: what `bin\launch.ps1` says,
+// and the game's own config. Both are read by looking for a few shapes.
+
+fn is_space(c: std.text.Char) -> bool {
+    std.text.is_whitespace(c)
+}
+
+// Past the white space at `at`.
+fn skip_spaces(text: str, at: u64) -> u64 {
+    let rest = text[at..text.len()].clone()
+    let past: u64 = at
+    for c in rest.chars() {
+        if !is_space(c) {
+            break
+        }
+        let one: str = ""
+        std.text.push_char(mut one, c)
+        past += one.len()
+    }
+    past
+}
+
+// Past `word`, if it stands at `at`; else nothing.
+fn eat(text: str, at: u64, word: str) -> Option<u64> {
+    let end = at + word.len()
+    if end > text.len() || !text.is_char_boundary(end) || text[at..end].clone() != word {
+        return .None
+    }
+    .Some(end)
+}
+
+// Where `word` stands next at or after `from`.
+fn next_at(text: str, word: str, from: u64) -> Option<u64> {
+    if from > text.len() {
+        return .None
+    }
+    let at = text.find_from(word, from) catch {
+        std.NotFound { .. } => return .None
+    }
+    .Some(at)
+}
+
+// Whether only white space stands between the line's start and `at`.
+fn starts_line(text: str, at: u64) -> bool {
+    let head = text[0..at].clone()
+    let pieces = head.split("\n")
+    trim_all(pieces[pieces.len() - 1]).len() == 0
+}
+
+// Past `$name =` where it starts a line, the white space after it too.
+fn after_assignment(text: str, mark: str, name_end: u64) -> Option<u64> {
+    let at = skip_spaces(text, name_end)
+    let .Some(past) = eat(text, at, "=") else {
+        return .None
+    }
+    .Some(skip_spaces(text, past))
+}
+
+// The text of a `'...'` standing at `at`, not empty.
+fn quoted(text: str, at: u64) -> Option<str> {
+    let .Some(open) = eat(text, at, "'") else {
+        return .None
+    }
+    let .Some(close) = next_at(text, "'", open) else {
+        return .None
+    }
+    if close == open {
+        return .None
+    }
+    .Some(text[open..close].clone())
+}
+
+// `$name = 'D:\folder'`: the folder, or empty.
+fn plain_path(text: str, name: str) -> str {
+    let mark = "$$$name"
+    let from: u64 = 0
+    while next_at(text, mark, from) is .Some(at) {
+        from = at + 1
+        if !starts_line(text, at) {
+            continue
+        }
+        let .Some(value) = after_assignment(text, mark, at + mark.len()) else {
+            continue
+        }
+        if quoted(text, value) is .Some(found) {
+            return found
+        }
+    }
+    ""
+}
+
+// `$name = Join-Path $env:APPDATA 'folder'`: the folder under it, or empty.
+fn joined_path(text: str, name: str) -> str {
+    let mark = "$$$name"
+    let from: u64 = 0
+    while next_at(text, mark, from) is .Some(at) {
+        from = at + 1
+        if !starts_line(text, at) {
+            continue
+        }
+        let .Some(value) = after_assignment(text, mark, at + mark.len()) else {
+            continue
+        }
+        let .Some(joint) = eat(text, value, "Join-Path") else {
+            continue
+        }
+        let env = skip_spaces(text, joint)
+        if env == joint {
+            continue
+        }
+        let .Some(past) = eat(text, env, "$$env:APPDATA") else {
+            continue
+        }
+        let folder = skip_spaces(text, past)
+        if folder == past {
+            continue
+        }
+        if quoted(text, folder) is .Some(found) {
+            return found
+        }
+    }
+    ""
+}
+
+// The list after `$opt['frame_rate'] -notin`, up to its `)`.
+fn rate_list(text: str) -> str {
+    let mark = "$$opt['frame_rate']"
+    let from: u64 = 0
+    while next_at(text, mark, from) is .Some(at) {
+        from = at + 1
+        let past = at + mark.len()
+        let word = skip_spaces(text, past)
+        if word == past {
+            continue
+        }
+        let .Some(after) = eat(text, word, "-notin") else {
+            continue
+        }
+        let list = skip_spaces(text, after)
+        if list == after {
+            continue
+        }
+        if next_at(text, ")", list) is .Some(end) {
+            return text[list..end].clone()
+        }
+    }
+    ""
+}
+
+// Every `'...'` of `text`.
+fn all_quoted(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    while next_at(text, "'", from) is .Some(open) {
+        let .Some(close) = next_at(text, "'", open + 1) else {
+            break
+        }
+        out.push(text[open + 1..close].clone())
+        from = close + 1
+    }
+    out
+}
+
+// What stands between the braces of `$opt = @{ ... }`.
+fn option_block(text: str) -> str {
+    let mark = "$$opt"
+    let from: u64 = 0
+    while next_at(text, mark, from) is .Some(at) {
+        from = at + 1
+        if !starts_line(text, at) {
+            continue
+        }
+        let .Some(value) = after_assignment(text, mark, at + mark.len()) else {
+            continue
+        }
+        let .Some(open) = eat(text, value, "@{") else {
+            continue
+        }
+        if next_at(text, "}", open) is .Some(end) {
+            return text[open..end].clone()
+        }
+    }
+    ""
+}
+
+fn is_word(c: std.text.Char) -> bool {
+    c == 95 || std.text.is_alphanumeric(c)
+}
+
+// Every `name` of a `name =` in the block.
+fn option_names(block: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let word: str = ""
+    // A word has ended and only white space has followed.
+    let waiting = false
+    for c in block.chars() {
+        if is_word(c) {
+            if waiting {
+                word = ""
+                waiting = false
+            }
+            std.text.push_char(mut word, c)
+        } else if is_space(c) && word.len() > 0 {
+            waiting = true
+        } else {
+            if c == 61 && word.len() > 0 {
+                out.push(word.clone())
+            }
+            word = ""
+            waiting = false
+        }
+    }
+    out
+}
+
+// What `bin\launch.ps1` says: the home folder as written and under APPDATA,
+// the cache's pick file the same two ways, whether options.ini's frame rate
+// wins, whether there is a `-Safe` start, then the rates and the option keys.
+pub fn read_script(text: str) -> str {
+    let out: Vec<str> = []
+    out.push(plain_path(text, "home_"))
+    out.push(joined_path(text, "home_"))
+    out.push(plain_path(text, "pick"))
+    out.push(joined_path(text, "pick"))
+    let rate: str = if text.contains("$$env:LARP_FRAME_RATE = $$opt[") { "1" } else { "0" }
+    out.push(rate)
+    let safe: str = if text.contains("[switch]$$Safe") { "1" } else { "0" }
+    out.push(safe)
+    let rates = all_quoted(rate_list(text))
+    out.push(std.text.join(rates, RECORD))
+    let keys = option_names(option_block(text))
+    out.push(std.text.join(keys, RECORD))
+    std.text.join(out, FIELD)
+}
+
+// `Name="..."` inside the tag that starts at `from`: the program's file name.
+fn name_in_tag(xml: str, from: u64) -> str {
+    let end = xml.len()
+    if next_at(xml, ">", from) is .Some(close) {
+        end = close
+    }
+    let at_from = from
+    while next_at(xml, "Name", at_from) is .Some(at) {
+        if at >= end {
+            break
+        }
+        at_from = at + 1
+        // A word of its own: nothing of a word right before it.
+        let last: std.text.Char = 32
+        let head = xml[from..at].clone()
+        for c in head.chars() {
+            last = c
+        }
+        if is_word(last) {
+            continue
+        }
+        let sign = skip_spaces(xml, at + 4)
+        let .Some(past) = eat(xml, sign, "=") else {
+            continue
+        }
+        let mark = skip_spaces(xml, past)
+        let .Some(open) = eat(xml, mark, "\"") else {
+            continue
+        }
+        let .Some(close) = next_at(xml, "\"", open) else {
+            continue
+        }
+        let value = xml[open..close].clone()
+        if value.len() == 0 || value.contains("/") || value.contains("\\") || value.contains(":") {
+            continue
+        }
+        return value
+    }
+    ""
+}
+
+fn title_id(xml: str) -> str {
+    let from: u64 = 0
+    while next_at(xml, "<TitleId>", from) is .Some(at) {
+        from = at + 1
+        let start = skip_spaces(xml, at + 9)
+        if start + 8 > xml.len() || !xml.is_char_boundary(start + 8) {
+            continue
+        }
+        let id = xml[start..start + 8].clone()
+        let hex = true
+        for i in 0..8 {
+            let b = id.byte(i)
+            if !(is_digit(b) || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')) {
+                hex = false
+            }
+        }
+        if !hex {
+            continue
+        }
+        let close = skip_spaces(xml, start + 8)
+        if eat(xml, close, "</TitleId>") is .Some(_) {
+            return std.text.ascii_upper_str(id)
+        }
+    }
+    ""
+}
+
+// The game as its own config names it: the executable and the title's ID;
+// empty if it names none.
+pub fn game_config(xml: str) -> str {
+    let exe: str = ""
+    let from: u64 = 0
+    while exe.len() == 0 && next_at(xml, "<Executable", from) is .Some(at) {
+        from = at + 1
+        let past = at + 11
+        let next: std.text.Char = 32
+        let rest = xml[past..xml.len()].clone()
+        for c in rest.chars() {
+            next = c
+            break
+        }
+        if !is_word(next) {
+            exe = name_in_tag(xml, past)
+        }
+    }
+    let id = title_id(xml)
+    if exe.len() == 0 || id.len() == 0 {
+        return ""
+    }
+    "$exe$FIELD$id"
+}
+
+test "package files" {
+    assert game_config("<Executable Name=\"g.exe\"/><TitleId> 0a1b2c3d </TitleId>") == "g.exe${FIELD}0A1B2C3D"
+    assert plain_path("x\n $$home_ = 'D:\\y'", "home_") == "D:\\y"
+    assert joined_path("$$pick = Join-Path $$env:APPDATA 'a\\b'", "pick") == "a\\b"
+}

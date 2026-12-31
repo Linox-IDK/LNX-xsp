@@ -290,3 +290,13 @@ pub fn export_jpeg_length(b: [u8]) -> u64 {
 pub fn export_plain_name(name: [u8], mut out: [u8]) -> u64 {
     give(plain_name(text(name)), mut out)
 }
+
+@export("lnx_read_script")
+pub fn export_read_script(of: [u8], mut out: [u8]) -> u64 {
+    give(read_script(text(of)), mut out)
+}
+
+@export("lnx_game_config")
+pub fn export_game_config(xml: [u8], mut out: [u8]) -> u64 {
+    give(game_config(text(xml)), mut out)
+}

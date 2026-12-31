@@ -34,6 +34,24 @@ pub struct Script {
 
 impl Script {
     pub fn read(text: &str, appdata: &Path) -> Script {
+        // Blood reads it (`blood/script.blood`); the patterns below without the DLL.
+        let Some(said) = crate::blood::read_script(text) else { return Script::read_in_rust(text, appdata) };
+        let path = |(plain, under): (Option<String>, Option<String>)| {
+            // Written with Windows' separator, whatever reads it.
+            plain.map(PathBuf::from).or_else(|| under.map(|p| appdata.join(p.replace('\\', std::path::MAIN_SEPARATOR_STR))))
+        };
+        let home = path(said.home).unwrap_or_else(|| appdata.join("GimzzyLarp"));
+        Script {
+            cache_pick: path(said.pick).unwrap_or_else(|| home.join("cache-dir.txt")),
+            home,
+            rate_from_options: said.rate_from_options,
+            rates: said.rates,
+            options: said.options,
+            safe: said.safe,
+        }
+    }
+
+    pub(crate) fn read_in_rust(text: &str, appdata: &Path) -> Script {
         // `$name = 'D:\folder'`, or `Join-Path $env:APPDATA 'folder'`.
         let path = |name: &str| {
             find(&format!(r"(?m)^\s*\${name}\s*=\s*'([^']+)'"), text).map(PathBuf::from).or_else(|| {
@@ -56,6 +74,11 @@ impl Script {
 
 /// The game as its own config names it: the executable and the title's ID.
 pub fn game_config(xml: &str) -> Option<(String, String)> {
+    // Blood says (`blood/`); the Rust below without the DLL.
+    crate::blood::game_config(xml).unwrap_or_else(|| game_config_in_rust(xml))
+}
+
+pub(crate) fn game_config_in_rust(xml: &str) -> Option<(String, String)> {
     let exe = find(r#"<Executable\b[^>]*?\bName\s*=\s*"([^"/\\:]+)""#, xml)?;
     let id = find(r"<TitleId>\s*([0-9A-Fa-f]{8})\s*</TitleId>", xml)?;
     Some((exe.to_owned(), id.to_ascii_uppercase()))
