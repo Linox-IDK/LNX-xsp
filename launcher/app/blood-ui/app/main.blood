@@ -40,7 +40,6 @@ fn lane(j: Job) -> u64 {
 
 // What the last turn left to do on this thread.
 fn after(mut r: ui.app.Runner<Wins, Msg>, mut s: State, mut told_head: str) needs { ui.WindowHost, Win } {
-    if s.slash && s.slash_from == 0 { s.slash_from = r.now_ns() }
     if s.copy.len() > 0 {
         let _ = Win.copy(bytes(s.copy).view_of())
         s.copy = ""
@@ -167,7 +166,6 @@ pub fn main() -> u8 {
                 sh.on_close(Msg.Close)
                 sh.every("poll", std.time.millis(if s.updating || s.moving { 400 } else { 2000 }), Msg.Poll)
                 if s.catching.len() > 0 { sh.every("key", std.time.millis(60), Msg.None) }
-                if s.slash { sh.frame() }
             }, { _id, s, mut v => draw(s, mut v) }, { mut s, move msg, mut cmds => on(mut s, move msg, mut cmds) }) {
                 if !seen && r.is_open(.Main) {
                     seen = true

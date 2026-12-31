@@ -58,7 +58,7 @@ fn help_page(s: State, mut v: ui.View<Msg>) {
                     for i in group_start(g)..group_start(g + 1) { rail_button(mut v, i, TOOLS[i], "", 0, s.page == TOOLS[i], size.h <= 700.0) }
                 }
             }
-            v.col("pane:${s.page}", ui.Box { w: .Fill, h: .Fill, style: fade(mut v) }) { mut v =>
+            v.col("pane:${s.page}", ui.Box { w: .Fill, h: .Fill }) { mut v =>
                 h1(mut v, s.page)
                 if s.page == "Last run" {
                     log_page(s, mut v, r.pane)

@@ -19,7 +19,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
         v.col("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             head(s, mut v, size, there)
             let main = if !there { "welcome" } else if s.find.len() > 0 { "find" } else { tab_of(s.page) }
-            v.col("main:$main", ui.Box { w: .Fill, h: .Fill, style: fade(mut v) }) { mut v =>
+            v.col("main:$main", ui.Box { w: .Fill, h: .Fill }) { mut v =>
                 if s.loaded {
                     match main {
                         "welcome" => welcome(s, mut v)
@@ -43,7 +43,6 @@ fn draw(s: State, mut v: ui.View<Msg>) {
         if s.art.is_some() && s.at.credit.len() > 0 {
             v.col("credit", ui.Box { w: .Fill, h: .Fill, justify: .End, align: .End, pad: pads(0.0, 0.0, size.w * 0.085, 9.0) }) { mut v => words(mut v, "t", s.at.credit, 11.0, BODY, SILVER) }
         }
-        if s.slash { slash(s, mut v, size) }
         if changes(s) > 0 && there { pending_bar(s, mut v) }
         if s.moving { job_box(s, mut v) }
         if s.open.len() > 0 { menu(s, mut v, size) }
@@ -260,32 +259,6 @@ fn toast_box(s: State, mut v: ui.View<Msg>) {
         }
         v.describe_live_polite()
     }
-}
-
-// The blade that goes across when another page comes.
-fn slash(s: State, mut v: ui.View<Msg>, size: ui.Size) {
-    v.canvas("slash", size) { mut c, time =>
-        let now = time.millis()
-        let from = s.slash_from.to_f64() / 1000000.0
-        let p = if s.slash_from == 0 { 0.0 } else { std.num.clamp<f32>(((now - from) / 240.0).to_f32(), 0.0, 1.0) }
-        let q = 1.0 - p
-        let ease = 1.0 - q * q * q
-        let edge = size.w * 0.09
-        let till = size.w * (if size.w <= 1120.0 { 0.88 } else { 0.8 })
-        let along = if s.slash_forward { ease } else { 1.0 - ease }
-        let x = along * (till + 26.0) - 26.0
-        let h = size.h
-        if p < 1.0 {
-            let foot = x - edge
-            let a: f32 = if s.slash_forward { 0.0 } else { 26.0 }
-            let b: f32 = 26.0 - a
-            c.tri(pt(x + a, HEAD), pt(x + b, HEAD), pt(foot + a, h), tint(0x3a0e18, 0.1), rgb(RED), tint(0x3a0e18, 0.1), 0u32)
-            c.tri(pt(x + b, HEAD), pt(foot + b, h), pt(foot + a, h), rgb(RED), rgb(RED), tint(0x3a0e18, 0.1), 0u32)
-            c.line(pt(x + b, HEAD), pt(foot + b, h), ui.canvas.StrokeStyle { width: 3.0, ink: rgb(BRIGHT) })
-            c.line(pt(x + b, HEAD), pt(foot + b, h), ui.canvas.StrokeStyle { width: 1.0, ink: rgb(0xffffff) })
-        }
-    }
-    v.decorative()
 }
 
 // ---- A list that is open ----

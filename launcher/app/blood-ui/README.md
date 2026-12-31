@@ -55,7 +55,7 @@ What is different from the other launcher:
 
 - The two boxes of a report are one line each; the package has no field of several lines. What is written is shown whole under them.
 - The names on the closed presets go down letter by letter. Text cannot be turned here.
-- Going from one page to another shows the red blade, but does not cut the old page away behind it.
+- Another page or category is there at once: no blade goes across and nothing fades in.
 - The scrollbar only shows where the page stands. It cannot be dragged.
 - It says "LNX-XSP (blood)" in the head, so that the two are not mistaken for each other.
 

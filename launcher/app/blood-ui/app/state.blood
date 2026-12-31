@@ -197,7 +197,6 @@ pub enum Msg {
     Caught { code: u64 }
     Took { of: Done }
     ToastEnd { n: u64 }
-    SlashEnd { n: u64 }
     WheelTo { x: f32, y: f32 }
     Set { key: str, value: str }
     Number { key: str, value: str }
@@ -369,13 +368,9 @@ pub struct State {
     pub val: f32 = 1.0
     pub screen_w: u64 = 0
     pub screen_h: u64 = 0
-    // What the loop does next: jobs for the workers, text for the clipboard, a blade across the window.
+    // What the loop does next: jobs for the workers, text for the clipboard.
     pub jobs: Vec<Job> = []
     pub copy: str = ""
-    pub slash: bool = false
-    pub slash_forward: bool = true
-    pub slash_from: u64 = 0
-    pub slash_n: u64 = 0
     pub stop: bool = false
     pub status_out: bool = false
     // A log just read is shown from its end.

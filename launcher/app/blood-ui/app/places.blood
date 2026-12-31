@@ -90,16 +90,6 @@ fn door_into(s: State, all: Vec<Door>, place: str) -> str {
     MOST
 }
 
-// All pages in one row: which way the blade goes from one to another.
-fn order(s: State, page: str) -> u64 {
-    match tab_of(page) {
-        "play" => 0,
-        "settings" => 100 + (door_of(doors(s), page) ?? 0),
-        "mods" => 200,
-        _ => 300 + tool_ix(page),
-    }
-}
-
 // The page `--page` names, in short or in full.
 fn first_page(s: State, given: str) -> str {
     let name = match given {

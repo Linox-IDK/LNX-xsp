@@ -399,6 +399,3 @@ fn size_words(n: u64) -> str {
 }
 
 fn times(size: str) -> str { size.replace("x", " × ") }
-
-// A page that comes in.
-fn fade(mut v: ui.View<Msg>) -> ui.StyleId { v.style(ui.Style { fade_enter: true }) }

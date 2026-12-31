@@ -58,19 +58,12 @@ fn look(mut s: State) {
 
 fn log_job(mut s: State) { s.jobs.push(Job.Log { root: root(s), which: s.log_name.clone(), code: if s.status.ended { s.status.code } else { UNKNOWN }, said: s.status.said.clone() }) }
 
-fn go(mut s: State, mut cmds: ui.Cmds<Msg>, page: str, back: bool) {
+fn go(mut s: State, page: str, back: bool) {
     let same = page == s.page
     if same && s.find.len() == 0 { return }
-    if !same {
-        if !back {
-            s.been.push(s.page.clone())
-            if s.been.len() > 50 { let _ = s.been.remove(0) catch { _ => "" } }
-        }
-        s.slash = true
-        s.slash_forward = order(s, page) > order(s, s.page)
-        s.slash_from = 0
-        s.slash_n += 1
-        cmds.after(std.time.millis(280), Msg.SlashEnd { n: s.slash_n })
+    if !same && !back {
+        s.been.push(s.page.clone())
+        if s.been.len() > 50 { let _ = s.been.remove(0) catch { _ => "" } }
     }
     s.find = ""
     s.open = ""
@@ -134,7 +127,6 @@ fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Took { of } => true
         .Poll => true
         .ToastEnd { n } => true
-        .SlashEnd { n } => true
         .None => true
         .Close => true
         .Back => true
@@ -146,7 +138,6 @@ fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Took { of } => took(mut s, mut cmds, move of)
         .Poll => poll(mut s)
         .ToastEnd { n } => if n == s.toast_n { s.toast = "" }
-        .SlashEnd { n } => if n == s.slash_n { s.slash = false }
         .Dismiss => {
             s.catching = ""
         }
@@ -161,14 +152,14 @@ fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             }
         }
         .Look => look(mut s)
-        .Go { page } => go(mut s, mut cmds, page, false)
+        .Go { page } => go(mut s, page, false)
         .Back => {
             if asking(s) { return }
             if s.find.len() > 0 {
                 s.find = ""
             } else if s.been.len() > 0 {
                 let last = s.been.remove(s.been.len() - 1) catch { _ => return }
-                go(mut s, mut cmds, last, true)
+                go(mut s, last, true)
             }
         }
         .Find { text } => {
@@ -323,7 +314,7 @@ fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .FixNow { what } => {
             if what == "nvidia" {
                 stop_start(mut s)
-                go(mut s, mut cmds, "NVIDIA setting", false)
+                go(mut s, "NVIDIA setting", false)
             } else {
                 s.jobs.push(Job.Fix { root: root(s), what: what })
             }

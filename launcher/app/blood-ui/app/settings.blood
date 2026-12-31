@@ -321,7 +321,7 @@ fn settings_page(s: State, mut v: ui.View<Msg>) {
                     if all[i].place == place { rail_button(mut v, i, all[i].name, all[i].about, all[i].n, i == at, size.h <= 700.0) }
                 }
             }
-            v.col("pane:${s.page}", ui.Box { w: .Fill, h: .Fill, style: fade(mut v) }) { mut v =>
+            v.col("pane:${s.page}", ui.Box { w: .Fill, h: .Fill }) { mut v =>
                 h1(mut v, s.page)
                 if broad {
                     presets_page(s, mut v, r.pane, size.h - 52.0 - 14.0 - 48.0 - 50.0)
