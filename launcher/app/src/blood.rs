@@ -309,7 +309,12 @@ const RECORD: char = '\u{1e}';
 /// The text `f` writes. `f` gives the length it needs and writes only what
 /// fits, so a second try has room for it.
 fn answer(f: impl Fn(&Blood, *mut u8, usize) -> u64) -> Option<String> {
-    let mut out = vec![0u8; 4096];
+    answer_of(4096, f)
+}
+
+/// The same, with room for `likely` bytes: a longer answer is worked out twice.
+fn answer_of(likely: usize, f: impl Fn(&Blood, *mut u8, usize) -> u64) -> Option<String> {
+    let mut out = vec![0u8; likely];
     let mut length = call(|b| f(b, out.as_mut_ptr(), out.len()))? as usize;
     if length > out.len() {
         out = vec![0u8; length];
@@ -1007,12 +1012,13 @@ pub fn mod_swap(bin: &str, on: bool, sum: &str) -> Result<(), String> {
 
 pub fn scrub(text: &str, user: &str, pc: &str, profile: &str) -> Option<String> {
     // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
-    answer(|b, p, n| unsafe { (b.scrub)(text.as_ptr(), text.len(), user.as_ptr(), user.len(), pc.as_ptr(), pc.len(), profile.as_ptr(), profile.len(), p, n) })
+    // About as long as what it is given.
+    answer_of(text.len() + 4096, |b, p, n| unsafe { (b.scrub)(text.as_ptr(), text.len(), user.as_ptr(), user.len(), pc.as_ptr(), pc.len(), profile.as_ptr(), profile.len(), p, n) })
 }
 
 pub fn scrub_owned(text: &str) -> Option<String> {
     // SAFETY: a text with its length, only read; `p` is writable for `n`.
-    answer(|b, p, n| unsafe { (b.scrub_owned)(text.as_ptr(), text.len(), p, n) })
+    answer_of(text.len() + 4096, |b, p, n| unsafe { (b.scrub_owned)(text.as_ptr(), text.len(), p, n) })
 }
 
 /// `1` and a file's text, or `0` and why not.
