@@ -15,3 +15,18 @@ fn text(bytes: [u8]) -> str {
 pub fn export_is_newer(other: [u8], than: [u8]) -> u64 {
     yes(is_newer(text(other), text(than)))
 }
+
+@export("lnx_family")
+pub fn export_family(vendor: u64, name: [u8]) -> u64 {
+    family(vendor, text(name))
+}
+
+@export("lnx_has_rebar")
+pub fn export_has_rebar(name: [u8]) -> u64 {
+    yes(has_rebar(text(name)))
+}
+
+@export("lnx_sold_gb")
+pub fn export_sold_gb(bytes: u64) -> u64 {
+    sold_gb(bytes)
+}

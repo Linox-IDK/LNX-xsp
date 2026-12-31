@@ -37,3 +37,19 @@ fn versions_as_rust_says() {
         assert_eq!(is_newer(&a, &b), Some(crate::update::is_newer_in_rust(&a, &b)), "{a:?} against {b:?}");
     }
 }
+
+#[test]
+#[ignore = "needs LNX_BLOOD_DLL"]
+fn cards_as_rust_says() {
+    assert!(on(), "no DLL");
+    let pieces = ["NVIDIA ", "GeForce ", "RTX", " ", "RTX ", "GTX ", "Quadro ", "TITAN ", "Ada", "20", "30", "40", "50", "4", "0", "70", "A4000", " Ti", "é"];
+    let mut dice = Dice(2);
+    for _ in 0..200_000 {
+        let name = dice.text(&pieces, 8);
+        let vendor = [0x10de, 0x10de, 0x10de, 0x1002, 0x8086, 0x1414][dice.roll(6) as usize];
+        assert_eq!(family(vendor, &name), Some(Family::of_in_rust(vendor, &name)), "{vendor:#x} {name:?}");
+        assert_eq!(has_rebar(&name), Some(crate::warn::has_rebar_in_rust(&name)), "{name:?}");
+        let bytes = dice.roll(1 << 45);
+        assert_eq!(sold_gb(bytes), Some(crate::warn::sold_gb_in_rust(bytes)), "{bytes}");
+    }
+}

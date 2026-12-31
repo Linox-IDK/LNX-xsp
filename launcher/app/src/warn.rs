@@ -50,12 +50,21 @@ pub struct Pc<'a> {
 /// Whether the card can have Resizable BAR: GeForce 30 and newer, and the
 /// workstation cards of those generations.
 pub fn has_rebar(name: &str) -> bool {
+    // Blood says (`blood/card.blood`); the Rust below without the DLL.
+    crate::blood::has_rebar(name).unwrap_or_else(|| has_rebar_in_rust(name))
+}
+
+pub(crate) fn has_rebar_in_rust(name: &str) -> bool {
     let older = ["RTX 20", "Quadro", "TITAN"].iter().any(|old| name.contains(old)) && !name.contains("Ada");
     name.contains("RTX") && !older
 }
 
 /// The card's memory and the RAM as they are sold: Windows counts a little less.
 fn sold_gb(bytes: u64) -> u64 {
+    crate::blood::sold_gb(bytes).unwrap_or_else(|| sold_gb_in_rust(bytes))
+}
+
+pub(crate) fn sold_gb_in_rust(bytes: u64) -> u64 {
     (bytes + (1 << 29)) >> 30
 }
 

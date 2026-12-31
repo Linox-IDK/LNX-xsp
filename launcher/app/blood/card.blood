@@ -1,0 +1,66 @@
+namespace Launcher
+
+// What the graphics card is, and what that says about it.
+
+// The family, by the maker's number and the card's name:
+// 0 RTX 50, 1 RTX 40, 2 older RTX, 3 NVIDIA without DLSS, 4 AMD, 5 Intel,
+// 6 unknown.
+pub fn family(vendor: u64, name: str) -> u64 {
+    if vendor == 0x1002 {
+        return 4
+    }
+    if vendor == 0x8086 {
+        return 5
+    }
+    if vendor != 0x10de {
+        return 6
+    }
+    let at = name.find("RTX ") catch {
+        std.NotFound { .. } => return 3
+    }
+    let model = name[at + 4..name.len()].clone()
+    if model.starts_with("50") {
+        0
+    } else if model.starts_with("40") && model.len() > 3 && model.byte(3) >= '0' && model.byte(3) <= '9' {
+        // Four digits: 4070. A workstation card (A4000) starts with a letter.
+        1
+    } else {
+        2
+    }
+}
+
+// Whether the card can have Resizable BAR: GeForce 30 and newer, and the
+// workstation cards of those generations.
+pub fn has_rebar(name: str) -> bool {
+    let older = (name.contains("RTX 20") || name.contains("Quadro") || name.contains("TITAN")) && !name.contains("Ada")
+    name.contains("RTX") && !older
+}
+
+// Memory as it is sold, in GB: Windows counts a little less.
+pub fn sold_gb(bytes: u64) -> u64 {
+    (bytes + 536870912) / 1073741824
+}
+
+test "card families" {
+    assert family(0x10de, "NVIDIA GeForce RTX 5070 Ti") == 0
+    assert family(0x10de, "NVIDIA GeForce RTX 4060") == 1
+    assert family(0x10de, "NVIDIA RTX A4000") == 2
+    assert family(0x10de, "NVIDIA GeForce RTX 3080") == 2
+    assert family(0x10de, "NVIDIA GeForce GTX 1660") == 3
+    assert family(0x1002, "AMD Radeon RX 7800 XT") == 4
+    assert family(0x8086, "Intel Arc B580") == 5
+    assert family(1, "something") == 6
+}
+
+test "resizable bar" {
+    assert has_rebar("NVIDIA GeForce RTX 3060")
+    assert !has_rebar("NVIDIA GeForce RTX 2060")
+    assert !has_rebar("NVIDIA GeForce GTX 1660")
+    assert has_rebar("NVIDIA RTX 2000 Ada Generation")
+}
+
+test "gigabytes as sold" {
+    assert sold_gb(8589934592) == 8
+    assert sold_gb(8500000000) == 8
+    assert sold_gb(0) == 0
+}

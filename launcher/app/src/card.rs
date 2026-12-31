@@ -27,6 +27,11 @@ pub struct Card {
 
 impl Family {
     pub fn of(vendor: u32, name: &str) -> Family {
+        // Blood says (`blood/card.blood`); the Rust below without the DLL.
+        crate::blood::family(vendor, name).unwrap_or_else(|| Family::of_in_rust(vendor, name))
+    }
+
+    pub(crate) fn of_in_rust(vendor: u32, name: &str) -> Family {
         match vendor {
             0x10de => match name.split_once("RTX ").map(|(_, model)| model) {
                 // Four digits: 5060, 4070. Workstation cards (A4000) count as RTX.

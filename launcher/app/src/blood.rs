@@ -3,6 +3,7 @@
 //! if the call trapped, and the Rust beside each use answers instead.
 //! `LNX_BLOOD=0`: the DLL is not loaded.
 
+use crate::card::Family;
 use std::sync::OnceLock;
 
 /// The DLL's functions, as in the header Blood writes for its exports.
@@ -34,6 +35,9 @@ macro_rules! exports {
 
 exports! {
     is_newer: fn(*const u8, usize, *const u8, usize) -> u64;
+    family: fn(u64, *const u8, usize) -> u64;
+    has_rebar: fn(*const u8, usize) -> u64;
+    sold_gb: fn(u64) -> u64;
 }
 
 #[cfg(windows)]
@@ -114,6 +118,29 @@ fn call<R>(f: impl FnOnce(&Blood) -> R) -> Option<R> {
 pub fn is_newer(other: &str, than: &str) -> Option<bool> {
     // SAFETY: two texts with their lengths, only read.
     call(|b| unsafe { (b.is_newer)(other.as_ptr(), other.len(), than.as_ptr(), than.len()) != 0 })
+}
+
+pub fn family(vendor: u32, name: &str) -> Option<Family> {
+    // SAFETY: a text with its length, only read.
+    call(|b| unsafe { (b.family)(vendor.into(), name.as_ptr(), name.len()) }).map(|code| match code {
+        0 => Family::Rtx50,
+        1 => Family::Rtx40,
+        2 => Family::Rtx,
+        3 => Family::Nvidia,
+        4 => Family::Amd,
+        5 => Family::Intel,
+        _ => Family::Unknown,
+    })
+}
+
+pub fn has_rebar(name: &str) -> Option<bool> {
+    // SAFETY: a text with its length, only read.
+    call(|b| unsafe { (b.has_rebar)(name.as_ptr(), name.len()) != 0 })
+}
+
+pub fn sold_gb(bytes: u64) -> Option<u64> {
+    // SAFETY: a plain number.
+    call(|b| unsafe { (b.sold_gb)(bytes) })
 }
 
 #[cfg(test)]
