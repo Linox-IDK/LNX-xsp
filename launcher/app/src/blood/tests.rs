@@ -53,3 +53,26 @@ fn cards_as_rust_says() {
         assert_eq!(sold_gb(bytes), Some(crate::warn::sold_gb_in_rust(bytes)), "{bytes}");
     }
 }
+
+#[test]
+#[ignore = "needs LNX_BLOOD_DLL"]
+fn presets_as_rust_says() {
+    use crate::card::Card;
+    assert!(on(), "no DLL");
+    // Every family, and every memory size around each of the limits.
+    let sizes = [0, 1, 4096, 4608, 4609, 6144, 6656, 6657, 7891, 8192, 9216, 9217, 12288, 14999, 15000, 16376, 24576, u64::MAX];
+    for family in [Family::Rtx50, Family::Rtx40, Family::Rtx, Family::Nvidia, Family::Amd, Family::Intel, Family::Unknown] {
+        for vram_mb in sizes {
+            let card = Card { name: "x".into(), family, vram_mb, device: None };
+            let rust = crate::presets::presets_in_rust(&card);
+            for (at, want) in rust.iter().enumerate() {
+                let at = at as u64;
+                for (key, change) in want.changes.iter().enumerate() {
+                    assert_eq!(preset_value(at, key as u64, family, vram_mb), Some(change.value.clone()), "{} {} on {family:?} {vram_mb}", want.id, change.key);
+                }
+                assert_eq!(series_s(at, vram_mb), Some(want.series_s), "{} on {vram_mb}", want.id);
+                assert_eq!(suggested(vram_mb) == Some(at), want.suggested, "{} on {vram_mb}", want.id);
+            }
+        }
+    }
+}

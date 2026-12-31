@@ -30,3 +30,26 @@ pub fn export_has_rebar(name: [u8]) -> u64 {
 pub fn export_sold_gb(bytes: u64) -> u64 {
     sold_gb(bytes)
 }
+
+@export("lnx_suggested")
+pub fn export_suggested(vram: u64) -> u64 {
+    suggested(vram)
+}
+
+@export("lnx_series_s")
+pub fn export_series_s(preset: u64, vram: u64) -> u64 {
+    series_s(preset, vram)
+}
+
+// The answer written into Rust's buffer: its length, 0 if it does not fit.
+@export("lnx_preset_value")
+pub fn export_preset_value(preset: u64, key: u64, family: u64, vram: u64, mut out: [u8]) -> u64 {
+    let bytes = std.bytes.of_str(preset_value(preset, key, family, vram))
+    if bytes.len() > out.len() {
+        return 0
+    }
+    for i in 0..bytes.len() {
+        out[i] = bytes[i]
+    }
+    bytes.len()
+}

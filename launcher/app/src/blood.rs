@@ -38,6 +38,9 @@ exports! {
     family: fn(u64, *const u8, usize) -> u64;
     has_rebar: fn(*const u8, usize) -> u64;
     sold_gb: fn(u64) -> u64;
+    suggested: fn(u64) -> u64;
+    series_s: fn(u64, u64) -> u64;
+    preset_value: fn(u64, u64, u64, u64, *mut u8, usize) -> u64;
 }
 
 #[cfg(windows)]
@@ -141,6 +144,42 @@ pub fn has_rebar(name: &str) -> Option<bool> {
 pub fn sold_gb(bytes: u64) -> Option<u64> {
     // SAFETY: a plain number.
     call(|b| unsafe { (b.sold_gb)(bytes) })
+}
+
+/// Blood's number for a family (`blood/card.blood`).
+fn code(family: Family) -> u64 {
+    match family {
+        Family::Rtx50 => 0,
+        Family::Rtx40 => 1,
+        Family::Rtx => 2,
+        Family::Nvidia => 3,
+        Family::Amd => 4,
+        Family::Intel => 5,
+        Family::Unknown => 6,
+    }
+}
+
+pub fn suggested(vram_mb: u64) -> Option<u64> {
+    // SAFETY: a plain number.
+    call(|b| unsafe { (b.suggested)(vram_mb) })
+}
+
+/// The console a preset has the game see; `Some(None)` is the player's choice.
+pub fn series_s(preset: u64, vram_mb: u64) -> Option<Option<bool>> {
+    // SAFETY: plain numbers.
+    call(|b| unsafe { (b.series_s)(preset, vram_mb) }).map(|v| match v {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    })
+}
+
+pub fn preset_value(preset: u64, key: u64, family: Family, vram_mb: u64) -> Option<String> {
+    let mut out = [0u8; 48];
+    // SAFETY: `out` is writable for its length, which Blood is given.
+    let n = call(|b| unsafe { (b.preset_value)(preset, key, code(family), vram_mb, out.as_mut_ptr(), out.len()) })? as usize;
+    let text = std::str::from_utf8(out.get(..n)?).ok()?;
+    (!text.is_empty()).then(|| text.to_string())
 }
 
 #[cfg(test)]

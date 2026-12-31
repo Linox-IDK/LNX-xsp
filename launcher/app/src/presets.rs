@@ -24,6 +24,27 @@ const KEYS: [&str; 10] = [
 ];
 
 pub fn presets(card: &Card) -> Vec<Preset> {
+    // Blood says what each sets (`blood/presets.blood`); the Rust table
+    // without the DLL. The names and descriptions are here.
+    let mut all = presets_in_rust(card);
+    for (at, preset) in all.iter_mut().enumerate() {
+        in_blood(at as u64, preset, card);
+    }
+    all
+}
+
+/// Puts what Blood says into `preset`: all of it, or nothing.
+fn in_blood(at: u64, preset: &mut Preset, card: &Card) -> Option<()> {
+    let vram = card.vram_mb;
+    let values = (0..KEYS.len() as u64).map(|key| crate::blood::preset_value(at, key, card.family, vram)).collect::<Option<Vec<_>>>()?;
+    let (best, series_s) = (crate::blood::suggested(vram)?, crate::blood::series_s(at, vram)?);
+    preset.changes = KEYS.iter().zip(values).map(|(k, value)| Change { key: (*k).into(), value }).collect();
+    preset.suggested = best == at;
+    preset.series_s = series_s;
+    Some(())
+}
+
+pub(crate) fn presets_in_rust(card: &Card) -> Vec<Preset> {
     let f = card.family;
     // An unknown card's memory counts as middling.
     let vram = if card.vram_mb == 0 { 8192 } else { card.vram_mb };
