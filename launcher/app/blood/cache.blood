@@ -1,0 +1,435 @@
+namespace Launcher
+
+// Moving the shader cache: what may be picked, the copy (each file checked
+// against its original) and taking the old files away. Rust calls this one
+// file at a time, so that it can show how far it is and be told to stop.
+
+// The folder the launcher makes for the cache.
+const CACHE_NAME: str = "GimzzyLarpCache"
+const READY_FILE: str = "shaders-ready.txt"
+// There while a copy goes on.
+const UNFINISHED_FILE: str = "copying.txt"
+
+pub fn unfinished(dir: str) -> bool needs { std.sys.Fs } {
+    is_file(path_join(dir, UNFINISHED_FILE))
+}
+
+pub fn is_cache(dir: str) -> bool needs { std.sys.Fs } {
+    !unfinished(dir) && (is_file(path_join(dir, READY_FILE)) || is_dir(path_join(dir, "pipelines")) || is_dir(path_join(dir, "shaders")))
+}
+
+fn is_empty_dir(dir: str) -> bool needs { std.sys.Fs } {
+    if kind_of(dir) == 0 {
+        return true
+    }
+    match try std.sys.Fs.list(dir) {
+        .Ok(all) => all.len() == 0,
+        .Err(_) => false,
+    }
+}
+
+fn is_slash(b: u8) -> bool {
+    b == '\\' || b == '/'
+}
+
+// A path in one spelling, for comparing: what of it is there as Windows names
+// it, small letters, backslashes, no `\\?\` before it and no slash after.
+pub fn plain_path_of(path: str) -> str needs { std.sys.Fs } {
+    let whole_path: str = path.clone()
+    let end = path.len()
+    while end > 0 {
+        let head = path[0..end].clone()
+        // Only a part that is there is resolved, as Rust's `canonicalize` does.
+        if kind_of(head) != 0 {
+            match try std.sys.Fs.resolve(head) {
+                .Ok(real) => {
+                    let from = end
+                    while from < path.len() && is_slash(path.byte(from)) {
+                        from += 1
+                    }
+                    let rest = path[from..path.len()].clone()
+                    whole_path = if rest.len() == 0 { real.clone() } else { path_join(real, rest) }
+                    break
+                }
+                .Err(_) => {}
+            }
+        }
+        // One part shorter; a drive keeps its backslash.
+        let cut = parent_of(head)
+        if cut.len() == 2 && cut.byte(1) == ':' && head.len() > 3 {
+            cut = "$cut\\"
+        }
+        if cut.len() >= end {
+            break
+        }
+        end = cut.len()
+    }
+    let small = std.text.lower(whole_path)
+    let parts = small.split("/")
+    let text = std.text.join(parts, "\\")
+    while text.starts_with("\\\\?\\") {
+        text = text[4..text.len()].clone()
+    }
+    while text.len() > 0 && text.byte(text.len() - 1) == '\\' {
+        text = text[0..text.len() - 1].clone()
+    }
+    text
+}
+
+// Whether `inner` is `outer` or inside it.
+pub fn within(inner: str, outer: str) -> bool needs { std.sys.Fs } {
+    let a = plain_path_of(inner)
+    let b = plain_path_of(outer)
+    if !a.starts_with(b) {
+        return false
+    }
+    a.len() == b.len() || a.byte(b.len()) == '\\'
+}
+
+// Whether the old folder is a cache and nothing else, so that it may be
+// emptied.
+fn removable(root: str, home: str, data: str, game: str, from: str) -> bool needs { std.sys.Fs } {
+    if within(root, from) || within(home, from) || within(data, from) || (game.len() > 0 && within(game, from)) {
+        return false
+    }
+    if kind_of(from) == 3 {
+        return false
+    }
+    let others: Vec<str> = ["saves", "storage", "settings.ini", "bin", "lnx.exe", "larp.exe", "MicrosoftGame.config"]
+    for name in others {
+        if kind_of(path_join(from, name)) != 0 {
+            return false
+        }
+    }
+    is_cache(from) && !within(from, data)
+}
+
+fn drive_is_there(path: str) -> bool needs { std.sys.Fs } {
+    if path.len() >= 3 && is_letter(path.byte(0)) && path.byte(1) == ':' && is_slash(path.byte(2)) {
+        let root = path[0..3].clone()
+        return is_dir(root)
+    }
+    if path.starts_with("\\\\") {
+        // A share: \\server\share
+        let parts = path.split("\\")
+        if parts.len() < 4 {
+            return false
+        }
+        let server = parts[2].clone()
+        let share = parts[3].clone()
+        return is_dir("\\\\$server\\$share\\")
+    }
+    false
+}
+
+fn no(why: str) -> str {
+    "no$FIELD$why"
+}
+
+// What picking a folder would do. "no" and why not; or "ok", the kind (0 new,
+// 1 reuse, 2 move), where from (empty: nowhere), where to, whether the old
+// folder may be emptied, whether a finished build is there.
+pub fn cache_plan(root: str, home: str, data: str, game: str, from: str, picked: str) -> str needs { std.sys.Fs } {
+    if !drive_is_there(picked) {
+        return no("pick a folder on a drive that is there")
+    }
+    let own = path_join(root, "cache")
+    let to: str = ""
+    let name = file_name_of(picked)
+    let is_drive = picked.len() <= 3
+    if plain_path_of(picked) == plain_path_of(root) {
+        to = own.clone()
+    } else if is_cache(picked) || (!is_drive && std.text.ascii_lower_str(name) == std.text.ascii_lower_str(CACHE_NAME)) {
+        to = picked.clone()
+    } else if plain_path_of(picked) == plain_path_of(own) {
+        to = own.clone()
+    } else {
+        to = path_join(picked, CACHE_NAME)
+    }
+    if within(to, data) {
+        return no("that folder is for your saves: pick another")
+    }
+    if from.len() > 0 {
+        if plain_path_of(from) == plain_path_of(to) {
+            return no("the shader cache is there already")
+        }
+        if within(to, from) || within(from, to) {
+            return no("that folder and the present one are inside each other: pick another")
+        }
+    }
+    if !is_empty_dir(to) && !is_cache(to) && !unfinished(to) {
+        return no("$to holds other files: pick an empty folder")
+    }
+    let old: str = ""
+    if from.len() > 0 && !is_empty_dir(from) {
+        old = from.clone()
+    }
+    let kind: u64 = 0
+    if is_cache(to) {
+        kind = 1
+    } else if old.len() > 0 {
+        kind = 2
+    }
+    let may: str = "0"
+    if old.len() > 0 && removable(root, home, data, game, old) {
+        may = "1"
+    }
+    let at: str = to.clone()
+    if kind == 2 {
+        at = old.clone()
+    }
+    let built: str = if at.len() > 0 && is_file(path_join(at, READY_FILE)) { "1" } else { "0" }
+    "ok$FIELD$kind$FIELD$old$FIELD$to$FIELD$may$FIELD$built"
+}
+
+// The line of cache-dir.txt for `to`.
+pub fn cache_line(root: str, to: str) -> str needs { std.sys.Fs } {
+    if plain_path_of(to) == plain_path_of(path_join(root, "cache")) {
+        "default"
+    } else {
+        to.clone()
+    }
+}
+
+// Names `to` as the cache's folder in the pick file. Empty: done.
+pub fn cache_choose(root: str, to: str, pick: str) -> str needs { std.sys.Fs } {
+    let made = make_dirs(to)
+    if made.len() > 0 {
+        return "could not make $to: $made"
+    }
+    let dirs = make_dirs(parent_of(pick))
+    if dirs.len() > 0 {
+        return "could not write $pick: $dirs"
+    }
+    // Beside it under another extension first, so that it is never half there.
+    let name = file_name_of(pick)
+    let stem = name.clone()
+    let dots = name.split(".")
+    if dots.len() > 1 && dots[0].len() > 0 {
+        let ext = dots[dots.len() - 1].clone()
+        stem = name[0..name.len() - ext.len() - 1].clone()
+    }
+    let part = path_join(parent_of(pick), "$stem.new")
+    let line = cache_line(root, to)
+    let wrote = write_bytes(part, std.bytes.of_str("\u{feff}$line\r\n"))
+    if wrote.len() > 0 {
+        return "could not write $pick: $wrote"
+    }
+    let moved = rename(part, pick)
+    if moved.len() > 0 {
+        return "could not write $pick: $moved"
+    }
+    ""
+}
+
+// Every file and folder of the cache. "no" and why not; or "ok", then records:
+// `d` and a folder, `f`, a file, its size and its time.
+pub fn cache_list(root: str) -> str needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    out.push("ok")
+    let next: Vec<str> = [""]
+    let dirs: Vec<str> = []
+    while next.len() > 0 {
+        let dir = next.pop() ?? ""
+        let here = if dir.len() == 0 { root.clone() } else { path_join(root, dir) }
+        let entries = match try std.sys.Fs.list(here) {
+            .Ok(all) => all,
+            .Err(e) => return no("could not read $here: $e"),
+        }
+        for entry in entries {
+            let name = entry.name.clone()
+            let under = if dir.len() == 0 { name.clone() } else { path_join(dir, name) }
+            let full = path_join(root, under)
+            let stat = match try std.sys.Fs.stat(full) {
+                .Ok(s) => s,
+                .Err(e) => return no("could not read $here: $e"),
+            }
+            match stat.kind {
+                .Symlink => return no("$full is a link to another place: move the cache by hand"),
+                .Dir => {
+                    dirs.push(under.clone())
+                    next.push(under.clone())
+                }
+                _ => {
+                    let size = stat.len
+                    let time = stat.modified.ns
+                    out.push("f$FIELD$under$FIELD$size$FIELD$time")
+                }
+            }
+        }
+    }
+    dirs.sort()
+    for d in dirs {
+        let name = d.clone()
+        out.push("d$FIELD$name")
+    }
+    std.text.join(out, RECORD)
+}
+
+// Before the first file: the target, the mark that a copy goes on, the folders.
+pub fn copy_begin(to: str, dirs: str) -> str needs { std.sys.Fs } {
+    let made = make_dirs(to)
+    if made.len() > 0 {
+        return "could not write to $to: $made"
+    }
+    let mark = write_bytes(path_join(to, UNFINISHED_FILE), std.bytes.of_str(""))
+    if mark.len() > 0 {
+        return "could not write to $to: $mark"
+    }
+    if dirs.len() > 0 {
+        for dir in dirs.split(RECORD) {
+            let full = path_join(to, dir)
+            let why = make_dirs(full)
+            if why.len() > 0 {
+                return "could not make $full: $why"
+            }
+        }
+    }
+    ""
+}
+
+// Whether two files hold the same bytes; "" if so, else why not.
+fn compare(a: str, b: str) -> str needs { std.sys.Fs } {
+    let x = std.sys.Fs.open(a, .Read) catch {
+        std.sys.IoError { .. } => return "could not be read"
+    }
+    defer std.sys.Fs.close_quiet(move x)
+    let y = std.sys.Fs.open(b, .Read) catch {
+        std.sys.IoError { .. } => return "could not be read"
+    }
+    defer std.sys.Fs.close_quiet(move y)
+    let size = std.sys.Fs.size(x) catch {
+        std.sys.IoError { .. } => return "could not be read"
+    }
+    let other = std.sys.Fs.size(y) catch {
+        std.sys.IoError { .. } => return "could not be read"
+    }
+    if size != other {
+        return "is not the same"
+    }
+    let left = std.bytes.Bytes.with_capacity(1048576)
+    let right = std.bytes.Bytes.with_capacity(1048576)
+    let at: u64 = 0
+    while at < size {
+        let want = std.num.min(size - at, 1048576)
+        left.clear()
+        right.clear()
+        let got = std.sys.Fs.read_at(x, at, want, mut left) catch {
+            std.sys.IoError { .. } => return "could not be read"
+        }
+        let had = std.sys.Fs.read_at(y, at, want, mut right) catch {
+            std.sys.IoError { .. } => return "could not be read"
+        }
+        if got == 0 || got != had {
+            return "is not the same"
+        }
+        let p = left.view_of()
+        let q = right.view_of()
+        for i in 0..got {
+            if p[i] != q[i] {
+                return "is not the same"
+            }
+        }
+        at += got
+    }
+    ""
+}
+
+// Copies one file, gives the copy the original's time, has it written to the
+// drive and compares the two. "ok"; or "no", whether a file was made, and why.
+pub fn copy_one(from: str, to: str, under: str) -> str needs { std.sys.Fs } {
+    let a = path_join(from, under)
+    let b = path_join(to, under)
+    if kind_of(b) != 0 {
+        return "no${FIELD}0$FIELD$b is there already"
+    }
+    let failed = "no${FIELD}1${FIELD}could not copy $under"
+    let stat = match try std.sys.Fs.stat(a) {
+        .Ok(s) => s,
+        .Err(e) => return "$failed: $e",
+    }
+    match try std.sys.Fs.copy_file_with(a, b, std.sys.CopyOptions {}) {
+        .Ok(_) => {}
+        .Err(e) => return "$failed: $e",
+    }
+    let written = stat.modified.ns
+    match try std.sys.Fs.set_times(b, .At(std.time.Timestamp { ns: written }), .At(std.time.Timestamp { ns: written })) {
+        .Ok(_) => {}
+        .Err(e) => return "$failed: $e",
+    }
+    let fd = std.sys.Fs.open(b, .ReadWrite) catch {
+        std.sys.IoError { .. } => return "$failed: it could not be opened again"
+    }
+    let synced = match try std.sys.Fs.sync(fd, .Stable) {
+        .Ok(_) => "",
+        .Err(e) => "$e",
+    }
+    std.sys.Fs.close_quiet(move fd)
+    if synced.len() > 0 {
+        return "$failed: $synced"
+    }
+    let differs = compare(a, b)
+    if differs.len() > 0 {
+        return "no${FIELD}1${FIELD}the copy of $under is not the same as the original"
+    }
+    "ok"
+}
+
+// After the last file: takes the mark away. Empty: done.
+pub fn copy_end(to: str) -> str needs { std.sys.Fs } {
+    remove_file(path_join(to, UNFINISHED_FILE))
+}
+
+fn remove_dir_if_empty(path: str) needs { std.sys.Fs } {
+    if is_dir(path) && is_empty_dir(path) {
+        std.sys.Fs.remove_tree(path) catch {
+            std.sys.IoError { .. } => {}
+        }
+    }
+}
+
+// Takes back what a copy that went wrong had made.
+pub fn copy_undo(to: str, made: str, dirs: str) needs { std.sys.Fs } {
+    let gone = remove_file(path_join(to, UNFINISHED_FILE))
+    if made.len() > 0 {
+        for under in made.split(RECORD) {
+            let also = remove_file(path_join(to, under))
+        }
+    }
+    if dirs.len() > 0 {
+        let all = dirs.split(RECORD)
+        let i = all.len()
+        while i > 0 {
+            i -= 1
+            remove_dir_if_empty(path_join(to, all[i]))
+        }
+    }
+    remove_dir_if_empty(to)
+}
+
+// Removes one old file, if it is still as it was copied; whether it is gone.
+pub fn clear_one(from: str, under: str, size: u64, time: str) -> bool needs { std.sys.Fs } {
+    let path = path_join(from, under)
+    let stat = match try std.sys.Fs.stat(path) {
+        .Ok(s) => s,
+        .Err(_) => return false,
+    }
+    let now = stat.modified.ns
+    if stat.len != size || "$now" != time {
+        return false
+    }
+    remove_file(path).len() == 0
+}
+
+// The old folders, deepest first, and the cache's own: only those left empty.
+pub fn clear_dirs(from: str, dirs: str) needs { std.sys.Fs } {
+    if dirs.len() > 0 {
+        let all = dirs.split(RECORD)
+        let i = all.len()
+        while i > 0 {
+            i -= 1
+            remove_dir_if_empty(path_join(from, all[i]))
+        }
+    }
+    remove_dir_if_empty(from)
+}

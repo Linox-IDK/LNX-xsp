@@ -1,0 +1,110 @@
+namespace Launcher
+
+// Files and folders, for the parts that read and change them.
+
+pub fn path_join(dir: str, name: str) -> str {
+    if dir.len() == 0 {
+        return name.clone()
+    }
+    if dir.ends_with("\\") || dir.ends_with("/") {
+        "$dir$name"
+    } else {
+        "$dir\\$name"
+    }
+}
+
+// 0: nothing there, 1: a file, 2: a folder, 3: a link, 4: something else.
+pub fn kind_of(path: str) -> u64 needs { std.sys.Fs } {
+    match try std.sys.Fs.stat(path) {
+        .Ok(s) => match s.kind {
+            .File => 1,
+            .Dir => 2,
+            .Symlink => 3,
+            .Other => 4,
+        },
+        .Err(_) => 0,
+    }
+}
+
+// A file, or a link to something that is not a folder.
+pub fn is_file(path: str) -> bool needs { std.sys.Fs } {
+    let kind = kind_of(path)
+    if kind == 3 {
+        return !is_dir(path)
+    }
+    kind == 1
+}
+
+pub fn is_dir(path: str) -> bool needs { std.sys.Fs } {
+    if kind_of(path) == 2 {
+        return true
+    }
+    if kind_of(path) != 3 {
+        return false
+    }
+    match try std.sys.Fs.list(path) {
+        .Ok(_) => true,
+        .Err(_) => false,
+    }
+}
+
+// Writes a file; empty if it went well, else why not.
+pub fn write_bytes(path: str, bytes: [u8]) -> str needs { std.sys.Fs } {
+    let all: Vec<u8> = []
+    for i in 0..bytes.len() {
+        all.push(bytes[i])
+    }
+    match try std.sys.Fs.write(path, all) {
+        .Ok(_) => "",
+        .Err(e) => "$e",
+    }
+}
+
+pub fn remove_file(path: str) -> str needs { std.sys.Fs } {
+    match try std.sys.Fs.remove(path) {
+        .Ok(_) => "",
+        .Err(e) => "$e",
+    }
+}
+
+pub fn rename(from: str, to: str) -> str needs { std.sys.Fs } {
+    match try std.sys.Fs.rename(from, to) {
+        .Ok(_) => "",
+        .Err(e) => "$e",
+    }
+}
+
+pub fn make_dirs(path: str) -> str needs { std.sys.Fs } {
+    match try std.sys.Fs.make_dir_all(path) {
+        .Ok(_) => "",
+        .Err(e) => "$e",
+    }
+}
+
+// The folder a path is in; empty for a drive's root.
+pub fn parent_of(path: str) -> str {
+    let end = path.len()
+    while end > 0 && (path.byte(end - 1) == '\\' || path.byte(end - 1) == '/') {
+        end -= 1
+    }
+    while end > 0 && path.byte(end - 1) != '\\' && path.byte(end - 1) != '/' {
+        end -= 1
+    }
+    while end > 0 && (path.byte(end - 1) == '\\' || path.byte(end - 1) == '/') {
+        end -= 1
+    }
+    path[0..end].clone()
+}
+
+// The last part of a path.
+pub fn file_name_of(path: str) -> str {
+    let end = path.len()
+    while end > 0 && (path.byte(end - 1) == '\\' || path.byte(end - 1) == '/') {
+        end -= 1
+    }
+    let start = end
+    while start > 0 && path.byte(start - 1) != '\\' && path.byte(start - 1) != '/' {
+        start -= 1
+    }
+    path[start..end].clone()
+}

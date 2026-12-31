@@ -300,3 +300,87 @@ pub fn export_read_script(of: [u8], mut out: [u8]) -> u64 {
 pub fn export_game_config(xml: [u8], mut out: [u8]) -> u64 {
     give(game_config(text(xml)), mut out)
 }
+
+@export("lnx_plain_path")
+pub fn export_plain_path(path: [u8], mut out: [u8]) -> u64 {
+    provide { std.sys.SystemFs } {
+        give(plain_path_of(text(path)), mut out)
+    }
+}
+
+@export("lnx_is_cache")
+pub fn export_is_cache(dir: [u8]) -> u64 {
+    provide { std.sys.SystemFs } {
+        yes(is_cache(text(dir)))
+    }
+}
+
+@export("lnx_cache_plan")
+pub fn export_cache_plan(root: [u8], home: [u8], data: [u8], game: [u8], from: [u8], picked: [u8], mut out: [u8]) -> u64 {
+    provide { std.sys.SystemFs } {
+        give(cache_plan(text(root), text(home), text(data), text(game), text(from), text(picked)), mut out)
+    }
+}
+
+@export("lnx_cache_choose")
+pub fn export_cache_choose(root: [u8], to: [u8], pick: [u8], mut out: [u8]) -> u64 {
+    provide { std.sys.SystemFs } {
+        give(cache_choose(text(root), text(to), text(pick)), mut out)
+    }
+}
+
+@export("lnx_cache_list")
+pub fn export_cache_list(root: [u8], mut out: [u8]) -> u64 {
+    provide { std.sys.SystemFs } {
+        give(cache_list(text(root)), mut out)
+    }
+}
+
+@export("lnx_copy_begin")
+pub fn export_copy_begin(to: [u8], dirs: [u8], mut out: [u8]) -> u64 {
+    provide { std.sys.SystemFs } {
+        give(copy_begin(text(to), text(dirs)), mut out)
+    }
+}
+
+@export("lnx_copy_one")
+pub fn export_copy_one(from: [u8], to: [u8], under: [u8], mut out: [u8]) -> u64 {
+    provide { std.sys.SystemFs } {
+        give(copy_one(text(from), text(to), text(under)), mut out)
+    }
+}
+
+@export("lnx_copy_end")
+pub fn export_copy_end(to: [u8], mut out: [u8]) -> u64 {
+    provide { std.sys.SystemFs } {
+        give(copy_end(text(to)), mut out)
+    }
+}
+
+@export("lnx_copy_undo")
+pub fn export_copy_undo(to: [u8], made: [u8], dirs: [u8], mut out: [u8]) -> u64 {
+    provide { std.sys.SystemFs } {
+        give({
+            copy_undo(text(to), text(made), text(dirs))
+            ""
+        }, mut out)
+    }
+}
+
+@export("lnx_clear_one")
+pub fn export_clear_one(from: [u8], under: [u8], size: u64, time: [u8]) -> u64 {
+    provide { std.sys.SystemFs } {
+        yes(clear_one(text(from), text(under), size, text(time)))
+    }
+}
+
+@export("lnx_clear_dirs")
+pub fn export_clear_dirs(from: [u8], dirs: [u8], mut out: [u8]) -> u64 {
+    provide { std.sys.SystemFs } {
+        give({
+            clear_dirs(text(from), text(dirs))
+            ""
+        }, mut out)
+    }
+}
+

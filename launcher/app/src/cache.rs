@@ -2,14 +2,20 @@
 //! reads each copy back against its original, takes the new folder into
 //! use, and only then removes the old files.
 
+use crate::blood;
 use crate::install::Install;
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering::Relaxed};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// The folder made for it where another is picked, so that it is not spread over other things.
+/// A path as the text Blood takes; none while Rust is to do the work.
+fn text(path: &Path) -> Option<&str> {
+    blood::files_on().then(|| path.to_str()).flatten()
+}
+
 const NAME: &str = "GimzzyLarpCache";
 /// Written when every shader is built.
 pub const READY: &str = "shaders-ready.txt";
@@ -42,6 +48,11 @@ pub struct Plan {
 }
 
 pub fn is_cache(dir: &Path) -> bool {
+    // Blood's (`blood/cache.blood`), here and below; the Rust without it.
+    text(dir).and_then(blood::is_cache).unwrap_or_else(|| is_cache_in_rust(dir))
+}
+
+fn is_cache_in_rust(dir: &Path) -> bool {
     !unfinished(dir) && (dir.join(READY).is_file() || dir.join("pipelines").is_dir() || dir.join("shaders").is_dir())
 }
 
@@ -55,6 +66,10 @@ fn is_empty(dir: &Path) -> bool {
 
 /// The path as it is compared: one spelling, as far as it exists.
 fn plain(path: &Path) -> String {
+    text(path).and_then(blood::plain_path).unwrap_or_else(|| plain_in_rust(path))
+}
+
+fn plain_in_rust(path: &Path) -> String {
     let there = path.ancestors().find_map(|a| Some((a, fs::canonicalize(a).ok()?)));
     let whole = there.map_or_else(|| path.to_owned(), |(a, real)| real.join(path.strip_prefix(a).unwrap_or(Path::new(""))));
     let text = whole.display().to_string().to_lowercase().replace('/', "\\");
@@ -78,6 +93,41 @@ fn removable(i: &Install, from: &Path) -> bool {
 
 /// What picking `picked` would do; `Err` says why it cannot be used.
 pub fn plan(i: &Install, picked: &Path) -> Result<Plan, String> {
+    match plan_in_blood(i, picked) {
+        Some(answer) => answer,
+        None => plan_in_rust(i, picked),
+    }
+}
+
+fn plan_in_blood(i: &Install, picked: &Path) -> Option<Result<Plan, String>> {
+    let (from, game) = (i.cache(), i.game_dir());
+    let data = i.data();
+    let (root, home, data) = (text(&i.root)?, text(&i.script.home)?, text(&data)?);
+    let game = game.as_deref().map_or(Some(""), text)?;
+    let from = from.as_deref().map_or(Some(""), text)?;
+    let fields = match blood::cache_plan(root, home, data, game, from, text(picked)?)? {
+        Ok(f) => f,
+        Err(why) => return Some(Err(why)),
+    };
+    let [kind, old, to, removable, built] = &fields[..] else { return None };
+    let kind = match kind.as_str() {
+        "0" => Kind::New,
+        "1" => Kind::Reuse,
+        "2" => Kind::Move,
+        _ => return None,
+    };
+    let old = (!old.is_empty()).then(|| PathBuf::from(old));
+    let (files, bytes) = match (&old, kind) {
+        (Some(from), Kind::Move) => match list(from) {
+            Ok(l) => (l.files.len(), l.bytes()),
+            Err(why) => return Some(Err(why)),
+        },
+        _ => (0, 0),
+    };
+    Some(Ok(Plan { kind, files, bytes, removable: removable == "1", built: built == "1", from: old, to: to.into() }))
+}
+
+fn plan_in_rust(i: &Install, picked: &Path) -> Result<Plan, String> {
     if !picked.is_absolute() || !picked.ancestors().last().is_some_and(Path::is_dir) {
         return Err("pick a folder on a drive that is there".into());
     }
@@ -136,6 +186,13 @@ pub fn line(i: &Install, to: &Path) -> String {
 
 /// Names the folder in cache-dir.txt.
 pub fn choose(i: &Install, to: &Path) -> Result<(), String> {
+    match (text(&i.root), text(to), text(&i.script.cache_pick)) {
+        (Some(root), Some(to), Some(pick)) => blood::cache_choose(root, to, pick),
+        _ => choose_in_rust(i, to),
+    }
+}
+
+fn choose_in_rust(i: &Install, to: &Path) -> Result<(), String> {
     let file = &i.script.cache_pick;
     let said = |e: std::io::Error| format!("could not write {}: {e}", file.display());
     fs::create_dir_all(to).map_err(|e| format!("could not make {}: {e}", to.display()))?;
@@ -166,6 +223,13 @@ impl List {
 
 /// Every file and folder in `root`, by its path from there.
 fn list(root: &Path) -> Result<List, String> {
+    let Some(of) = text(root) else { return list_in_rust(root) };
+    let (files, dirs) = blood::cache_list(of)?;
+    let files = files.into_iter().map(|(path, size, time)| Entry { path: path.into(), size, time: Some(UNIX_EPOCH + Duration::from_nanos(time)) });
+    Ok(List { files: files.collect(), dirs: dirs.into_iter().map(PathBuf::from).collect() })
+}
+
+fn list_in_rust(root: &Path) -> Result<List, String> {
     let mut all = List::default();
     let mut next = vec![PathBuf::new()];
     while let Some(dir) = next.pop() {
@@ -218,7 +282,40 @@ fn same(a: &Path, b: &Path) -> std::io::Result<bool> {
 
 /// Copies all of `list` into `to` and reads each copy back. On any failure
 /// or a stop, what was made in `to` is taken away and the original is whole.
+/// The folders of a list as Blood takes them.
+fn dir_names(list: &List) -> Vec<String> {
+    list.dirs.iter().map(|d| d.to_string_lossy().into_owned()).collect()
+}
+
 fn copy(from: &Path, to: &Path, list: &List, p: &Progress) -> Result<(), String> {
+    let (Some(a), Some(b)) = (text(from), text(to)) else { return copy_in_rust(from, to, list, p) };
+    let dirs = dir_names(list);
+    let mut made = Vec::new();
+    let result = (|| {
+        blood::copy_begin(b, &dirs)?;
+        for f in &list.files {
+            if p.stop.load(Relaxed) {
+                return Err("stopped: the cache is where it was".into());
+            }
+            let under = f.path.to_string_lossy().into_owned();
+            if let Err((was_made, why)) = blood::copy_one(a, b, &under) {
+                if was_made {
+                    made.push(under);
+                }
+                return Err(why);
+            }
+            made.push(under);
+            p.done.fetch_add(f.size, Relaxed);
+        }
+        blood::copy_end(b)
+    })();
+    if result.is_err() {
+        blood::copy_undo(b, &made, &dirs);
+    }
+    result
+}
+
+fn copy_in_rust(from: &Path, to: &Path, list: &List, p: &Progress) -> Result<(), String> {
     let mut made = Vec::new();
     let result = (|| {
         fs::create_dir_all(to).and_then(|()| fs::write(to.join(UNFINISHED), "")).map_err(|e| format!("could not write to {}: {e}", to.display()))?;
@@ -263,6 +360,19 @@ fn copy(from: &Path, to: &Path, list: &List, p: &Progress) -> Result<(), String>
 /// Removes the listed files, those that are still as they were copied, and
 /// the folders this empties. Gives how many files stayed.
 fn clear(from: &Path, list: &List) -> usize {
+    let Some(of) = text(from) else { return clear_in_rust(from, list) };
+    let mut left = 0;
+    for f in &list.files {
+        let time = f.time.and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos() as u64);
+        if !blood::clear_one(of, &f.path.to_string_lossy(), f.size, time) {
+            left += 1;
+        }
+    }
+    blood::clear_dirs(of, &dir_names(list));
+    left
+}
+
+fn clear_in_rust(from: &Path, list: &List) -> usize {
     let mut left = 0;
     for f in &list.files {
         let path = from.join(&f.path);
@@ -488,5 +598,63 @@ mod tests {
         assert_eq!((p.kind, p.from.clone()), (Kind::New, None));
         run(&i, &p, true, None, &Progress::default()).unwrap();
         assert_eq!(i.cache().unwrap(), other.join(NAME));
+    }
+
+    /// Every file and folder under `root`, with a file's bytes and time.
+    fn tree(root: &Path) -> Vec<(String, Vec<u8>, Option<SystemTime>)> {
+        let Ok(all) = list_in_rust(root) else { return Vec::new() };
+        let dirs = all.dirs.iter().map(|d| (d.display().to_string(), Vec::new(), None));
+        let files = all.files.iter().map(|f| (f.path.display().to_string(), fs::read(root.join(&f.path)).unwrap(), f.time));
+        let mut all: Vec<_> = dirs.chain(files).collect();
+        all.sort();
+        all
+    }
+
+    #[test]
+    #[ignore = "needs LNX_BLOOD_DLL"]
+    fn blood_moves_a_cache_as_rust_does() {
+        assert!(blood::files_on(), "no DLL");
+        let (dir, i, other) = setup();
+        let from = i.root.join("cache");
+        for name in [r"shaders\a b\é à.bin", r"shaders\Z\deep\deeper\x", r"pipelines\empty", r"notes"] {
+            fs::create_dir_all(from.join(name).parent().unwrap()).unwrap();
+            fs::write(from.join(name), name.repeat(if name.ends_with("x") { 200_000 } else { usize::from(!name.ends_with("empty")) })).unwrap();
+        }
+        fs::create_dir_all(from.join(r"shaders\nothing here")).unwrap();
+        let before = tree(&from);
+        let ours = list(&from).unwrap();
+        let theirs = list_in_rust(&from).unwrap();
+        assert_eq!(ours.bytes(), theirs.bytes());
+        assert_eq!(ours.files.len(), theirs.files.len());
+
+        for picked in [other.clone(), i.root.clone(), from.clone(), i.data(), dir.path().join("x/GimzzyLarpCache"), dir.path().join("OTHER"), dir.path().to_path_buf(), from.join("inside"), "relative".into(), "Q:\\".into(), r"C:\".into()] {
+            assert_eq!(plan_in_blood(&i, &picked), Some(plan_in_rust(&i, &picked)), "{}", picked.display());
+            assert_eq!(plain(&picked), plain_in_rust(&picked), "{}", picked.display());
+        }
+
+        let (a, b) = (dir.path().join("by blood"), dir.path().join("by rust"));
+        copy(&from, &a, &ours, &Progress::default()).unwrap();
+        copy_in_rust(&from, &b, &theirs, &Progress::default()).unwrap();
+        assert_eq!(tree(&a), before);
+        assert_eq!(tree(&b), before);
+
+        // A file in the way: what was made is taken back, what was there stays.
+        let c = dir.path().join("in the way");
+        fs::create_dir_all(c.join("shaders")).unwrap();
+        fs::write(c.join(r"shaders\a b"), "mine").unwrap();
+        assert!(copy(&from, &c, &ours, &Progress::default()).is_err());
+        assert_eq!(fs::read_to_string(c.join(r"shaders\a b")).unwrap(), "mine");
+        assert!(!c.join("notes").exists() && !unfinished(&c));
+        fs::remove_dir_all(c.join("shaders")).unwrap();
+        fs::create_dir_all(c.join("pipelines")).unwrap();
+        fs::write(c.join(r"pipelines\two"), "mine too").unwrap();
+        assert!(copy(&from, &c, &ours, &Progress::default()).unwrap_err().contains("is there already"));
+        assert_eq!(fs::read_to_string(c.join(r"pipelines\two")).unwrap(), "mine too");
+        assert_eq!(tree(&from), before, "the original is never touched by a copy");
+
+        // Clearing leaves a file that changed since it was listed.
+        fs::write(from.join("notes"), "changed since").unwrap();
+        assert_eq!(clear(&from, &ours), 1);
+        assert_eq!(tree(&from).iter().map(|t| t.0.as_str()).collect::<Vec<_>>(), ["notes"]);
     }
 }

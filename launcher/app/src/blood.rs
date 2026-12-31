@@ -97,6 +97,17 @@ exports! {
     plain_name: fn(*const u8, usize, *mut u8, usize) -> u64;
     read_script: fn(*const u8, usize, *mut u8, usize) -> u64;
     game_config: fn(*const u8, usize, *mut u8, usize) -> u64;
+    plain_path: fn(*const u8, usize, *mut u8, usize) -> u64;
+    is_cache: fn(*const u8, usize) -> u64;
+    cache_plan: fn(*const u8, usize, *const u8, usize, *const u8, usize, *const u8, usize, *const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
+    cache_choose: fn(*const u8, usize, *const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
+    cache_list: fn(*const u8, usize, *mut u8, usize) -> u64;
+    copy_begin: fn(*const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
+    copy_one: fn(*const u8, usize, *const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
+    copy_end: fn(*const u8, usize, *mut u8, usize) -> u64;
+    copy_undo: fn(*const u8, usize, *const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
+    clear_one: fn(*const u8, usize, *const u8, usize, u64, *const u8, usize) -> u64;
+    clear_dirs: fn(*const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
 }
 
 #[cfg(windows)]
@@ -768,6 +779,121 @@ pub fn game_config(xml: &str) -> Option<Option<(String, String)>> {
     // SAFETY: a text with its length, only read; `p` is writable for `n`.
     let out = answer(|b, p, n| unsafe { (b.game_config)(xml.as_ptr(), xml.len(), p, n) })?;
     Some(out.split_once(FIELD).map(|(exe, id)| (exe.into(), id.into())))
+}
+
+/// Blood also reads and changes files (`LNX_BLOOD_FILES=0`: Rust does).
+pub fn files_on() -> bool {
+    on() && std::env::var_os("LNX_BLOOD_FILES").is_none_or(|v| v != "0")
+}
+
+/// What Blood says when it stops in the middle of changing files: nothing is
+/// then done again by the Rust.
+pub const STOPPED: &str = "that stopped partway (Blood). Start the launcher with LNX_BLOOD_FILES=0 and try again";
+
+pub fn plain_path(path: &str) -> Option<String> {
+    // SAFETY: a text with its length, only read; `p` is writable for `n`.
+    answer(|b, p, n| unsafe { (b.plain_path)(path.as_ptr(), path.len(), p, n) })
+}
+
+pub fn is_cache(dir: &str) -> Option<bool> {
+    // SAFETY: a text with its length, only read.
+    call(|b| unsafe { (b.is_cache)(dir.as_ptr(), dir.len()) != 0 })
+}
+
+/// The answer's fields, after `ok` or `no`.
+fn verdict(out: &str) -> Result<Vec<String>, String> {
+    let mut parts = out.split(FIELD);
+    match parts.next() {
+        Some("ok") => Ok(parts.map(str::to_owned).collect()),
+        _ => Err(parts.next().unwrap_or(STOPPED).into()),
+    }
+}
+
+/// The kind (0 new, 1 reuse, 2 move), from, to, removable and built.
+pub fn cache_plan(root: &str, home: &str, data: &str, game: &str, from: &str, picked: &str) -> Option<Result<Vec<String>, String>> {
+    // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe {
+        (b.cache_plan)(root.as_ptr(), root.len(), home.as_ptr(), home.len(), data.as_ptr(), data.len(), game.as_ptr(), game.len(), from.as_ptr(), from.len(), picked.as_ptr(), picked.len(), p, n)
+    })?;
+    Some(verdict(&out))
+}
+
+fn done(out: Option<String>) -> Result<(), String> {
+    match out {
+        Some(why) if why.is_empty() => Ok(()),
+        Some(why) => Err(why),
+        None => Err(STOPPED.into()),
+    }
+}
+
+pub fn cache_choose(root: &str, to: &str, pick: &str) -> Result<(), String> {
+    // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
+    done(answer(|b, p, n| unsafe { (b.cache_choose)(root.as_ptr(), root.len(), to.as_ptr(), to.len(), pick.as_ptr(), pick.len(), p, n) }))
+}
+
+/// The files (name under `root`, size, time) and the folders.
+pub fn cache_list(root: &str) -> Result<(Vec<(String, u64, u64)>, Vec<String>), String> {
+    // SAFETY: a text with its length, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.cache_list)(root.as_ptr(), root.len(), p, n) }).ok_or(STOPPED)?;
+    let mut all = records(&out);
+    let first = all.next().unwrap_or_default();
+    if first.first() != Some(&"ok") {
+        return Err(first.get(1).copied().unwrap_or(STOPPED).into());
+    }
+    let (mut files, mut dirs) = (Vec::new(), Vec::new());
+    for r in all {
+        match r[..] {
+            ["f", name, size, time] => files.push((name.to_owned(), size.parse().map_err(|_| STOPPED)?, time.parse().map_err(|_| STOPPED)?)),
+            ["d", name] => dirs.push(name.to_owned()),
+            _ => return Err(STOPPED.into()),
+        }
+    }
+    Ok((files, dirs))
+}
+
+fn lines(list: &[String]) -> String {
+    list.join("\u{1e}")
+}
+
+pub fn copy_begin(to: &str, dirs: &[String]) -> Result<(), String> {
+    let dirs = lines(dirs);
+    // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
+    done(answer(|b, p, n| unsafe { (b.copy_begin)(to.as_ptr(), to.len(), dirs.as_ptr(), dirs.len(), p, n) }))
+}
+
+/// One file, copied and checked. `Err` says why, and whether a file was made.
+pub fn copy_one(from: &str, to: &str, under: &str) -> Result<(), (bool, String)> {
+    // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.copy_one)(from.as_ptr(), from.len(), to.as_ptr(), to.len(), under.as_ptr(), under.len(), p, n) });
+    let Some(out) = out else { return Err((true, STOPPED.into())) };
+    match out.split(FIELD).collect::<Vec<_>>()[..] {
+        ["ok"] => Ok(()),
+        ["no", made, why] => Err((made == "1", why.into())),
+        _ => Err((true, STOPPED.into())),
+    }
+}
+
+pub fn copy_end(to: &str) -> Result<(), String> {
+    // SAFETY: a text with its length, only read; `p` is writable for `n`.
+    done(answer(|b, p, n| unsafe { (b.copy_end)(to.as_ptr(), to.len(), p, n) }))
+}
+
+pub fn copy_undo(to: &str, made: &[String], dirs: &[String]) {
+    let (made, dirs) = (lines(made), lines(dirs));
+    // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
+    let _ = answer(|b, p, n| unsafe { (b.copy_undo)(to.as_ptr(), to.len(), made.as_ptr(), made.len(), dirs.as_ptr(), dirs.len(), p, n) });
+}
+
+pub fn clear_one(from: &str, under: &str, size: u64, time: u64) -> bool {
+    let time = time.to_string();
+    // SAFETY: texts with their lengths, only read.
+    call(|b| unsafe { (b.clear_one)(from.as_ptr(), from.len(), under.as_ptr(), under.len(), size, time.as_ptr(), time.len()) != 0 }).unwrap_or(false)
+}
+
+pub fn clear_dirs(from: &str, dirs: &[String]) {
+    let dirs = lines(dirs);
+    // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
+    let _ = answer(|b, p, n| unsafe { (b.clear_dirs)(from.as_ptr(), from.len(), dirs.as_ptr(), dirs.len(), p, n) });
 }
 
 #[cfg(test)]
