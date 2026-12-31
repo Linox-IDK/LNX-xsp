@@ -112,6 +112,49 @@ pub fn pipelines_left(tail: str) -> str {
     ""
 }
 
+// How far the second engine is with what it makes before the game, from the
+// log's newest lines: `shaders` or `pipelines`, how many are done, of how
+// many, and the minutes left (0 if not said). Empty if it makes nothing: the
+// game began, that engine is not used, or there was nothing to do.
+pub fn native_progress(tail: str) -> str {
+    let lines = lines_of(tail)
+    let i = lines.len()
+    while i > 0 {
+        i -= 1
+        let line = lines[i].clone()
+        if line.contains("native: the game begins") || line.contains("native: not used: ") || line.contains("native engine: not used: ") {
+            return ""
+        }
+        for what in ["shaders", "pipelines"] {
+            let mark = " preparing $what: "
+            if !line.contains("native:$mark") && !line.contains("native engine:$mark") {
+                continue
+            }
+            let words = line.split(mark)[1].split(" ")
+            if words.len() < 3 || words[1] != "of" {
+                continue
+            }
+            let done = whole(words[0].clone()) ?? 0
+            let all = whole(words[2].clone()) ?? 0
+            // (A step of a few is over at once: the one before it stays.)
+            if all <= 50 {
+                continue
+            }
+            // The last step is done: the game comes now.
+            if what == "pipelines" && done >= all {
+                return ""
+            }
+            let minutes: u64 = 0
+            let late = line.split(", about ")
+            if late.len() == 2 {
+                minutes = whole(late[1].split(" ")[0].clone()) ?? 0
+            }
+            return "$what$FIELD$done$FIELD$all$FIELD$minutes"
+        }
+    }
+    ""
+}
+
 // A switch that changes the translated shaders: another value of one builds
 // them all again.
 fn changes_shaders(name: str) -> bool {
@@ -203,6 +246,23 @@ pub fn minutes_left(tail: str) -> str {
         }
     }
     ""
+}
+
+test "how far the second engine is" {
+    let at = "2026-12-31T17:35:22.9Z  INFO main lnx::native: LNX-native:"
+    let first = "$at preparing shaders: 23 of 26422 (0 %)"
+    assert native_progress(first) == "shaders${FIELD}23${FIELD}26422${FIELD}0"
+    // The step that is over at once, and what another program wrote before the line.
+    assert native_progress("$at preparing shaders: 26422 of 26422 (100 %)\n2$at preparing shaders: 10 of 25 (40 %)") == "shaders${FIELD}26422${FIELD}26422${FIELD}0"
+    let second = "$first\n$at preparing pipelines: 5516 of 110150 (5 %), about 6 min left"
+    assert native_progress("$second\nanother line") == "pipelines${FIELD}5516${FIELD}110150${FIELD}6"
+    assert native_progress("INFO native engine: preparing pipelines: 60 of 100 (60 %)") == "pipelines${FIELD}60${FIELD}100${FIELD}0"
+    // Over, begun, not used, and never there.
+    assert native_progress("$second\n$at preparing pipelines: 110150 of 110150 (100 %)") == ""
+    assert native_progress("$second\n$at the game begins\nmore") == ""
+    assert native_progress("$second\n$at not used: a file is missing. Our own engine starts instead") == ""
+    assert native_progress("$at asked for (LNX_NATIVE=1), starting") == ""
+    assert native_progress("12 without a host pipeline (12 being made)") == ""
 }
 
 test "launch line" {

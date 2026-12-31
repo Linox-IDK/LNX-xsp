@@ -35,7 +35,7 @@ fn control(s: State, mut v: ui.View<Msg>, r: Row, off: bool) {
             }
         }
         v.row("scale", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-            words(mut v, "v", nice(value), 14.0, BODY, SILVER)
+            words(mut v, "v", value_name(r, value), 14.0, BODY, SILVER)
             scale(mut v, "s", r.label, at, r.choices.len() - 1, on, { i => Msg.Set { key: r.key.clone(), value: r.choices[i].clone() } })
             if on { link(mut v, "d", "Default", 14.0, Msg.Set { key: r.key.clone(), value: "default" }) }
         }
@@ -45,11 +45,11 @@ fn control(s: State, mut v: ui.View<Msg>, r: Row, off: bool) {
     let now: Option<u64> = Option.None
     let chars: u64 = 0
     for i in 0..items.len() {
-        chars += items[i].len()
+        chars += value_name(r, items[i]).len()
         if items[i] == value { now = .Some(i) }
-        all.push(Choice { label: nice(items[i]), msg: Msg.Set { key: r.key.clone(), value: items[i].clone() } })
+        all.push(Choice { label: value_name(r, items[i]), msg: Msg.Set { key: r.key.clone(), value: items[i].clone() } })
     }
-    if items.len() <= 4 && chars < 34 { seg(mut v, "seg", r.label, all, now, on) } else { drop_down(s, mut v, "d", "row:${r.key}", r.label, nice(value), 176.0, on) }
+    if items.len() <= 4 && chars < 34 { seg(mut v, "seg", r.label, all, now, on) } else { drop_down(s, mut v, "d", "row:${r.key}", r.label, value_name(r, value), 176.0, on) }
 }
 
 // What a setting does, in two lines; all of it while the pointer is on the row.
@@ -106,7 +106,7 @@ fn setting_row(s: State, mut v: ui.View<Msg>, ix: u64, r: Row, whose: bool, widt
             quiet_link(mut v, "whose", "${c.place} › ${c.name}", Msg.Go { page: c.name.clone() })
         }
         if r.locked.len() > 0 { para(mut v, "locked", r.locked, 13.0, BRIGHT) }
-        if r.unknown.len() > 0 && !changed { para(mut v, "unknown", "The file says \"${r.unknown}\", which is not a value it takes. In use instead: ${r.value}.", 13.0, BRIGHT) }
+        if r.unknown.len() > 0 && !changed { para(mut v, "unknown", "The file says \"${r.unknown}\", which is not a value it takes. In use instead: ${value_name(r, r.value)}.", 13.0, BRIGHT) }
     }, { mut v =>
         control(s, mut v, r, false)
         if r.has_def && r.locked.len() == 0 {
@@ -307,11 +307,12 @@ fn settings_page(s: State, mut v: ui.View<Msg>) {
         v.row("places", ui.Box { h: .Hug, gap: 2.0, pad: pads(0.0, 0.0, 0.0, 14.0) }) { mut v =>
             for p in 0..place_count() {
                 let f = Table.places()[p].split("\t")
+                if !all.any({ d => d.place == f[0] }) { continue }
                 let changed = all.any({ d => d.place == f[0] && d.n > 0 })
                 slanted_tab(mut v, "p$p", f[1], f[0], f[0] == place, changed, 34.0, 0.0, std.num.clamp<f32>(size.w * 0.0135, 10.0, 20.0), narrow, Msg.Go { page: door_into(s, all, f[0]) })
             }
         }
-        if s.at.blocked.len() > 0 {
+        if s.at.blocked.len() > 0 && !s.native_on {
             para(mut v, "blocked", dotted(s.at.blocked), 15.0, BRIGHT)
             gap(mut v, "g", 8.0)
         }
@@ -340,17 +341,17 @@ fn settings_page(s: State, mut v: ui.View<Msg>) {
 fn rows_page(s: State, mut v: ui.View<Msg>, width: f32, most: bool) {
     v.scroll("rows", ui.Box { h: .Fill, pad: pads(0.0, 0.0, 0.0, 80.0) }) { mut v =>
         if most {
-            for key in Table.most_used() { if row_at(s, key) is .Some(i) { setting_row(s, mut v, i, s.at.rows[i], true, width) } }
+            for key in s.at.most { if row_at(s, key) is .Some(i) { setting_row(s, mut v, i, s.at.rows[i], true, width) } }
         } else {
-            for i in 0..s.at.rows.len() { if s.at.cats[s.at.rows[i].cat].name == s.page { setting_row(s, mut v, i, s.at.rows[i], false, width) } }
+            for i in 0..s.at.rows.len() { if s.at.cats[s.at.rows[i].cat].name == s.page && !hidden(s, s.at.rows[i]) { setting_row(s, mut v, i, s.at.rows[i], false, width) } }
         }
     }
 }
 
 fn switches_page(s: State, mut v: ui.View<Msg>, width: f32) {
     v.scroll("rows", ui.Box { h: .Fill, pad: pads(0.0, 0.0, 0.0, 80.0) }) { mut v =>
-        v.col("lead", ui.Box { pad: pads(14.0, 0.0, 0.0, 8.0), max_w: 560.0 }) { mut v => para(mut v, "t", "The lines of bin\\extra-env.txt. Off keeps the line in the file with # in front. Some change the shaders, which then build again.", 14.0, DIM) }
-        for i in 0..s.at.switches.len() { switch_row(s, mut v, i, s.at.switches[i], width - 230.0) }
+        v.col("lead", ui.Box { pad: pads(14.0, 0.0, 0.0, 8.0), max_w: 560.0 }) { mut v => para(mut v, "t", "The lines of bin\\extra-env.txt. Off keeps the line in the file with # in front. Some change the shaders, which then build again.${if s.native_on { " These are the ones LNX-native reads; the rest are LNX-legacy's and show with that engine." } else { "" }}", 14.0, DIM) }
+        for i in 0..s.at.switches.len() { if switch_shown(s, s.at.switches[i].name) { switch_row(s, mut v, i, s.at.switches[i], width - 230.0) } }
     }
 }
 
@@ -360,13 +361,13 @@ fn shown_preset(s: State) -> u64 { if s.preset < s.at.presets.len() { s.preset }
 
 fn presets_page(s: State, mut v: ui.View<Msg>, width: f32, height: f32) {
     let card = if s.at.card.len() > 0 { s.at.card.clone() } else { "card" }
-    para_in(mut v, "lead", "Made for your $card. A preset fills in the settings it lists. Nothing is written until you save, and each one can still be changed on its own.", 14.0, DIM, 640.0)
+    para_in(mut v, "lead", "${if !s.at.pages { "" } else if s.native_on { "For LNX-native. " } else { "For LNX-legacy. " }}Made for your $card. A preset fills in the settings it lists. Nothing is written until you save, and each one can still be changed on its own.", 14.0, DIM, 640.0)
     let narrow = width < 760.0
     let shut: f32 = if narrow { 40.0 } else { 62.0 }
     let gaps: f32 = if narrow { 4.0 } else { 8.0 }
     let h = std.num.clamp<f32>(height - 100.0, 380.0, 560.0)
     let lean = h * (if narrow { 0.035 } else { 0.0875 })
-    let open_w = width - lean - (shut + gaps) * 5.0 - 6.0
+    let open_w = width - lean - (shut + gaps) * (s.at.presets.len().to_f32() - 1.0) - 6.0
     gap(mut v, "g", 14.0)
     v.scroll("rack", ui.Box { h: .Fill, pad: pads(0.0, 0.0, 0.0, 26.0) }) { mut v =>
         v.row("cards", ui.Box { h: fixed(h), gap: gaps, pad: pads(lean * 0.5, 0.0, 0.0, 0.0) }) { mut v =>
@@ -430,14 +431,14 @@ fn preset_line(mut v: ui.View<Msg>, ix: u64, name: str, was: str, now: str, w: f
             if was != now {
                 // What it is now, struck through.
                 let f = font(13.0, BODY)
-                let long = std.f32.ceil(v.measure_text(nice(was), f))
+                let long = std.f32.ceil(v.measure_text(was, f))
                 v.stack("old", ui.Box { w: fixed(long), h: .Hug }) { mut v =>
-                    words(mut v, "t", nice(was), 13.0, BODY, DIM)
+                    words(mut v, "t", was, 13.0, BODY, DIM)
                     v.canvas_static("s", ui.Size.new(long, 20.0)) { mut c => c.line(pt(0.0, 10.0), pt(long, 10.0), ui.canvas.StrokeStyle { width: 1.0, ink: rgb(DIM) }) }
                     v.decorative()
                 }
             }
-            words(mut v, "new", nice(now), 13.0, if was != now { HALF } else { BODY }, if was != now { 0xffffff } else { SILVER })
+            words(mut v, "new", now, 13.0, if was != now { HALF } else { BODY }, if was != now { 0xffffff } else { SILVER })
         }
     }
 }
@@ -472,13 +473,38 @@ fn open_card(s: State, mut v: ui.View<Msg>, ix: u64, p: Preset, word: str, used:
                     now.push("Series $box")
                 }
                 for k in 0..p.values.len() {
-                    if p.values[k].len() == 0 { continue }
-                    if row_at(s, PRESET_KEYS[k]) is .Some(i) {
-                        names.push(s.at.rows[i].label.clone())
-                        was.push(value_of(s, s.at.rows[i]))
-                        now.push(p.values[k].clone())
+                    if p.values[k].len() == 0 || !takes(s, p.keys[k], p.values[k]) { continue }
+                    if row_at(s, p.keys[k]) is .Some(i) {
+                        let r = s.at.rows[i].clone()
+                        names.push(r.label.clone())
+                        was.push(value_name(r, value_of(s, r)))
+                        now.push(value_name(r, p.values[k]))
                     }
                 }
+                // Of the player's own, only what is another now.
+                let mine: Vec<Pair> = if p.own && !used { custom_values(s) } else { [] }
+                for m in mine {
+                    if m.key.starts_with("*") {
+                        for l in launch_pairs(s.at.launch) {
+                            if l.key != m.key || l.value == m.value { continue }
+                            names.push(match m.key {
+                                "*console" => "Console",
+                                "*size" => "Resolution",
+                                _ => "Intro video",
+                            })
+                            was.push(if m.key == "*console" { "Series ${l.value}" } else { nice(l.value) })
+                            now.push(if m.key == "*console" { "Series ${m.value}" } else { nice(m.value) })
+                        }
+                    } else if row_at(s, m.key) is .Some(i) {
+                        let r = s.at.rows[i].clone()
+                        if value_of(s, r) == m.value { continue }
+                        names.push(r.label.clone())
+                        was.push(value_name(r, value_of(s, r)))
+                        now.push(value_name(r, m.value))
+                    }
+                }
+                if p.own && !used && mine.len() == 0 { para(mut v, "empty", "Nothing is kept here yet: change any setting and it is.", 14.0, DIM) }
+                if p.own && !used && mine.len() > 0 && names.len() == 0 { para(mut v, "alike", "The same as what is chosen now.", 14.0, DIM) }
                 let two = inner >= 520.0
                 let col = if two { (inner - 14.0) * 0.5 } else { inner }
                 v.col("list", ui.Box { gap: 4.0 }) { mut v =>
@@ -495,7 +521,7 @@ fn open_card(s: State, mut v: ui.View<Msg>, ix: u64, p: Preset, word: str, used:
                 }
             }
             gap(mut v, "g2", 10.0)
-            blade(mut v, "use", if used { "In use" } else { "Use ${p.name}" }, Msg.UsePreset { ix: ix }, !used && !s.status.running)
+            blade(mut v, "use", if used { "In use" } else { "Use ${p.name}" }, Msg.UsePreset { ix: ix }, !used && !s.status.running && (!p.own || custom_values(s).len() > 0))
         }
     }
 }
@@ -608,6 +634,7 @@ fn mods_page(s: State, mut v: ui.View<Msg>) {
             } else {
                 if s.at.mods_problem.len() > 0 { para(mut v, "bad", dotted(s.at.mods_problem), 15.0, BRIGHT) }
                 let key = if s.at.mods_key.len() > 0 { s.at.mods_key.clone() } else { "F4" }
+                if s.native_on { para(mut v, "legacy", "This mod menu is for LNX-legacy. LNX-native, the engine that is chosen, does not load it.", 14.0, BRIGHT) }
                 para_in(mut v, "lead", "For single player. $key opens it in the game. What you choose here is on from the start; everything can be changed in the menu.", 14.0, DIM, 640.0)
                 let last: str = ""
                 for i in 0..s.at.features.len() {
@@ -655,7 +682,7 @@ fn results_page(s: State, mut v: ui.View<Msg>) {
                 let head = false
                 for i in 0..s.at.rows.len() {
                     let w = s.at.rows[i].clone()
-                    if w.cat != c { continue }
+                    if w.cat != c || hidden(s, w) { continue }
                     if hits(words_, "${w.label} ${w.key.replace("_", " ")} ${s.at.cats[c].name}") {
                         if !head {
                             v.col_at("h", c, ui.Box { pad: pads(0.0, 22.0, 0.0, 8.0) }) { mut v => link(mut v, "l", "${s.at.cats[c].place} › ${s.at.cats[c].name}", 14.0, Msg.Go { page: s.at.cats[c].name.clone() }) }
@@ -670,7 +697,7 @@ fn results_page(s: State, mut v: ui.View<Msg>) {
             }
             let head = false
             for i in 0..s.at.keys.len() {
-                if !hits(words_, s.at.keys[i].label) { continue }
+                if s.native_on || !hits(words_, s.at.keys[i].label) { continue }
                 if !head {
                     head = true
                     any = true
@@ -680,7 +707,7 @@ fn results_page(s: State, mut v: ui.View<Msg>) {
             }
             head = false
             for i in 0..s.at.switches.len() {
-                if !hits(words_, "${s.at.switches[i].name} ${s.at.switches[i].note}") { continue }
+                if !switch_shown(s, s.at.switches[i].name) || !hits(words_, "${s.at.switches[i].name} ${s.at.switches[i].note}") { continue }
                 if !head {
                     head = true
                     any = true

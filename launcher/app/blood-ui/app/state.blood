@@ -10,6 +10,8 @@ pub struct Row {
     pub about: str
     pub value: str
     pub choices: Vec<str>
+    // The names of the choices, where the values are not to be read (LNX-native's).
+    pub shown: Vec<str> = []
     pub has_def: bool
     pub def: str
     pub number: bool
@@ -27,7 +29,14 @@ pub struct KeyAct { pub name: str, pub label: str, pub group: str, pub keys: str
 pub struct Tune { pub name: str, pub label: str, pub about: str, pub value: str, pub flag: bool }
 pub struct Runtime { pub kind: str, pub name: str, pub file: str, pub there: bool, pub version: str, pub unused: str }
 pub struct Feature { pub group: str, pub name: str, pub about: str, pub preset: str, pub values: Vec<Pair>, pub value: str }
-pub struct Preset { pub name: str, pub about: str, pub kanji: str, pub series_s: u64, pub values: Vec<str> }
+pub struct Preset { pub name: str, pub about: str, pub kanji: str, pub series_s: u64, pub keys: Vec<str>, pub values: Vec<str>, pub own: bool = false }
+// What the launcher keeps of an engine's presets: the one in use, every setting as it was saved with it, whether that is so still, and the player's own.
+pub struct Kept { pub using: str = "", pub applied: Vec<Pair> = [], pub custom: Vec<Pair> = [], pub same: bool = false }
+pub struct Keep { pub native: bool, pub using: str, pub custom: Vec<Pair> }
+// What an engine has of its own; see engines.blood.
+pub struct Side { pub rows: Vec<Row> = [], pub cats: Vec<Cat> = [], pub presets: Vec<Preset> = [], pub suggested: u64 = 0, pub most: Vec<str> = [], pub kept: Kept = Kept {} }
+// A preset that is chosen and not saved: its name, what it changed, the start it chose, and the own settings that were chosen before it.
+pub struct Pick { pub name: str = "", pub fill: Vec<Pair> = [], pub launch: Vec<Pair> = [], pub draft: Vec<Pair> = [] }
 
 pub struct Launch { pub series_s: bool = true, pub size: str = "1920x1080", pub wide: bool = false, pub intro: bool = false }
 
@@ -60,8 +69,16 @@ pub struct Loaded {
     pub first_tunes: Vec<Tune> = []
     pub presets: Vec<Preset> = []
     pub suggested: u64 = 0
+    pub most: Vec<str> = []
+    pub kept: Kept = Kept {}
+    // The engine that is not shown.
+    pub other: Side = Side {}
+    // Each engine has its own pages.
+    pub pages: bool = false
     pub wide_there: bool = false
     pub wide_other: bool = false
+    // The second engine's programs are in bin\native.
+    pub native_there: bool = false
     pub mods_there: bool = false
     pub mods_problem: str = ""
     pub mods_version: str = ""
@@ -85,6 +102,11 @@ pub struct Status {
     pub has_left: bool = false
     pub left: u64 = 0
     pub minutes: u64 = 0
+    // What the second engine makes before the game: `shaders`, `pipelines` or nothing.
+    pub making: str = ""
+    pub made: u64 = 0
+    pub to_make: u64 = 0
+    pub make_minutes: u64 = 0
     // The last start made from here: how it ended and what was said.
     pub ended: bool = false
     pub code: u64 = 0
@@ -101,10 +123,11 @@ pub enum Job {
     Stop
     Load { root: str }
     Art
-    Save { root: str, changes: Vec<Pair>, flips: Vec<Flip>, keys: Vec<Pair>, mods: Vec<Pair>, then: u64 }
+    Save { root: str, changes: Vec<Pair>, native: Vec<Pair>, kept: Vec<Keep>, flips: Vec<Flip>, keys: Vec<Pair>, mods: Vec<Pair>, then: u64 }
     SetLaunch { root: str, line: str }
     Status { root: str, handle: u64 }
-    Play { root: str, launch: Launch, how: u64 }
+    // `take`: whose saves go on, `legacy` or `native`, once the player has said it.
+    Play { root: str, launch: Launch, how: u64, take: str }
     Log { root: str, which: str, code: u64, said: str }
     CopyLog { root: str, which: str }
     CleanLog { root: str, which: str }
@@ -152,6 +175,8 @@ pub enum Done {
     Art { rgba: Vec<u8>, w: u64, h: u64 }
     Saved { made: bool, then: u64 }
     Started { handle: u64 }
+    // Both engines were played since they last had the same saves: when each last saved.
+    WhoseSaves { legacy: u64, native: u64 }
     Status { of: Status }
     Log { which: str, names: Vec<str>, facts: Vec<Fact>, text: str }
     Copy { text: str, words: str }
@@ -210,9 +235,12 @@ pub enum Msg {
     Size { size: str }
     Series { s: bool }
     Intro { keep: bool }
+    Engine { native: bool }
+    Discord { show: bool }
     Wide { on: bool }
     Start { how: u64 }
     PlayNow
+    TakeSaves { side: str }
     CancelStart
     ChooseGame { program: bool }
     ChoosePackage
@@ -303,6 +331,15 @@ pub struct State {
     pub open_ix: u64 = 0
     pub preset: u64 = 99
     pub pending: Vec<Pair> = []
+    pub pick: Pick = Pick {}
+    // The pages are LNX-native's; the other engine's changes wait here.
+    pub native_on: bool = false
+    pub other_pending: Vec<Pair> = []
+    pub other_pick: Pick = Pick {}
+    // The start as it was before a preset that is not saved.
+    pub launch_was: Option<Launch> = Option.None
+    // Saved, and not read again yet.
+    pub reloading: bool = false
     pub flips: Vec<Flip> = []
     pub bound: Vec<Pair> = []
     pub modded: Vec<Pair> = []

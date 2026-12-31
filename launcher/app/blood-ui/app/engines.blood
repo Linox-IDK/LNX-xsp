@@ -1,0 +1,400 @@
+namespace launcher_ui
+
+// Two engines, each with settings, presets and files of its own. The pages show
+// those of the engine that is chosen: `rows`, `cats`, `presets` and what is
+// chosen of them are the shown engine's, and `other` waits with the rest until
+// the engine changes. Nothing goes from one to the other.
+//
+// Which preset is in use is kept in a file an engine, `presets\` in the player's
+// folder. A setting changed by itself, here or in the game, makes it Custom.
+
+pub const CUSTOM: str = "Custom"
+// With 0 the pages are as they were before: LNX-legacy's for both engines, and no Custom.
+pub const PAGES_LINE: str = "LNX_LAUNCHER_ENGINE_PAGES"
+const NATIVE_DATA: str = "LNX_NATIVE_DATA_DIR"
+// The folder of the game's settings and saves, under a data folder.
+const TITLE_DIR: str = "7952987A"
+const NATIVE_FILES: [str; 4] = ["settings.ini", "menu_style.ini", "native-settings.ini", "controls.ini"]
+// Lines of LNX-legacy that are LNX-native's too (`TOLD` in apps/larp/src/native.rs).
+const BOTH: [str; 6] = ["LARP_DLSS_PATH", "LARP_FSR_PATH", "LARP_STREAMLINE_DIR", "LARP_SUBRENDER_WORKERS", "LARP_DSTORAGE_CACHE_GB", "LARP_MFG_UNLOCKER_DLL"]
+
+// ---- What is read ----
+
+fn native_table() -> str {
+    let out: str = ""
+    for line in NativeTable.options() {
+        out.push(line.replace("\t", F))
+        out.push(R)
+    }
+    out
+}
+
+fn native_pro() -> str {
+    let all: Vec<str> = []
+    for line in NativeTable.pro() { all.push(line.replace("\t", F)) }
+    std.text.join(all, F)
+}
+
+struct NativeTexts { settings: str = "", menu: str = "", mine: str = "", controls: str = "" }
+
+fn native_view(files: NativeTexts, env: str, small: bool, mut rows: Vec<Row>, mut cats: Vec<Cat>) {
+    let table = NativeTable.options()
+    let abouts = NativeTable.abouts()
+    let said = records(Launcher.native_rows(files.settings, files.menu, files.mine, files.controls, env, small, native_table(), native_pro(), NativeTable.PRO))
+    for line in NativeTable.categories() {
+        let c = line.split("\t")
+        cats.push(Cat { name: c[0].clone(), place: c[1].clone(), about: c[2].clone() })
+    }
+    for n in 0..table.len() {
+        if n >= said.len() { break }
+        let r = Launcher.fields(said[n])
+        if r[0] != "1" { continue }
+        let t = table[n].split("\t")
+        let a = abouts[n].split("\t")
+        let choices: Vec<str> = []
+        let shown: Vec<str> = []
+        let k: u64 = 7
+        while k + 1 < r.len() {
+            choices.push(r[k].clone())
+            shown.push(r[k + 1].clone())
+            k += 2
+        }
+        rows.push(Row {
+            key: t[0].clone(), label: t[4].clone(), about: a[1].clone(), value: r[1].clone(), choices: choices, shown: shown, has_def: r[4] == "1", def: r[5].clone(),
+            number: false, locked: r[6].clone(), unknown: if r[2] == "1" { r[3].clone() } else { "" }, cat: Launcher.number_at(a, 0), rank: n,
+        })
+    }
+}
+
+fn native_presets(family: u64, vram: u64) -> Vec<Preset> {
+    let kanji: Vec<str> = ["軽", "均", "極", "豪", "主"]
+    let out: Vec<Preset> = []
+    for p in 0..5 {
+        let w = Launcher.fields(Launcher.native_words(p))
+        let f = Launcher.fields(Launcher.native_preset(p, family, vram))
+        let keys: Vec<str> = []
+        let values: Vec<str> = []
+        for i in 0..f.len() / 2 {
+            keys.push(f[i * 2].clone())
+            values.push(f[i * 2 + 1].clone())
+        }
+        out.push(Preset { name: w[0].clone(), about: w[1].clone(), kanji: kanji[p].clone(), series_s: 2, keys: keys, values: values })
+    }
+    out
+}
+
+fn custom_preset() -> Preset {
+    Preset { name: CUSTOM, about: "Your own settings. Whatever you change by yourself, here or with F10 in the game, is kept here. Another preset does not change it.", kanji: "己", series_s: 2, keys: [], values: [], own: true }
+}
+
+fn native_dir(i: Install, env: str) -> str {
+    let named = Launcher.switch_value(env, NATIVE_DATA)
+    Launcher.path_join(if named.len() > 0 { named } else { Launcher.path_join(i.home, "data-native") }, TITLE_DIR)
+}
+
+fn native_there(i: Install) -> bool needs { std.sys.Fs } { Launcher.is_file(Launcher.path_join(i.bin, "native\\lnx-native.exe")) }
+
+// Whether the next start is LNX-native's, with pages of its own.
+fn native_next(i: Install, env: str) -> bool needs { std.sys.Fs } {
+    Launcher.switch_value(env, NATIVE_LINE) == "1" && Launcher.switch_value(env, PAGES_LINE) != "0" && native_there(i)
+}
+
+fn kept_file(i: Install, native: bool) -> str { Launcher.path_join(i.home, if native { "presets\\lnx-native.ini" } else { "presets\\lnx-legacy.ini" }) }
+
+fn pairs_of(text: str) -> Vec<Pair> {
+    let out: Vec<Pair> = []
+    let f = Launcher.fields(text)
+    for n in 0..f.len() / 2 { out.push(Pair { key: f[n * 2].clone(), value: f[n * 2 + 1].clone() }) }
+    out
+}
+
+fn packed_pairs(all: Vec<Pair>) -> str {
+    let out: Vec<str> = []
+    for p in all {
+        out.push(p.key.clone())
+        out.push(p.value.clone())
+    }
+    std.text.join(out, F)
+}
+
+fn read_kept(text: str) -> Kept {
+    let using = of(pairs_of(Launcher.kept_lines(text, "preset")), "using") ?? ""
+    Kept { using: using, applied: pairs_of(Launcher.kept_lines(text, "applied")), custom: pairs_of(Launcher.kept_lines(text, "custom")) }
+}
+
+// Whether every setting is still as it was when the preset was saved; one that this version has anew does not count.
+fn same_as(rows: Vec<Row>, applied: Vec<Pair>) -> bool {
+    for r in rows { if of(applied, r.key) is .Some(v) { if v != r.value { return false } } }
+    true
+}
+
+// Every setting as it is. LNX-legacy's console, size and intro are not in its rows: the start script is told them.
+fn row_pairs(rows: Vec<Row>) -> Vec<Pair> {
+    let out: Vec<Pair> = []
+    for r in rows { out.push(Pair { key: r.key.clone(), value: r.value.clone() }) }
+    out
+}
+
+fn launch_pairs(l: Launch) -> Vec<Pair> {
+    [Pair { key: "*console", value: if l.series_s { "S" } else { "X" } }, Pair { key: "*size", value: l.size.clone() }, Pair { key: "*intro", value: if l.intro { "keep" } else { "skip" } }]
+}
+
+fn with_launch(rows: Vec<Pair>, l: Launch) -> Vec<Pair> {
+    let out = rows.clone()
+    for p in launch_pairs(l) { out.push(p.clone()) }
+    out
+}
+
+// Both engines' rows, and the preset each is on.
+fn read_sides(i: Install, mut at: Loaded) needs { std.sys.Fs } {
+    let where_settings = settings_file(i)
+    let settings = if where_settings.len() > 0 { read_text(where_settings) } else { Text {} }
+    let options = read_text(Launcher.path_join(i.root, "options.ini"))
+    let env = read_text(Launcher.path_join(i.bin, "extra-env.txt"))
+    for t in [settings.why, options.why, env.why] { if t.len() > 0 { at.problem = t.clone() } }
+    view_rows(Files { settings: settings.text.clone(), options: options.text.clone(), env: env.text.clone() }, i, mut at.rows, mut at.cats)
+    at.most = Table.most_used()
+    at.pages = Launcher.switch_value(env.text, PAGES_LINE) != "0"
+    if !at.pages { return }
+    at.kept = read_kept(read_text(kept_file(i, false)).text)
+    at.kept.same = same_as(at.rows, at.kept.applied)
+    if !at.native_there { return }
+    let dir = native_dir(i, env.text)
+    let all: Vec<str> = []
+    for name in NATIVE_FILES {
+        let t = read_text(Launcher.path_join(dir, name))
+        if t.why.len() > 0 { at.problem = t.why.clone() }
+        all.push(t.text.clone())
+    }
+    native_view(NativeTexts { settings: all[0].clone(), menu: all[1].clone(), mine: all[2].clone(), controls: all[3].clone() }, env.text, at.launch.series_s, mut at.other.rows, mut at.other.cats)
+    at.other.most = NativeTable.most_used()
+    at.other.kept = read_kept(read_text(kept_file(i, true)).text)
+    at.other.kept.same = same_as(at.other.rows, at.other.kept.applied)
+}
+
+fn read_presets(mut at: Loaded) {
+    at.presets = presets(at.family, at.vram)
+    at.suggested = Launcher.suggested(at.vram)
+    if !at.pages { return }
+    at.presets.push(custom_preset())
+    at.other.presets = native_presets(at.family, at.vram)
+    at.other.presets.push(custom_preset())
+    at.other.suggested = Launcher.native_suggested(at.family, at.vram)
+}
+
+// ---- What is written ----
+
+fn write_native(i: Install, env: str, changes: Vec<Pair>, mut made: bool) -> str needs { std.sys.Fs, Win } {
+    if changes.len() == 0 { return "" }
+    let dir = native_dir(i, env)
+    let was: Vec<Text> = []
+    for name in NATIVE_FILES {
+        let t = read_text(Launcher.path_join(dir, name))
+        if t.why.len() > 0 { return t.why.clone() }
+        was.push(t)
+    }
+    let f = Launcher.fields(Launcher.native_apply(was[0].text, was[1].text, was[2].text, was[3].text, packed_pairs(changes), native_table(), NativeTable.PRO, NativeTable.PRO_WORD))
+    if f[0] != "ok" { return f[1].clone() }
+    let out: str = ""
+    for n in 0..4 { if f[n + 1] != was[n].text { out.push(to_write(Launcher.path_join(dir, NATIVE_FILES[n]), was[n], f[n + 1])) } }
+    // (By itself: both engines have a settings.ini, and the copies go by the files' names.)
+    commit(i, out, mut made)
+}
+
+// After the settings are saved: the preset in use, and what Custom holds.
+fn write_kept(i: Install, all: Vec<Keep>) -> str needs { std.sys.Fs } {
+    if all.len() == 0 { return "" }
+    // (The card's memory only decides whether one row is shown.)
+    let now = Loaded { native_there: native_there(i), vram: 16384, launch: read_launch(i) }
+    read_sides(i, mut now)
+    for k in all {
+        let applied = if k.native { row_pairs(now.other.rows) } else { with_launch(row_pairs(now.rows), now.launch) }
+        let custom = if k.using == CUSTOM { applied.clone() } else { k.custom.clone() }
+        let file = kept_file(i, k.native)
+        if Launcher.is_file(file) { let _ = Launcher.copy_file(file, "$file.old") }
+        let why = Launcher.write_file(file, bytes(Launcher.kept_text(k.using, packed_pairs(applied), packed_pairs(custom))).view_of(), true)
+        if why.len() > 0 { return "the settings are saved, but not which preset is in use: $why" }
+    }
+    ""
+}
+
+// ---- The engine that is shown ----
+
+fn swap_sides(mut s: State) {
+    let was = Side { rows: s.at.rows.clone(), cats: s.at.cats.clone(), presets: s.at.presets.clone(), suggested: s.at.suggested, most: s.at.most.clone(), kept: s.at.kept.clone() }
+    let new = s.at.other.clone()
+    s.at.rows = new.rows.clone()
+    s.at.cats = new.cats.clone()
+    s.at.presets = new.presets.clone()
+    s.at.suggested = new.suggested
+    s.at.most = new.most.clone()
+    s.at.kept = new.kept.clone()
+    s.at.other = was
+}
+
+fn swap_chosen(mut s: State) {
+    let pending = s.pending.clone()
+    s.pending = s.other_pending.clone()
+    s.other_pending = pending
+    let pick = s.pick.clone()
+    s.pick = s.other_pick.clone()
+    s.other_pick = pick
+    s.native_on = !s.native_on
+}
+
+// The pages go with the engine that is chosen. Not between a save and what is read after it.
+fn arrange(mut s: State) {
+    if s.reloading { return }
+    let native = s.at.pages && s.at.native_there && on_native(s)
+    if native == s.native_on { return }
+    swap_sides(mut s)
+    swap_chosen(mut s)
+    s.preset = 99
+    if s.open.starts_with("row:") { s.open = "" }
+    if tab_of(s.page) == "settings" && door_of(doors(s), s.page).is_none() { s.page = MOST }
+}
+
+fn hidden(s: State, r: Row) -> bool {
+    if r.key != "s:sync_interval" { return false }
+    if row_at(s, "s:frame_rate") is .Some(i) { return value_of(s, s.at.rows[i]) != "unlimited" }
+    true
+}
+
+fn switch_shown(s: State, name: str) -> bool {
+    if !s.native_on { return true }
+    if name.starts_with("LNX_NATIVE") || name.starts_with("LNX_USUAL_") || name.starts_with("LNX_LAUNCHER_") { return true }
+    for n in BOTH { if n == name { return true } }
+    false
+}
+
+// The name of a value of a row.
+fn value_name(r: Row, value: str) -> str {
+    for i in 0..r.shown.len() { if r.choices[i] == value { return r.shown[i].clone() } }
+    nice(value)
+}
+
+// ---- Which preset is in use ----
+
+fn same_pairs(a: Vec<Pair>, b: Vec<Pair>) -> bool {
+    if a.len() != b.len() { return false }
+    for p in a { if of(b, p.key) != .Some(p.value.clone()) { return false } }
+    true
+}
+
+// A size that the screen does not have is left out of a preset.
+fn takes(s: State, key: str, value: str) -> bool { key != "s:resolution" || !too_big(s, value) }
+
+fn launch_saved(s: State) -> Launch { if s.launch_was is .Some(l) { l.clone() } else { s.at.launch.clone() } }
+
+fn is_saved(s: State, p: Preset) -> bool {
+    if p.own { return false }
+    let box = preset_console(p)
+    if box.len() > 0 && (box == "S") != launch_saved(s).series_s { return false }
+    for k in 0..p.values.len() {
+        if p.values[k].len() == 0 || !takes(s, p.keys[k], p.values[k]) { continue }
+        if row_at(s, p.keys[k]) is .Some(i) { if s.at.rows[i].value != p.values[k] { return false } }
+    }
+    true
+}
+
+// The preset of the files as they are.
+fn using_saved(s: State) -> str {
+    let k = s.at.kept.using.clone()
+    if k.len() == 0 {
+        for p in s.at.presets { if is_saved(s, p) { return p.name.clone() } }
+        return CUSTOM
+    }
+    if k == CUSTOM || !s.at.kept.same || !s.at.presets.any({ p => p.name == k }) { return CUSTOM }
+    if !s.native_on {
+        for p in launch_pairs(launch_saved(s)) { if of(s.at.kept.applied, p.key) is .Some(v) { if v != p.value { return CUSTOM } } }
+    }
+    k
+}
+
+// The preset as it is chosen: Custom from the first change by hand on, and the preset again when that is taken back.
+fn using_now(s: State) -> str {
+    if !same_pairs(s.pending, s.pick.fill) { return CUSTOM }
+    if s.pick.name.len() == 0 { return using_saved(s) }
+    if !s.native_on && !same_pairs(launch_pairs(s.at.launch), s.pick.launch) { return CUSTOM }
+    s.pick.name.clone()
+}
+
+fn snapshot(s: State, chosen: bool) -> Vec<Pair> {
+    let out = row_pairs(s.at.rows)
+    if chosen { for i in 0..s.at.rows.len() { out[i].value = value_of(s, s.at.rows[i]) } }
+    if s.native_on { out } else { with_launch(out, if chosen { s.at.launch.clone() } else { launch_saved(s) }) }
+}
+
+// What Custom holds while another preset is chosen; nothing if nobody ever made one.
+fn custom_values(s: State) -> Vec<Pair> {
+    if s.pick.draft.len() > 0 { return s.pick.draft.clone() }
+    if using_saved(s) == CUSTOM { snapshot(s, false) } else { s.at.kept.custom.clone() }
+}
+
+// A preset chosen that changes nothing is still a change: it is the one in use then.
+fn only_picked(s: State) -> bool { s.at.pages && s.pending.len() == 0 && s.pick.name.len() > 0 && s.pick.name != using_saved(s) }
+
+fn keep_of(s: State) -> Option<Keep> {
+    if !s.at.pages || (s.pending.len() == 0 && s.pick.name.len() == 0) { return .None }
+    .Some(Keep { native: s.native_on, using: using_now(s), custom: custom_values(s) })
+}
+
+fn all_changes(mut s: State, mut ours: Vec<Pair>, mut native: Vec<Pair>, mut kept: Vec<Keep>) {
+    for _n in 0..2 {
+        if s.native_on { native = s.pending.clone() } else { ours = s.pending.clone() }
+        if keep_of(s) is .Some(k) { kept.push(k) }
+        swap_sides(mut s)
+        swap_chosen(mut s)
+    }
+}
+
+fn pick_preset(mut s: State, p: Preset) -> u64 {
+    let held: u64 = 0
+    let now = using_now(s)
+    if now == CUSTOM && (s.pending.len() > 0 || s.pick.name.len() > 0) { s.pick.draft = snapshot(s, true) }
+    let new: Vec<Pair> = if p.own { custom_values(s) } else { [] }
+    for k in 0..p.values.len() { if p.values[k].len() > 0 && takes(s, p.keys[k], p.values[k]) { new.push(Pair { key: p.keys[k].clone(), value: p.values[k].clone() }) } }
+    let box = preset_console(p)
+    if box.len() > 0 { new.push(Pair { key: "*console", value: box }) }
+    // From the files as they are: another preset's values, chosen and not saved, do not stay.
+    s.pending = []
+    let launch = launch_saved(s)
+    for n in new {
+        match n.key {
+            "*console" => launch.series_s = n.value == "S"
+            "*size" => launch.size = n.value.clone()
+            "*intro" => launch.intro = n.value == "keep"
+            _ => {
+                if row_at(s, n.key) is .Some(i) {
+                    let r = s.at.rows[i].clone()
+                    if r.locked.len() > 0 {
+                        if !p.own { held += 1 }
+                    } else if r.number || r.choices.contains(n.value) || (r.has_def && n.value == "default") || n.value == r.value {
+                        set_row(mut s, n.key, n.value)
+                    }
+                }
+            }
+        }
+    }
+    if !s.native_on { put_launch(mut s, launch) }
+    s.pick.name = p.name.clone()
+    s.pick.fill = s.pending.clone()
+    s.pick.launch = launch_pairs(s.at.launch)
+    held
+}
+
+// The console goes to the start script at once, as from the Play page; Discard brings back the one before.
+fn put_launch(mut s: State, launch: Launch) {
+    if same_pairs(launch_pairs(launch), launch_pairs(s.at.launch)) { return }
+    if s.launch_was.is_none() { s.launch_was = .Some(s.at.launch.clone()) }
+    s.at.launch = launch.clone()
+    set_launch(mut s)
+}
+
+fn take_back(mut s: State) {
+    if s.launch_was is .Some(l) {
+        s.at.launch = l.clone()
+        set_launch(mut s)
+    }
+    drop_changes(mut s)
+}

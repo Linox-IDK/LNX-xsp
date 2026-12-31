@@ -1,6 +1,7 @@
 // What the launcher's window asks of Windows and Blood's std has no call for.
 // Texts come and go as UTF-8 with their length. A call that gives a text
 // writes it only if it fits, and says how long it is.
+#include <winsock2.h>
 #include <windows.h>
 #include <commctrl.h>
 #include <dxgi.h>
@@ -275,6 +276,99 @@ uint64_t lnxw_running(Text bin, size_t n) {
     free(dir);
     return found;
 }
+
+// ---- The Discord status (discord.blood) ----
+
+// What plays: 1 lnx.exe of this package, 2 LNX-native beside it (its game, or what makes the game's
+// files before it). `start` is when lnx.exe began, in seconds since 1970.
+uint64_t lnxw_playing(Text bin, size_t n, uint64_t *start) {
+    wchar_t *dir = wide(bin, n), ours[2048];
+    _snwprintf_s(ours, 2048, _TRUNCATE, L"%ls\\lnx.exe", dir);
+    free(dir);
+    HANDLE all = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (all == INVALID_HANDLE_VALUE) return 0;
+    uint64_t found = 0;
+    PROCESSENTRY32W e = { .dwSize = sizeof e };
+    for (BOOL more = Process32FirstW(all, &e); more; more = Process32NextW(all, &e)) {
+        if (!_wcsicmp(e.szExeFile, L"lnx-native-game.exe") || !_wcsicmp(e.szExeFile, L"lnx-native.exe")) { found |= 2; continue; }
+        if (_wcsicmp(e.szExeFile, L"lnx.exe")) continue;
+        HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, e.th32ProcessID);
+        if (!p) continue;
+        wchar_t path[2048];
+        DWORD len = 2048;
+        FILETIME began, t1, t2, t3;
+        if (QueryFullProcessImageNameW(p, 0, path, &len) && !_wcsicmp(path, ours) && GetProcessTimes(p, &began, &t1, &t2, &t3)) {
+            found |= 1;
+            *start = (((uint64_t)began.dwHighDateTime << 32) | began.dwLowDateTime) / 10000000u - 11644473600u;
+        }
+        CloseHandle(p);
+    }
+    CloseHandle(all);
+    return found;
+}
+
+// The number of a started program; of this one for all ones.
+uint64_t lnxw_pid(uint64_t handle) { return handle == NONE ? GetCurrentProcessId() : GetProcessId((HANDLE)(uintptr_t)handle); }
+
+// A running program by its number, for lnxw_ended; 0 if there is none.
+uint64_t lnxw_hold(uint64_t pid) {
+    return (uint64_t)(uintptr_t)OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)pid);
+}
+
+void lnxw_wait(uint64_t ms) { Sleep((DWORD)ms); }
+
+// Holds a port of this PC until the program ends: 1 if nobody else has it. It is only taken, not
+// listened on: nothing can connect to it.
+uint64_t lnxw_port(uint64_t port) {
+    WSADATA d;
+    if (WSAStartup(MAKEWORD(2, 2), &d)) return 0;
+    SOCKET s = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in at = { .sin_family = AF_INET, .sin_port = htons((u_short)port), .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
+    if (s != INVALID_SOCKET && !bind(s, (struct sockaddr *)&at, sizeof at)) return 1;
+    if (s != INVALID_SOCKET) closesocket(s);
+    WSACleanup();
+    return 0;
+}
+
+// A pipe another program made: 0 if it is not there. That program may learn who we are, not act as us.
+uint64_t lnxw_pipe(Text name, size_t n) {
+    wchar_t *w = wide(name, n);
+    HANDLE p = CreateFileW(w, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, NULL);
+    free(w);
+    return p == INVALID_HANDLE_VALUE ? 0 : (uint64_t)(uintptr_t)p;
+}
+
+// All of it within two seconds, or not: the other side may hang.
+static uint64_t through(HANDLE p, uint8_t *at, size_t n, bool out) {
+    HANDLE done = CreateEventW(NULL, TRUE, FALSE, NULL);
+    if (!done) return 0;
+    ULONGLONG end = GetTickCount64() + 2000;
+    while (n) {
+        OVERLAPPED o = { .hEvent = done };
+        DWORD part = 0;
+        BOOL ok = out ? WriteFile(p, at, (DWORD)n, NULL, &o) : ReadFile(p, at, (DWORD)n, NULL, &o);
+        if (!ok && GetLastError() != ERROR_IO_PENDING) break;
+        ULONGLONG now = GetTickCount64();
+        if (WaitForSingleObject(done, now < end ? (DWORD)(end - now) : 0) != WAIT_OBJECT_0) CancelIoEx(p, &o);
+        if (!GetOverlappedResult(p, &o, &part, TRUE) || !part) break;
+        at += part; n -= part;
+    }
+    CloseHandle(done);
+    return n == 0;
+}
+
+uint64_t lnxw_pipe_write(uint64_t pipe, Text text, size_t n) { return through((HANDLE)(uintptr_t)pipe, (uint8_t *)text, n, true); }
+
+// Fills all of `out`: 1, or 0 if that much did not come.
+uint64_t lnxw_pipe_read(uint64_t pipe, uint8_t *out, size_t cap) { return through((HANDLE)(uintptr_t)pipe, out, cap, false); }
+
+// Bytes that wait to be read; all ones when the other side is gone.
+uint64_t lnxw_pipe_waiting(uint64_t pipe) {
+    DWORD n = 0;
+    return PeekNamedPipe((HANDLE)(uintptr_t)pipe, NULL, 0, NULL, &n, NULL) ? n : NONE;
+}
+
+void lnxw_pipe_close(uint64_t pipe) { CloseHandle((HANDLE)(uintptr_t)pipe); }
 
 // Free bytes where a folder is or would be; all ones if unknown.
 uint64_t lnxw_free(Text path, size_t n) {

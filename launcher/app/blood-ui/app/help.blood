@@ -262,6 +262,12 @@ fn log_page(s: State, mut v: ui.View<Msg>, w: f32) {
 
 // ---- Saves ----
 
+fn copy_of(c: Copy) -> str {
+    if c.name.starts_with("legacy-before-sync-") { return "LNX-legacy's, before the engines got the same saves" }
+    if c.name.starts_with("native-before-sync-") { return "LNX-native's, before the engines got the same saves" }
+    if c.before_restore { "Before a restore" } else { "Before a start" }
+}
+
 fn restore_page(s: State, mut v: ui.View<Msg>, w: f32) {
     says(mut v, "p", "The game's saves are copied before each start, and the last 5 copies stay. So restore soon after something goes wrong: every start pushes the oldest one out.", w)
     if s.copies is .Some(all) {
@@ -273,7 +279,7 @@ fn restore_page(s: State, mut v: ui.View<Msg>, w: f32) {
                     v.col("t", ui.Box { gap: 2.0 }) { mut v =>
                         words(mut v, "m", c.made, 14.0, HALF, SILVER)
                         let last = if c.last.len() > 0 { " · last saved ${c.last}" } else { "" }
-                        para(mut v, "k", "${if c.before_restore { "Before a restore" } else { "Before a start" }} · ${many(c.files, "file")}, ${size_words(c.bytes)}$last", 13.0, DIM)
+                        para(mut v, "k", "${copy_of(c)} · ${many(c.files, "file")}, ${size_words(c.bytes)}$last", 13.0, DIM)
                     }
                     plain(mut v, "b", "Restore", Msg.Restore { ix: i })
                 }
@@ -425,7 +431,10 @@ fn files_page(s: State, mut v: ui.View<Msg>, w: f32) {
 fn shaders_page(s: State, mut v: ui.View<Msg>, w: f32) {
     if s.status.running {
         let st = s.status.clone()
-        if !st.has_left {
+        if preparing(s) {
+            let done = st.made * 100 / std.num.max<u64>(st.to_make, 1)
+            says_with(mut v, "is", [b("LNX-native makes its ${st.making}: $done%. "), t("${if st.make_minutes > 0 { "About ${st.make_minutes} min left. " } else { "" }}The game opens by itself after that.")], w)
+        } else if !st.has_left {
             says_with(mut v, "is", [b("The game is starting.")], w)
         } else if st.left > 50 {
             says_with(mut v, "is", [b("${thousands(st.left)} still to build. "), t("${if st.minutes > 0 { "About ${st.minutes} min left." } else { "The time left is known in a minute." }} Stay in the menu until then, or the world stays black.")], w)

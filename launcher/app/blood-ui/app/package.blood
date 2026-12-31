@@ -2,6 +2,7 @@ Package {
     name: "launcher_ui"
     version: "0.1.0"
     entry: "launcher_ui.main"
+    windows: Windows { icon: "icon.ico", product: "LNX-xsp", description: "LNX-xsp launcher" }
     deps: [
         Dep { name: "launcher" }
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
@@ -12,7 +13,7 @@ Package {
         windows: Link {
             c_sources: ["win.c"]
             c_flags: ["-std=c23", "-DUNICODE", "-D_UNICODE"]
-            libs: ["shell32", "windowscodecs", "ole32", "user32", "comctl32", "dxgi", "dxguid", "advapi32", "version", "gdi32", "uuid"]
+            libs: ["shell32", "windowscodecs", "ole32", "user32", "comctl32", "dxgi", "dxguid", "advapi32", "version", "ws2_32", "gdi32", "uuid"]
             ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"]
         }
     }

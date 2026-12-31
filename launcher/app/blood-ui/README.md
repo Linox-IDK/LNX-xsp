@@ -29,10 +29,10 @@ Every page and action of the launcher's window. All of them are there and were o
 
 | Page | What can be done there |
 |---|---|
-| Play | start, safe start, start with a detailed log, console, resolution, frame cap, intro video, to the presets, update, choose the game, choose the cache's folder, PC info, why the last run ended and what to do about it, shaders left to build |
+| Play | start, safe start, start with a detailed log, which engine, console, resolution, frame cap, intro video, to the presets, update, choose the game, choose the cache's folder, PC info, why the last run ended and what to do about it, shaders left to build |
 | No package yet | choose its folder |
 | Settings: Most used, and each category | lists, buttons, numbers, sliders, "Default", what a setting does, what is locked and why |
-| Settings: Presets | six cards, what each changes, use one |
+| Settings: Presets | the cards of the engine that is chosen, what each changes, use one; Custom, the player's own |
 | Settings: Keybinds | add and remove keys, mouse settings, back to the usual keys, open the file |
 | Settings: Switches | on, off and value of each line of `extra-env.txt` |
 | Light bar | colour wheel, brightness, magenta, off; shown on the controller at once |
@@ -77,6 +77,9 @@ What was not tried:
 | `play.blood`, `settings.blood`, `help.blood` | the pages |
 | `places.blood` | the pages by name, and what is chosen but not saved |
 | `work.blood`, `pc.blood`, `photos.blood`, `install.blood` | the workers' jobs: what the Rust commands do in the other launcher |
+| `engines.blood` | the two engines: whose settings and presets are shown, which preset is in use, LNX-native's files |
+| `native.blood` | the rows of LNX-native's F10; written by a test of `native/engine/crates/lnx-native-menu` (`LNX_NATIVE_TABLE=1`), not by hand |
+| `discord.blood` | the Discord status: `LNX-xsp-blood.exe --discord <number>`, a run without a window that Play starts and that ends with the game |
 | `win.c`, `win.blood` | calls to Windows |
 
 The window's thread never reads a file or waits for a program. Quick jobs (load, save, start, status), slow ones (file dialogs, checks, photos) and long ones (moving the cache, updates) have a worker each.

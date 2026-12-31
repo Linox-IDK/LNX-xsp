@@ -493,6 +493,12 @@ fn read_launch(i: Install) -> Launch needs { std.sys.Fs } {
     Launch { series_s: f[0] == "1", size: f[1].clone(), wide: f[2] == "1", intro: f[3] == "1" }
 }
 
+fn preset_keys() -> Vec<str> {
+    let out: Vec<str> = []
+    for k in PRESET_KEYS { out.push(k.clone()) }
+    out
+}
+
 fn presets(family: u64, vram: u64) -> Vec<Preset> {
     let kanji: Vec<str> = ["軽", "疾", "均", "極", "豪", "素"]
     let out: Vec<Preset> = []
@@ -500,7 +506,7 @@ fn presets(family: u64, vram: u64) -> Vec<Preset> {
         let w = Launcher.fields(Launcher.preset_words(p))
         let values: Vec<str> = []
         for k in 0..10 { values.push(Launcher.preset_value(p, k, family, vram)) }
-        out.push(Preset { name: w[0].clone(), about: w[1].clone(), kanji: kanji[p].clone(), series_s: Launcher.series_s(p, vram), values: values })
+        out.push(Preset { name: w[0].clone(), about: w[1].clone(), kanji: kanji[p].clone(), series_s: Launcher.series_s(p, vram), keys: preset_keys(), values: values })
     }
     out
 }
@@ -516,8 +522,6 @@ fn load(root: str) -> Loaded needs { std.sys.Fs, Win } {
     at.card = c.name.clone()
     at.family = c.family
     at.vram = c.vram
-    at.presets = presets(c.family, c.vram)
-    at.suggested = Launcher.suggested(c.vram)
     at.driver = driver_advice(drivers())
     let temp_dir = temp_folder()
     at.zipped = temp_dir.len() > 0 && std.text.ascii_lower_str(exe_path()).starts_with(std.text.ascii_lower_str(temp_dir))
@@ -548,18 +552,17 @@ fn load(root: str) -> Loaded needs { std.sys.Fs, Win } {
     }
     at.launch = read_launch(i)
     at.shaders = outlook(i).state
+    at.native_there = native_there(i)
     at.wide_there = is_file_with(Launcher.path_join(i.bin, "ultrawide\\dxgi.dll"), WIDE_SUM)
     let active = Launcher.path_join(i.bin, "dxgi.dll")
     at.wide_other = Launcher.is_file(active) && !is_file_with(active, WIDE_SUM)
     at.can_send = report_address(i).len() > 0
     look_at_mods(i, mut at)
-    let where_settings = settings_file(i)
-    let settings = if where_settings.len() > 0 { read_text(where_settings) } else { Text {} }
-    let options = read_text(Launcher.path_join(root, "options.ini"))
     let env = read_text(Launcher.path_join(i.bin, "extra-env.txt"))
     let keys = read_text(Launcher.path_join(i.bin, "bindings.ini"))
-    for t in [settings.why, options.why, env.why, keys.why] { if t.len() > 0 { at.problem = t.clone() } }
-    view_rows(Files { settings: settings.text.clone(), options: options.text.clone(), env: env.text.clone() }, i, mut at.rows, mut at.cats)
+    if keys.why.len() > 0 { at.problem = keys.why.clone() }
+    read_sides(i, mut at)
+    read_presets(mut at)
     for r in records(Launcher.switches(env.text)) {
         let f = Launcher.fields(r)
         at.switches.push(Switch { name: f[0].clone(), value: f[1].clone(), on: f[2] == "1", note: f[3].clone() })

@@ -28,9 +28,11 @@ fn work(move job: Job, done: std.sync.Channel<Done>, stop: std.sync.Channel<u64>
         .Stop => .None
         .Load { root } => .Some(Done.Loaded { of: load(root) })
         .Art => art()
-        .Save { root, changes, flips, keys, mods, then } => {
+        .Save { root, changes, native, kept, flips, keys, mods, then } => {
             let made = false
-            let why = write(open_install(root), changes, flips, keys, mods, mut made)
+            let i = open_install(root)
+            let why = write(i, changes, native, flips, keys, mods, mut made)
+            if why.len() == 0 { why = write_kept(i, kept) }
             if why.len() > 0 { failed("save", why) } else { .Some(Done.Saved { made: made, then: then }) }
         }
         .SetLaunch { root, line } => {
@@ -39,7 +41,7 @@ fn work(move job: Job, done: std.sync.Channel<Done>, stop: std.sync.Channel<u64>
             if why.len() > 0 { failed("launch", why) } else { .None }
         }
         .Status { root, handle } => .Some(Done.Status { of: status(open_install(root), handle) })
-        .Play { root, launch, how } => play(open_install(root), launch, how)
+        .Play { root, launch, how, take } => play(open_install(root), launch, how, take)
         .Log { root, which, code, said } => .Some(read_log(open_install(root), which, code, said))
         .CopyLog { root, which } => copy_log(open_install(root), which)
         .CleanLog { root, which } => clean_log(open_install(root), which)
@@ -101,7 +103,7 @@ fn work(move job: Job, done: std.sync.Channel<Done>, stop: std.sync.Channel<u64>
             let why = read_import(file, mut new)
             if why.len() > 0 { return failed("import", why) }
             let made = false
-            why = write(open_install(root), new.settings, [], new.keys, [], mut made)
+            why = write(open_install(root), new.settings, [], [], new.keys, [], mut made)
             if why.len() > 0 { failed("import", why) } else { .Some(Done.Imported) }
         }
         .Copies { root } => .Some(Done.Copies { all: copies(open_install(root)) })
@@ -129,7 +131,7 @@ fn art() -> Option<Done> needs { std.sys.Fs, Win } {
 
 // ---- Saving ----
 
-fn write(i: Install, changes: Vec<Pair>, flips: Vec<Flip>, keys: Vec<Pair>, mods: Vec<Pair>, mut made: bool) -> str needs { std.sys.Fs, Win } {
+fn write(i: Install, changes: Vec<Pair>, native: Vec<Pair>, flips: Vec<Flip>, keys: Vec<Pair>, mods: Vec<Pair>, mut made: bool) -> str needs { std.sys.Fs, Win } {
     if i.why.len() > 0 { return i.why.clone() }
     if running(i) { return "the game is running and keeps its own copy of the settings: close it, then save" }
     let at = settings_file(i)
@@ -189,7 +191,12 @@ fn write(i: Install, changes: Vec<Pair>, flips: Vec<Flip>, keys: Vec<Pair>, mods
         }
         out.push(to_write(mods_at, file, Launcher.set_mod_lines(file.text, std.text.join(all, F))))
     }
-    commit(i, out, mut made)
+    let first = false
+    let why = write_native(i, env.text, native, mut first)
+    if why.len() > 0 { return why }
+    why = commit(i, out, mut made)
+    made = made || first
+    why
 }
 
 fn mod_takes(all: Vec<Feature>, m: Pair) -> bool {
@@ -212,7 +219,43 @@ fn commit(i: Install, files: str, mut made: bool) -> str needs { std.sys.Fs, Win
 
 // ---- Starting, and how it goes ----
 
-fn play(i: Install, launch: Launch, how: u64) -> Option<Done> needs { std.sys.Fs, Win } {
+// One progress for both engines: lnx.exe gives the engine that was not played last the other's saves, or finds that the player has to choose.
+// Nothing for who has never played with LNX-native, and an older lnx.exe does not know the word: the game starts as it did.
+fn share_saves(i: Install, take: str) -> Option<Done> needs { std.sys.Fs, Win } {
+    let env = read_text(Launcher.path_join(i.bin, "extra-env.txt")).text
+    let program = Launcher.path_join(i.bin, "lnx.exe")
+    let native = native_dir(i, env)
+    if Launcher.switch_value(env, "LNX_SHARED_SAVES") == "0" || !Launcher.is_dir(Launcher.path_join(native, "saves")) || !Launcher.is_file(program) { return .None }
+    let args: Vec<str> = ["saves", "--data", data_dir(i), "--native-data", Launcher.parent_of(native)]
+    if take.len() > 0 {
+        args.push("--take")
+        args.push(take.clone())
+    }
+    match saves_said(run_quiet(program, args, i.bin, "", 16384).said) {
+        .Some(.WhoseSaves { legacy, native: theirs }) => .Some(Done.WhoseSaves { legacy: Win.local(legacy), native: Win.local(theirs) })
+        other => other
+    }
+}
+
+// What its line means: nothing where the game can start.
+fn saves_said(said: str) -> Option<Done> {
+    for l in said.split("\n") {
+        let line = Launcher.trim_all(l)
+        if !line.starts_with("saves: ") { continue }
+        let answer: str = line[7..line.len()].clone()
+        let words: Vec<str> = []
+        for w in answer.split(" ") { words.push(w.clone()) }
+        if words[0] == "ask" && words.len() == 3 {
+            let known = false
+            return .Some(Done.WhoseSaves { legacy: number_or(words[1], mut known), native: number_or(words[2], mut known) })
+        }
+        if words[0] == "failed" { return failed("play", "LNX-legacy and LNX-native could not be given the same saves, and both have theirs as before: ${line[14..line.len()]}") }
+        if words[0] == "aside" { return failed("play", "your saves are not in their place, so the game was not started: ${line[13..line.len()]}") }
+    }
+    .None
+}
+
+fn play(i: Install, launch: Launch, how: u64, take: str) -> Option<Done> needs { std.sys.Fs, Win } {
     Win.light(bytes("").view_of(), 0, 0)
     let game = look_at_game(game_dir(i))
     if game.why.len() > 0 { return failed("play", game.why) }
@@ -222,11 +265,17 @@ fn play(i: Install, launch: Launch, how: u64) -> Option<Done> needs { std.sys.Fs
     if running(i) { return failed("play", "the game is running already") }
     let wide = Launcher.mod_swap(i.bin, launch.wide && how != 1, WIDE_SUM)
     if wide.len() > 0 { return failed("play", wide) }
+    let saves = share_saves(i, take)
+    if saves.is_some() { return saves }
     let _ = Launcher.make_dirs(own_dir())
     let args: Vec<str> = []
     for k in 1..f.len() { args.push(f[k].clone()) }
     let handle = Win.start(bytes(line_of(powershell(), args)).view_of(), bytes(i.root).view_of(), bytes(Launcher.path_join(own_dir(), "last-start.txt")).view_of())
     if handle == 0 { return failed("play", "could not start PowerShell") }
+    // A small program of its own, as this window may be closed while the game runs.
+    if discord_on(read_text(Launcher.path_join(i.bin, "extra-env.txt")).text) {
+        let _ = leave(exe_path(), ["--discord", "${Win.pid(handle)}", "--root", i.root.clone()], i.root)
+    }
     .Some(Done.Started { handle: handle })
 }
 
@@ -268,6 +317,13 @@ fn status(i: Install, handle: u64) -> Status needs { std.sys.Fs, Win } {
         s.left = number_or(Launcher.pipelines_left(tail), mut s.has_left)
         let known = false
         s.minutes = number_or(Launcher.minutes_left(tail), mut known)
+        let f = Launcher.fields(Launcher.native_progress(tail))
+        if f.len() == 4 {
+            s.making = f[0].clone()
+            s.made = number_or(f[1], mut known)
+            s.to_make = number_or(f[2], mut known)
+            s.make_minutes = number_or(f[3], mut known)
+        }
     }
     s
 }

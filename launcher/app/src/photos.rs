@@ -416,7 +416,7 @@ mod tests {
             ("GA811_1", game_file(396, &square(1), T)),
             ("GA411_2", game_file(396, &square(2)[..300], T)),
             ("GA811_2", Vec::new()),
-            ("SGTA0001", game_file(396, &square(3), T)),
+            ("SOTHER01", game_file(396, &square(3), T)),
             ("GA411_3.bak", game_file(396, &square(4), T)),
         ]);
         fs::create_dir(dir.path().join("GA411_9")).unwrap();

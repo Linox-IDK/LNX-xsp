@@ -3,6 +3,12 @@ namespace launcher_ui
 // The Play page, and the one shown while no package is chosen.
 
 fn building(s: State) -> bool { s.status.running && s.status.has_left && s.status.left > 50 }
+// The second engine makes its shaders or pipelines, before the game's window is there.
+fn preparing(s: State) -> bool {
+    if !s.status.running || s.status.making.len() == 0 || building(s) { return false }
+    if switch_of(s, NATIVE_LOADING) is .Some(i) { return !(s.at.switches[i].on && s.at.switches[i].value == "0") }
+    true
+}
 fn busy(s: State) -> bool { s.status.running || s.starting }
 
 fn shader_words(s: State) -> str {
@@ -12,6 +18,15 @@ fn shader_words(s: State) -> str {
         1 => "May build again: the program is newer",
         _ => "To be built: the first start is long (about 30 minutes)",
     }
+}
+
+// What there is to know of the second engine before a start with it.
+fn engine_words(s: State) -> str {
+    if !s.at.native_there { return "LNX-native is not in bin\\native, so LNX-legacy starts." }
+    if switch_of(s, "LNX_SHARED_SAVES") is .Some(i) {
+        if s.at.switches[i].on && s.at.switches[i].value == "0" { return "LNX-native plays with a copy of your saves and its own cache. Its first start takes long. A safe start uses LNX-legacy." }
+    }
+    "LNX-native has its own cache. Your progress goes along to whichever engine you pick. Its first start takes long. A safe start uses LNX-legacy."
 }
 
 fn dotted(text: str) -> str { "${capital(text)}." }
@@ -37,6 +52,7 @@ fn headline(s: State, mut bad: bool) -> str {
         let left = if s.status.minutes > 0 { " About ${s.status.minutes} min left." } else { "" }
         return "Stay in the menu until the shaders are built, or the world stays black.$left"
     }
+    if preparing(s) { return "LNX-native gets ready for this PC. The game opens by itself after that." }
     if s.status.running { return "The game is running. Settings can be saved again when it is closed." }
     bad = true
     if s.status.reason.title.len() > 0 { return "${s.status.reason.title} ${s.status.reason.todo}" }
@@ -153,6 +169,19 @@ fn draw_button(mut v: ui.View<Msg>, kanji: str, label: str, msg: Option<Msg>) {
 fn ring(s: State, mut v: ui.View<Msg>) {
     let most = std.num.max<u64>(s.most, s.status.left)
     let part = 1.0 - s.status.left.to_f32() / most.to_f32()
+    blades(mut v, part, "Building shaders: ${thousands(s.status.left)} left.")
+}
+
+// The same for the second engine: its step, how far that is, and the time left where it is known.
+fn native_ring(s: State, mut v: ui.View<Msg>) {
+    let st = s.status.clone()
+    let step = if st.making == "shaders" { "Step 1 of 2, shaders" } else { "Step 2 of 2, pipelines" }
+    let left = if st.make_minutes > 0 { " About ${st.make_minutes} min left." } else { "" }
+    let part = std.num.min<f32>(st.made.to_f32() / std.num.max<u64>(st.to_make, 1).to_f32(), 1.0)
+    blades(mut v, part, "$step: ${thousands(st.made)} of ${thousands(st.to_make)}.$left")
+}
+
+fn blades(mut v: ui.View<Msg>, part: f32, said: str) {
     v.row("ring", ui.Box { h: .Hug, gap: 18.0, align: .Center }) { mut v =>
         v.stack("r", ui.Box { w: fixed(96.0), h: fixed(96.0) }) { mut v =>
             v.canvas_static("c", ui.Size.new(96.0, 96.0)) { mut c =>
@@ -167,7 +196,7 @@ fn ring(s: State, mut v: ui.View<Msg>) {
                 words(mut v, "t", "${std.f32.floor(part * 100.0).to_u64()}%", 17.0, 19u8, 0xffffff)
             }
         }
-        para_in(mut v, "left", "Building shaders: ${thousands(s.status.left)} left.", 14.0, SILVER, 280.0)
+        para_in(mut v, "left", said, 14.0, SILVER, 280.0)
         v.describe_live_polite()
     }
 }
@@ -208,9 +237,11 @@ fn play_page(s: State, mut v: ui.View<Msg>) {
             v.describe_live_polite()
             }
             gap(mut v, "g1", if low { 10.0 } else { 18.0 })
-            v.row("act", ui.Box { h: .Hug, pad: pads(if building(s) { 14.0 } else { 0.0 }, 0.0, 0.0, 0.0) }) { mut v =>
+            v.row("act", ui.Box { h: .Hug, pad: pads(if building(s) || preparing(s) { 14.0 } else { 0.0 }, 0.0, 0.0, 0.0) }) { mut v =>
                 if building(s) {
                     ring(s, mut v)
+                } else if preparing(s) {
+                    native_ring(s, mut v)
                 } else if s.at.game_problem.len() > 0 {
                     draw_button(mut v, "蔵", "CHOOSE THE GAME", .Some(Msg.ChooseGame { program: false }))
                 } else {
@@ -230,6 +261,12 @@ fn play_page(s: State, mut v: ui.View<Msg>) {
 fn picks(s: State, mut v: ui.View<Msg>, off: bool) {
     let l = s.at.launch.clone()
     v.col("pick", ui.Box { gap: 12.0, max_w: 400.0 }) { mut v =>
+        pick_line(mut v, "engine", "Engine") { mut v =>
+            seg(mut v, "s", "Engine", [Choice { label: "LNX-legacy", msg: Msg.Engine { native: false } }, Choice { label: "LNX-native (experimental)", msg: Msg.Engine { native: true } }], .Some(if on_native(s) { 1u64 } else { 0u64 }), !off)
+        }
+        if s.native_on {
+            native_picks(s, mut v, off)
+        } else {
         pick_line(mut v, "console", "Console") { mut v =>
             seg(mut v, "s", "Console", [Choice { label: "Series S", msg: Msg.Series { s: true } }, Choice { label: "Series X", msg: Msg.Series { s: false } }], .Some(if l.series_s { 0u64 } else { 1u64 }), !off)
         }
@@ -240,8 +277,13 @@ fn picks(s: State, mut v: ui.View<Msg>, off: bool) {
         pick_line(mut v, "intro", "Intro video") { mut v =>
             seg(mut v, "s", "Intro video", [Choice { label: "Skip", msg: Msg.Intro { keep: false } }, Choice { label: "Keep", msg: Msg.Intro { keep: true } }], .Some(if l.intro { 1u64 } else { 0u64 }), !off)
         }
+        }
+        pick_line(mut v, "discord", "Discord") { mut v =>
+            seg(mut v, "s", "Discord status", [Choice { label: "Show the engine", msg: Msg.Discord { show: true } }, Choice { label: "Off", msg: Msg.Discord { show: false } }], .Some(if shows_discord(s) { 0u64 } else { 1u64 }), !off)
+        }
         pick_line(mut v, "preset", "Preset") { mut v =>
             let name: str = "Your own settings"
+            if s.at.pages { name = using_now(s) }
             for p in s.at.presets { if name == "Your own settings" && preset_used(s, p) { name = p.name.clone() } }
             let st = v.style(ui.Style {
                 color: .Some(rgb(SILVER)), hover_color: .Some(rgb(0xffffff)), font: font(14.0, BODY), pad: pads(12.0, 6.0, 34.0, 6.0),
@@ -253,6 +295,19 @@ fn picks(s: State, mut v: ui.View<Msg>, off: bool) {
                 v.canvas_static("m", ui.Size.new(w, 34.0)) { mut c => cut_mark(mut c, w - 24.0, 10.0) }
                 v.decorative()
             }
+        }
+    }
+}
+
+// LNX-native keeps these in its own files, where its F10 changes them too.
+fn native_picks(s: State, mut v: ui.View<Msg>, off: bool) {
+    if row_at(s, "m:console") is .Some(i) { pick_line(mut v, "console", "Console") { mut v => control(s, mut v, s.at.rows[i], off) } }
+    if row_at(s, "s:resolution") is .Some(i) { pick_line(mut v, "size", "Resolution") { mut v => control(s, mut v, s.at.rows[i], off) } }
+    if row_at(s, "s:frame_rate") is .Some(i) { pick_line(mut v, "rate", "Frame cap") { mut v => control(s, mut v, s.at.rows[i], off) } }
+    if row_at(s, "m:skip_intro") is .Some(i) {
+        let skip = value_of(s, s.at.rows[i]) == "1"
+        pick_line(mut v, "intro", "Intro video") { mut v =>
+            seg(mut v, "s", "Intro video", [Choice { label: "Skip", msg: Msg.Set { key: "m:skip_intro", value: "1" } }, Choice { label: "Keep", msg: Msg.Set { key: "m:skip_intro", value: "0" } }], .Some(if skip { 0u64 } else { 1u64 }), !off && s.at.rows[i].locked.len() == 0)
         }
     }
 }
@@ -276,9 +331,11 @@ fn facts(s: State, mut v: ui.View<Msg>, off: bool, width: f32, first: f32, low: 
         let ready = if kinds.len() > 0 { "${std.text.join(kinds, " and ")} ready" } else { "None found" }
         if missing > 0 { ready = "$ready, ${many(missing, "file")} missing" }
         fact(mut v, "up", "Upscalers", first, room, [t(ready)])
+        if on_native(s) { fact(mut v, "eng", "Engine", first, room, [t(engine_words(s))]) }
         let shaders: Vec<Part> = [t(shader_words(s))]
         if s.at.cache.len() == 0 { shaders.push(a("Choose the folder", Msg.Cache { here: false })) }
-        fact(mut v, "sh", "Shaders", first, room, shaders)
+        // (How far LNX-native is with its own is not known here before it starts.)
+        if !s.native_on || s.at.cache.len() == 0 { fact(mut v, "sh", "Shaders", first, room, shaders) }
         if s.at.launch.wide { fact(mut v, "wide", "Ultrawide", first, room, [t("The mod is on. "), to("Change", "Ultrawide mod")]) }
         if s.at.driver.len() > 0 { fact(mut v, "drv", "Driver", first, room, [t("${s.at.driver} "), a("Open NVIDIA's page", Msg.Page { what: "driver" })]) }
         if !off && s.status.reason.fix.len() > 0 {

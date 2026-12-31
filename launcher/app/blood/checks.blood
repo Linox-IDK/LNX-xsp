@@ -126,6 +126,12 @@ pub fn backup_stamp(name: str) -> str {
     if stamp.starts_with("before-restore-") {
         stamp = stamp["before-restore-".len()..stamp.len()].clone()
     }
+    // Made by lnx.exe before one engine's saves go to the other (`apps/larp/src/shared_saves.rs`).
+    for side in ["legacy-before-sync-", "native-before-sync-"] {
+        if stamp.starts_with(side) {
+            stamp = stamp[side.len()..stamp.len()].clone()
+        }
+    }
     if stamp.len() != 15 || !stamp.is_char_boundary(8) || stamp.byte(8) != '-' {
         return ""
     }
@@ -182,4 +188,7 @@ test "dates and backups" {
     assert made_day("2-30-2026") == ""
     assert backup_stamp("before-restore-20261201-235959") == "20261201-235959"
     assert backup_stamp("20261201") == ""
+    assert backup_stamp("legacy-before-sync-20261231-215300") == "20261231-215300"
+    assert backup_stamp("native-before-sync-20261231-215300") == "20261231-215300"
+    assert backup_stamp("native-before-sync-20261231-215300.new") == ""
 }

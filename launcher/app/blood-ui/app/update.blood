@@ -25,7 +25,13 @@ fn set_launch(mut s: State) {
     s.jobs.push(Job.SetLaunch { root: root(s), line: Launcher.launch_line(l.series_s, l.size, l.wide, l.intro) })
 }
 
-fn save_job(s: State, then: u64) -> Job { Job.Save { root: root(s), changes: s.pending.clone(), flips: s.flips.clone(), keys: s.bound.clone(), mods: s.modded.clone(), then: then } }
+fn save_job(mut s: State, then: u64) -> Job {
+    let ours: Vec<Pair> = []
+    let native: Vec<Pair> = []
+    let kept: Vec<Keep> = []
+    all_changes(mut s, mut ours, mut native, mut kept)
+    Job.Save { root: root(s), changes: ours, native: native, kept: kept, flips: s.flips.clone(), keys: s.bound.clone(), mods: s.modded.clone(), then: then }
+}
 
 // What a page looks up when it is opened.
 fn look(mut s: State) {
@@ -58,7 +64,8 @@ fn look(mut s: State) {
 
 fn log_job(mut s: State) { s.jobs.push(Job.Log { root: root(s), which: s.log_name.clone(), code: if s.status.ended { s.status.code } else { UNKNOWN }, said: s.status.said.clone() }) }
 
-fn go(mut s: State, page: str, back: bool) {
+fn go(mut s: State, to: str, back: bool) {
+    let page = if tab_of(to) == "settings" && door_of(doors(s), to).is_none() { MOST } else { to.clone() }
     let same = page == s.page
     if same && s.find.len() == 0 { return }
     if !same && !back {
@@ -89,7 +96,8 @@ fn begin(mut s: State, mut cmds: ui.Cmds<Msg>) {
         s.start_after = true
         ask(mut s, mut cmds, where_to())
     } else if changes(s) > 0 {
-        s.jobs.push(save_job(s, 1))
+        let job = save_job(mut s, 1)
+        s.jobs.push(job)
     } else {
         s.jobs.push(Job.Warnings { root: root(s), start: true })
     }
@@ -117,11 +125,36 @@ fn warned(mut s: State, mut cmds: ui.Cmds<Msg>, all: Vec<Warning>) {
     })
 }
 
-fn play_now(mut s: State) { s.jobs.push(Job.Play { root: root(s), launch: s.at.launch.clone(), how: s.how }) }
+fn play_now(mut s: State) { play_with(mut s, "") }
+fn play_with(mut s: State, take: str) { s.jobs.push(Job.Play { root: root(s), launch: s.at.launch.clone(), how: s.how, take: take.clone() }) }
+
+fn saved_when(t: u64, newer: bool) -> str { if t == 0 { "not known" } else { "${when_words(t)}${if newer { " (newer)" } else { "" }}" } }
+
+// The saves of the two engines, and which are newer: the start waits for the choice.
+fn whose_saves(legacy: u64, native: u64) -> Question {
+    let first = native > legacy
+    Question {
+        title: "Which saves do you want to go on with?",
+        body: [
+            "LNX-legacy and LNX-native share your progress, but both were played since they last had the same saves. The one you pick goes on in both.",
+            "Both are copied to save-backups first. You find them in Help & tools, Restore a save, and those copies stay.",
+        ],
+        sums: [Pair { key: "LNX-legacy last saved", value: saved_when(legacy, legacy > native) }, Pair { key: "LNX-native last saved", value: saved_when(native, first) }],
+        tail: "To keep them apart, cancel and add the line LNX_SHARED_SAVES=0 to bin\\extra-env.txt.",
+        yes: if first { "Use LNX-native's" } else { "Use LNX-legacy's" }, yes_msg: Msg.TakeSaves { side: if first { "native" } else { "legacy" } },
+        other: if first { "Use LNX-legacy's" } else { "Use LNX-native's" }, other_msg: Msg.TakeSaves { side: if first { "legacy" } else { "native" } },
+        no: "Cancel start", no_msg: Msg.CancelStart,
+    }
+}
 
 // ---- What a click or a key does ----
 
 fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    happens(mut s, move msg, mut cmds)
+    arrange(mut s)
+}
+
+fn happens(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     // Whatever a question is answered with, it is gone then.
     let own = match msg {
         .Took { of } => true
@@ -167,8 +200,11 @@ fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.open = ""
         }
         .FocusFind => cmds.focus(ui.key("root").child("page").child("head").child("finder").child("f").child("find"))
-        .Save => if changes(s) > 0 { s.jobs.push(save_job(s, 0)) }
-        .Undo => drop_changes(mut s)
+        .Save => if changes(s) > 0 {
+            let job = save_job(mut s, 0)
+            s.jobs.push(job)
+        }
+        .Undo => take_back(mut s)
         .Toggle { of, id } => {
             if s.open == of {
                 s.open = ""
@@ -209,6 +245,8 @@ fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             set_row(mut s, key, if out.len() == 0 { "default" } else { out })
         }
         .FlipTo { name, on, value } => put_flip(mut s, name, on, value)
+        .Engine { native } => put_engine(mut s, native)
+        .Discord { show } => put_discord(mut s, show)
         .Bind { name, value } => bind(mut s, name, Launcher.trim_all(value))
         .Mod { name, value } => {
             shut(mut s, mut cmds)
@@ -273,6 +311,7 @@ fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             begin(mut s, mut cmds)
         }
         .PlayNow => play_now(mut s)
+        .TakeSaves { side } => play_with(mut s, side)
         .CancelStart => stop_start(mut s)
         .ChooseGame { program } => s.jobs.push(Job.ChooseGame { root: root(s), program: program })
         .ChoosePackage => s.jobs.push(Job.ChoosePackage)
@@ -332,7 +371,10 @@ fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             })
         }
         .WideNow => s.jobs.push(Job.WideGet { root: root(s) })
-        .Export => s.jobs.push(if changes(s) > 0 { save_job(s, 2) } else { Job.Export { root: root(s) } })
+        .Export => {
+            let job = if changes(s) > 0 { save_job(mut s, 2) } else { Job.Export { root: root(s) } }
+            s.jobs.push(job)
+        }
         .ImportPick => s.jobs.push(Job.ImportPick { root: root(s) })
         .ImportGo => s.jobs.push(Job.ImportGo { root: root(s), file: s.import_file.clone() })
         .Restore { ix } => {
@@ -431,11 +473,16 @@ fn bind(mut s: State, name: str, value: str) {
 fn use_preset(mut s: State, mut cmds: ui.Cmds<Msg>, ix: u64) {
     if ix >= s.at.presets.len() || s.status.running { return }
     let p = s.at.presets[ix].clone()
+    if s.at.pages {
+        let held = pick_preset(mut s, p)
+        say(mut s, mut cmds, if held > 0 { "${p.name} is filled in, but extra-env.txt fixes $held of its settings. Save to keep it." } else { "${p.name} is filled in. Save to keep it." }, false)
+        return
+    }
     let held: u64 = 0
     for k in 0..p.values.len() {
         if p.values[k].len() == 0 { continue }
-        if row_at(s, PRESET_KEYS[k]) is .Some(i) {
-            if s.at.rows[i].locked.len() > 0 { held += 1 } else { set_row(mut s, PRESET_KEYS[k], p.values[k]) }
+        if row_at(s, p.keys[k]) is .Some(i) {
+            if s.at.rows[i].locked.len() > 0 { held += 1 } else { set_row(mut s, p.keys[k], p.values[k]) }
         }
     }
     let box = preset_console(p)
@@ -512,6 +559,7 @@ fn took(mut s: State, mut cmds: ui.Cmds<Msg>, move d: Done) {
         .Art { rgba, w, h } => s.out.push(Upload { kind: 0, mark: "", rgba: rgba, w: w, h: h })
         .Saved { made, then } => {
             drop_changes(mut s)
+            s.reloading = true
             s.jobs.push(Job.Load { root: root(s) })
             say(mut s, mut cmds, if made { "Saved. The files as they were are kept: Help & tools, Files, Copies." } else { "Saved." }, false)
             if then == 1 { s.jobs.push(Job.Warnings { root: root(s), start: true }) }
@@ -523,6 +571,7 @@ fn took(mut s: State, mut cmds: ui.Cmds<Msg>, move d: Done) {
             s.most = 0
             s.status = Status { running: true }
         }
+        .WhoseSaves { legacy, native } => ask(mut s, mut cmds, whose_saves(legacy, native))
         .Status { of } => status_came(mut s, move of)
         .Log { which, names, facts, text } => {
             s.log_name = which
@@ -682,6 +731,10 @@ fn loaded(mut s: State, mut cmds: ui.Cmds<Msg>, move of: Loaded) {
     let other = of.root != s.at.root
     s.at = of
     s.loaded = true
+    s.reloading = false
+    // (It is read with LNX-legacy's rows in front.)
+    if s.native_on { swap_sides(mut s) }
+    arrange(mut s)
     take_colour(mut s, pad_colour(s))
     if first || other {
         s.page = PLAY

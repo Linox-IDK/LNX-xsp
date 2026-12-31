@@ -1,0 +1,233 @@
+namespace launcher_ui
+
+// The Discord status: while the game runs, Discord on this PC is told that LNX-xsp is played, on
+// which engine and since when. The first three pieces are Linox's; what is under them brings the
+// message to Discord. Nothing else is sent, and nothing Discord answers is kept.
+
+// Discord presence, piece 1: the line shown under the game's name.
+// native is true when LNX-native is running, false for LNX-legacy.
+
+fn engine_line(native: bool) -> str {
+    if native {
+        "Playing on LNX-native"
+    } else {
+        "Playing on LNX-legacy"
+    }
+}
+
+test "engine line" {
+    assert engine_line(true) == "Playing on LNX-native"
+    assert engine_line(false) == "Playing on LNX-legacy"
+}
+
+// Piece 2: which line to show, from what is running. "" means show nothing.
+// While LNX-native plays, lnx.exe is ALSO running (it started it).
+
+fn discord_presence(lnx_running: bool, native_game_running: bool) -> str {
+    if lnx_running && !native_game_running {
+        "Playing on LNX-legacy"
+    } else if lnx_running && native_game_running {
+        "Playing on LNX-native"
+    } else {
+        ""
+    }
+}
+
+test "presence line" {
+    assert discord_presence(false, false) == ""
+    assert discord_presence(true, false) == "Playing on LNX-legacy"
+    assert discord_presence(true, true) == "Playing on LNX-native"
+}
+
+// Piece 3: the "activity" message Discord wants.
+// Nothing to show ("") is the word null. Anything else goes inside {"details":"..."}.
+
+fn activity(line: str) -> str {
+    if line == "" {
+        "null"
+    } else {
+        "{\"details\":\"${line}\"}"
+    }
+}
+
+test "activity message" {
+    assert activity("") == "null"
+    assert activity("Playing on LNX-native") == "{\"details\":\"Playing on LNX-native\"}"
+    assert activity("hello") == "{\"details\":\"hello\"}"
+}
+
+// ---- From here to Discord ----
+
+// The application on Discord's side: its name and picture are what Discord shows with the line.
+const DISCORD_APP: str = "1573741218754601071"
+// Held while a status is shown. An older script of ours holds the same one, so only one of the two speaks.
+const DISCORD_PORT: u64 = 47653
+const LOOK_MS: u64 = 5000
+// Looks between two tries to reach Discord.
+const TRY_EVERY: u64 = 3
+
+// What Discord's messages are, by their number.
+const HELLO: u64 = 0
+const FRAME: u64 = 1
+const PING: u64 = 3
+const PONG: u64 = 4
+
+// The message with the time since the game began, for Discord's clock.
+fn activity_since(message: str, start: u64) -> str {
+    if message == "null" || start == 0 { return message.clone() }
+    "${message[0..message.len() - 1]},\"timestamps\":{\"start\":$start}}"
+}
+
+fn hello_words() -> str { "{\"v\":1,\"client_id\":\"$DISCORD_APP\"}" }
+
+fn status_words(pid: u64, message: str, nonce: str) -> str {
+    "{\"cmd\":\"SET_ACTIVITY\",\"args\":{\"pid\":$pid,\"activity\":$message},\"nonce\":\"$nonce\"}"
+}
+
+fn four_bytes(n: u64) -> [u8; 4] {
+    [(n % 256).to_u8(), (n / 256 % 256).to_u8(), (n / 65536 % 256).to_u8(), (n / 16777216 % 256).to_u8()]
+}
+
+fn number_of_four(b: Vec<u8>, at: u64) -> u64 {
+    b[at].to_u64() + b[at + 1].to_u64() * 256 + b[at + 2].to_u64() * 65536 + b[at + 3].to_u64() * 16777216
+}
+
+// Its number, its length, itself.
+fn framed(kind: u64, text: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for b in four_bytes(kind) { out.push(b) }
+    for b in four_bytes(text.len()) { out.push(b) }
+    for b in bytes(text) { out.push(b) }
+    out
+}
+
+fn discord_on(env: str) -> bool needs { Win } {
+    let said = Launcher.switch_value(env, DISCORD_LINE)
+    if said.len() == 0 { said = env_var(DISCORD_LINE) }
+    said != "0"
+}
+
+struct Answer { ok: bool = false, kind: u64 = 0, text: str = "" }
+
+// One message; a ping is answered on the way.
+fn heard(pipe: u64) -> Answer needs { Win } {
+    for _n in 0..8 {
+        let head = std.Vec.zeroed_u8(8)
+        if Win.pipe_read(pipe, mut head.view_of_mut()) != 1 { return Answer {} }
+        let kind = number_of_four(head, 0)
+        let long = number_of_four(head, 4)
+        if long > 1048576 { return Answer {} }
+        let body = std.Vec.zeroed_u8(long)
+        if long > 0 && Win.pipe_read(pipe, mut body.view_of_mut()) != 1 { return Answer {} }
+        let text = given(body, long)
+        if kind != PING { return Answer { ok: kind == FRAME, kind: kind, text: text } }
+        if Win.pipe_write(pipe, framed(PONG, text).view_of()) != 1 { return Answer {} }
+    }
+    Answer {}
+}
+
+// Reads what came by itself: false if Discord is gone.
+fn still_there(pipe: u64) -> bool needs { Win } {
+    for _n in 0..8 {
+        let waiting = Win.pipe_waiting(pipe)
+        if waiting == UNKNOWN { return false }
+        if waiting == 0 { return true }
+        if !heard(pipe).ok { return false }
+    }
+    true
+}
+
+// Discord's pipe, greeted; 0 if Discord is not there or says no.
+fn meet(pipes: str) -> u64 needs { Win } {
+    for n in 0..10 {
+        let pipe = Win.pipe(bytes("$pipes$n").view_of())
+        if pipe == 0 { continue }
+        if Win.pipe_write(pipe, framed(HELLO, hello_words()).view_of()) == 1 {
+            let said = heard(pipe)
+            if said.ok && said.text.contains("\"READY\"") { return pipe }
+        }
+        Win.pipe_close(pipe)
+    }
+    0
+}
+
+fn tell_discord(pipe: u64, message: str) -> bool needs { Win } {
+    Win.pipe_write(pipe, framed(FRAME, status_words(Win.pid(UNKNOWN), message, "${Win.now()}")).view_of()) == 1 && heard(pipe).ok
+}
+
+// The program beside the game: looks every five seconds what runs, and ends with it. `starter` is
+// the number of the PowerShell that starts the game (and starts it again if it asks for that).
+fn discord(starter: str) -> u8 needs { std.sys.Fs, Win } {
+    let root = find_root()
+    if root.len() == 0 { return 0 }
+    let bin = Launcher.path_join(root, "bin")
+    // (Another name is for tests: a made-up Discord.)
+    let pipes = argument("--discord-pipe")
+    if pipes.len() == 0 { pipes = "\\\\.\\pipe\\discord-ipc-" }
+    let known = false
+    let starting = Win.hold(number_or(starter, mut known))
+    let pipe: u64 = 0
+    let ours = false
+    let before: str = ""
+    let shown: str = ""
+    let rest: u64 = 0
+    while discord_on(read_text(Launcher.path_join(bin, "extra-env.txt")).text) {
+        let start: u64 = 0
+        let runs = Win.playing(bytes(bin).view_of(), mut start)
+        let line = discord_presence(runs % 2 == 1, runs >= 2)
+        if line == "" {
+            if pipe != 0 {
+                let _ = tell_discord(pipe, activity(""))
+                Win.pipe_close(pipe)
+                pipe = 0
+            }
+            let code: u64 = 0
+            if starting == 0 || Win.ended(starting, mut code) == 1 { return 0 }
+        } else if line == before {
+            // (Seen twice, as LNX-native is there a moment after lnx.exe.)
+            if !ours { ours = Win.port(DISCORD_PORT) == 1 }
+            if pipe != 0 && !still_there(pipe) {
+                Win.pipe_close(pipe)
+                pipe = 0
+            }
+            if ours && pipe == 0 {
+                if rest == 0 {
+                    pipe = meet(pipes)
+                    shown = ""
+                    rest = TRY_EVERY
+                }
+                rest -= 1
+            }
+            let message = activity_since(activity(line), start)
+            if pipe != 0 && shown != message {
+                if tell_discord(pipe, message) {
+                    shown = message
+                } else {
+                    Win.pipe_close(pipe)
+                    pipe = 0
+                }
+            }
+        }
+        before = line
+        Win.wait(LOOK_MS)
+    }
+    if pipe != 0 {
+        let _ = tell_discord(pipe, activity(""))
+        Win.pipe_close(pipe)
+    }
+    0
+}
+
+test "the message with its clock" {
+    assert activity_since(activity(""), 5) == "null"
+    assert activity_since(activity("a"), 0) == "{\"details\":\"a\"}"
+    assert activity_since(activity(engine_line(true)), 1700000000) == "{\"details\":\"Playing on LNX-native\",\"timestamps\":{\"start\":1700000000}}"
+}
+
+test "what goes through the pipe" {
+    let f = framed(FRAME, "{}")
+    assert f.len() == 10 && number_of_four(f, 0) == 1 && number_of_four(f, 4) == 2
+    assert number_of_four(framed(HELLO, hello_words()), 4) == hello_words().len()
+    assert number_of_four([1u8, 2u8, 3u8, 4u8], 0) == 67305985
+    assert status_words(7, "null", "n") == "{\"cmd\":\"SET_ACTIVITY\",\"args\":{\"pid\":7,\"activity\":null},\"nonce\":\"n\"}"
+}

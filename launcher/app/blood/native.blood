@@ -1,0 +1,475 @@
+namespace Launcher
+
+// The settings of the other engine, LNX-native, in the files it reads itself:
+// settings.ini and native-settings.ini (lines with comments, in sections),
+// menu_style.ini and controls.ini (bare lines; a value that is as good as none
+// has no line). Which rows there are is the table's, made from that engine's
+// own menu, so that this page and the menu say the same.
+//
+// An option's record: its name here, its file (s, m, n or c), key, section,
+// label, the variable that goes before it, the word that is as good as none
+// (or nothing), what it is without a word, then each word and its name.
+
+const CONSOLE_ROW: str = "m:console"
+
+struct Theirs { id: str, file: str, key: str, section: str, label: str, env: str, usual: str, without: str, words: Vec<str>, names: Vec<str> }
+
+fn theirs_of(record: str) -> Theirs {
+    let f = fields(record)
+    let words: Vec<str> = []
+    let names: Vec<str> = []
+    let at: u64 = 8
+    while at + 1 < f.len() {
+        words.push(f[at].clone())
+        names.push(f[at + 1].clone())
+        at += 2
+    }
+    Theirs {
+        id: at_or_empty(f, 0), file: at_or_empty(f, 1), key: at_or_empty(f, 2), section: at_or_empty(f, 3), label: at_or_empty(f, 4),
+        env: at_or_empty(f, 5), usual: at_or_empty(f, 6), without: at_or_empty(f, 7), words: words, names: names,
+    }
+}
+
+// The key and the value of a bare line, whole.
+fn bare_line(line: str) -> Option<Vec<str>> {
+    let sign = line.find("=") catch {
+        std.NotFound { .. } => return .None
+    }
+    let parts: Vec<str> = []
+    parts.push(trim_all(line[0..sign].clone()))
+    parts.push(trim_all(line[sign + 1..line.len()].clone()))
+    .Some(parts)
+}
+
+// The last value of a key in bare lines; empty if none.
+pub fn bare_value(text: str, key: str) -> str {
+    let found: str = ""
+    for line in ini_lines(text) {
+        if bare_line(line) is .Some(parts) {
+            if parts[0] == key && parts[1].len() > 0 {
+                found = parts[1].clone()
+            }
+        }
+    }
+    found
+}
+
+// Bare lines with `key = value`, or (an empty value) without the key.
+fn bare_set(mut lines: Vec<str>, key: str, value: str) {
+    let out: Vec<str> = []
+    let done = value.len() == 0
+    for line in lines {
+        let of = false
+        if bare_line(line) is .Some(parts) {
+            of = parts[0] == key
+        }
+        if !of {
+            out.push(line.clone())
+        } else if !done {
+            out.push("$key = $value")
+            done = true
+        }
+    }
+    if !done {
+        out.push("$key = $value")
+    }
+    lines = out
+}
+
+fn choice_at(t: Theirs, value: str) -> Option<u64> {
+    for i in 0..t.words.len() {
+        if same_word(t.words[i], value) {
+            return .Some(i)
+        }
+    }
+    let .Some(n) = number(value) else {
+        return .None
+    }
+    for i in 0..t.words.len() {
+        if number(t.words[i]) is .Some(w) {
+            let off = w - n
+            if off < 0.0001 && off > -0.0001 {
+                return .Some(i)
+            }
+        }
+    }
+    .None
+}
+
+fn is_budget(key: str) -> bool {
+    key == "stream_budget" || key == "card_budget"
+}
+
+// Whether the file's console is the PS5 Pro: the larger one, with an option of settings.ini.
+fn is_pro(settings: Vec<str>, small: bool, pro_key: str) -> bool {
+    let picture = last_value(settings, pro_key, "")
+    !small && picture.len() > 0 && !same_word(picture, "default") && !same_word(picture, "off")
+}
+
+// The rows, one a record of the table: "1" (or "0" for one that does nothing
+// on this card), value, "1" and the file's unknown value, "1" and what default
+// gives, why it is locked, then each word and its name. `small`: the console
+// while the file says none. `pro`: a name and a word in turn, what an option
+// is by itself on the PS5 Pro.
+pub fn native_rows(settings: str, menu: str, mine: str, controls: str, env: str, small: bool, table: str, pro: str, pro_key: str) -> str {
+    let s = ini_lines(settings)
+    let n = ini_lines(mine)
+    let console = bare_value(menu, "console")
+    let is_small = if console.len() > 0 { console == "series-s" } else { small }
+    let is_large_pro = is_pro(s, is_small, pro_key)
+    let of_pro: Vec<str> = if is_large_pro { fields(pro) } else { [] }
+    let out: str = ""
+    for record in table.split(RECORD) {
+        if record.len() == 0 {
+            continue
+        }
+        let t = theirs_of(record)
+        let usual = t.usual.clone()
+        let p: u64 = 0
+        while p + 1 < of_pro.len() {
+            if of_pro[p] == t.id {
+                usual = of_pro[p + 1].clone()
+            }
+            p += 2
+        }
+        let has_default = usual.len() == 0 && t.id != CONSOLE_ROW
+        let value: str = if has_default { "default" } else { usual.clone() }
+        let unknown: str = ""
+        if t.id == CONSOLE_ROW {
+            value = if is_small { "series-s" } else if is_large_pro { "ps5-pro" } else { "series-x" }
+        } else if t.file == "s" || t.file == "n" {
+            for line in if t.file == "s" { s.clone() } else { n.clone() } {
+                let .Some(parts) = ini_entry(line) else {
+                    continue
+                }
+                if parts[0] != t.key {
+                    continue
+                }
+                if same_word(parts[1], "default") {
+                    value = if has_default { "default" } else { usual.clone() }
+                    unknown = ""
+                } else if choice_at(t, parts[1]) is .Some(at) {
+                    value = t.words[at].clone()
+                    unknown = ""
+                } else {
+                    unknown = parts[1].clone()
+                }
+            }
+        } else {
+            let said = bare_value(if t.file == "m" { menu.clone() } else { controls.clone() }, t.key)
+            if said.len() > 0 {
+                if choice_at(t, said) is .Some(at) {
+                    value = t.words[at].clone()
+                } else {
+                    // One of the player's own, which the engine takes as it is.
+                    value = said.clone()
+                    t.words.push(said.clone())
+                    t.names.push(if is_budget(t.key) { "$said MB" } else { said })
+                }
+            }
+        }
+        let locked: str = ""
+        if t.env.len() > 0 {
+            let lock = switch_value(env, t.env)
+            if lock.len() > 0 {
+                let name = t.env.clone()
+                locked = "$name=$lock in extra-env.txt wins over this. Turn it off in Switches to choose here."
+            }
+        }
+        let f1: str = if unknown.len() > 0 { "1" } else { "0" }
+        let f2: str = if has_default { "1" } else { "0" }
+        let without: str = if has_default { t.without.clone() } else { "" }
+        out.push("1$FIELD$value$FIELD$f1$FIELD$unknown$FIELD$f2$FIELD$without$FIELD$locked")
+        for i in 0..t.words.len() {
+            out.push(FIELD)
+            out.push(t.words[i])
+            out.push(FIELD)
+            out.push(t.names[i])
+        }
+        out.push(RECORD)
+    }
+    out
+}
+
+fn theirs_takes(t: Theirs, value: str) -> bool {
+    for w in t.words {
+        if w == value {
+            return true
+        }
+    }
+    if value == "default" {
+        return t.usual.len() == 0 && t.id != CONSOLE_ROW
+    }
+    // What a file had as the player's own comes back as it was, from their preset.
+    number(value).is_some() && (t.file == "c" || is_budget(t.key))
+}
+
+fn text_of(lines: Vec<str>, before: str, touched: bool) -> str {
+    if !touched {
+        return before.clone()
+    }
+    if lines.len() == 0 { "" } else { joined(lines) }
+}
+
+// The four files with the changes in: "ok" and the texts of settings.ini,
+// menu_style.ini, native-settings.ini and controls.ini, or "no" and why.
+// `changes`: a row's name and its value in turn.
+pub fn native_apply(settings: str, menu: str, mine: str, controls: str, changes: str, table: str, pro_key: str, pro_word: str) -> str {
+    let s = ini_lines(settings)
+    let m = ini_lines(menu)
+    let n = ini_lines(mine)
+    let c = ini_lines(controls)
+    let to_s = false
+    let to_m = false
+    let to_n = false
+    let to_c = false
+    let all: Vec<Theirs> = []
+    for record in table.split(RECORD) {
+        if record.len() > 0 {
+            all.push(theirs_of(record))
+        }
+    }
+    let change = fields(changes)
+    let at: u64 = 0
+    while at + 1 < change.len() {
+        let id = change[at].clone()
+        let value = change[at + 1].clone()
+        at += 2
+        let found = all.len()
+        for i in 0..all.len() {
+            if all[i].id == id {
+                found = i
+            }
+        }
+        if found == all.len() {
+            return refused("LNX-native has no option $id")
+        }
+        let t = all[found].clone()
+        let label = t.label.clone()
+        if !theirs_takes(t, value) {
+            return refused("$label: \"$value\" is not a value it takes")
+        }
+        if t.id == CONSOLE_ROW {
+            to_m = true
+            bare_set(mut m, "console", if value == "series-s" { "series-s" } else { "series-x" })
+            // (A file that never had the PS5 Pro needs no line that says so.)
+            if value == "ps5-pro" || last_value(s, pro_key, "").len() > 0 {
+                to_s = true
+                ini_set(mut s, pro_key, if value == "ps5-pro" { pro_word } else { "default" }, "picture")
+            }
+        } else if t.file == "s" {
+            to_s = true
+            ini_set(mut s, t.key, value, t.section)
+        } else if t.file == "n" {
+            to_n = true
+            ini_set(mut n, t.key, value, t.section)
+        } else {
+            let word: str = if value == "default" || value == t.usual { "" } else { value }
+            if t.file == "m" {
+                to_m = true
+                bare_set(mut m, t.key, word)
+            } else {
+                to_c = true
+                bare_set(mut c, t.key, word)
+            }
+        }
+    }
+    let f1 = text_of(s, settings, to_s)
+    let f2 = text_of(m, menu, to_m)
+    let f3 = text_of(n, mine, to_n)
+    let f4 = text_of(c, controls, to_c)
+    "ok$FIELD$f1$FIELD$f2$FIELD$f3$FIELD$f4"
+}
+
+// ---- LNX-native's presets ----
+
+// Low, Medium, High, Ultra, and Main. Only Main was measured (an RTX 5060 Ti
+// with 8 GB, 2560 x 1440); the others are estimates from it. None turns frame
+// generation on.
+pub fn native_words(preset: u64) -> str {
+    match preset {
+        0 => "Low${FIELD}Most frames. Series S, no ray tracing, low detail, fewer people and cars. An estimate, not measured.",
+        1 => "Medium${FIELD}Series S, rays on, medium detail, upscaled from half your resolution. Lighter than Main. An estimate, not measured.",
+        2 => "High${FIELD}Series S, rays on, high detail as in Main, but upscaled from more of your resolution: sharper, and fewer FPS than Main. An estimate, not measured.",
+        3 => "Ultra${FIELD}Rays on, the finest detail, DLSS or FSR at Quality, and the Series X where the card has more than 9 GB. An estimate, not measured: expect well under Main's FPS.",
+        4 => "Main${FIELD}Measured on an RTX 5060 Ti with 8 GB at 2560 × 1440: about 48 to 66 FPS, with 5.5 of 6.5 GB video memory in use. Rays on, ray reconstruction off, no frame cap, no frame generation. Another card gives other numbers.",
+        _ => "",
+    }
+}
+
+pub fn native_suggested(family: u64, vram: u64) -> u64 {
+    let memory = known(vram)
+    if memory <= 6656 {
+        0
+    } else if memory <= 9216 {
+        if family <= 1 { 4 } else { 1 }
+    } else {
+        2
+    }
+}
+
+// What a preset sets: a row's name and its value in turn.
+pub fn native_preset(preset: u64, family: u64, vram: u64) -> str {
+    let memory = known(vram)
+    // (0 to 3 low to ultra; Main's detail is high.)
+    let step = if preset == 4 { 2 } else { preset }
+    let detail: str = match step {
+        0 => "low",
+        1 => "medium",
+        2 => "high",
+        _ => "ultra",
+    }
+    let out: Vec<str> = []
+    let large = preset == 3 && memory > 9216
+    put_two(mut out, CONSOLE_ROW, if large { "series-x" } else { "series-s" })
+    // (A GTX card has none to turn on.)
+    put_two(mut out, "m:ray_tracing", if preset == 0 || family == 3 { "0" } else { "1" })
+    put_two(mut out, "m:path_tracing", "off")
+    put_two(mut out, "s:dlss_rr", "off")
+    put_two(mut out, "s:upscaler", upscaler(family))
+    put_two(mut out, "s:upscaler_mode", if preset == 2 { "balanced" } else if preset == 3 { "quality" } else { "performance" })
+    put_two(mut out, "s:frame_generation", "off")
+    if family <= 3 {
+        put_two(mut out, "s:reflex", if preset == 4 { "boost" } else { "on" })
+    }
+    put_two(mut out, "s:texture_detail", if preset == 4 { "full" } else if preset == 0 && memory <= 4608 { "2 levels down" } else if preset == 0 || memory <= 6656 { "1 level down" } else { "full" })
+    put_two(mut out, "s:lighting_quality", detail)
+    put_two(mut out, "s:global_illumination_quality", if step == 3 { "high" } else { detail })
+    put_two(mut out, "s:reflection_quality", detail)
+    put_two(mut out, "s:volumetrics_quality", detail)
+    put_two(mut out, "s:particle_quality", detail)
+    put_two(mut out, "s:water_quality", detail)
+    put_two(mut out, "s:tree_quality", detail)
+    // (Main was measured with the game's own.)
+    let shadows: str = if preset == 4 { "default" } else { detail }
+    put_two(mut out, "s:directional_shadow_quality", shadows)
+    put_two(mut out, "s:local_shadow_quality", shadows)
+    put_two(mut out, "s:rt_dynamic_shadows", if step >= 2 { "on" } else { "off" })
+    put_two(mut out, "s:crowd_density", if preset == 0 { "65%" } else { "100%" })
+    put_two(mut out, "s:traffic_density", if preset == 0 { "50%" } else { "100%" })
+    put_two(mut out, "s:graphics_quality_preset", if preset == 4 { "1" } else { "default" })
+    put_two(mut out, "s:desired_fps", if preset == 4 { "60" } else { "default" })
+    put_two(mut out, "s:taa", if preset == 4 { "2" } else { "default" })
+    if preset == 4 {
+        put_two(mut out, "s:resolution", "2560x1440")
+        put_two(mut out, "s:frame_rate", "unlimited")
+        put_two(mut out, "s:upscaler_sharpening", "off")
+        if family <= 1 {
+            put_two(mut out, "s:frame_generator", "dlss")
+        }
+        put_two(mut out, "s:motion_blur_scale", "1")
+        put_two(mut out, "s:neural_style", "style 3")
+        put_two(mut out, "s:first_person", "off")
+        put_two(mut out, "m:skip_intro", "1")
+    }
+    std.text.join(out, FIELD)
+}
+
+fn put_two(mut out: Vec<str>, key: str, value: str) {
+    out.push(key.clone())
+    out.push(value.clone())
+}
+
+// ---- What the launcher keeps of the presets, a file an engine ----
+
+// The value of `key` in a section of such a file, after a `=`; empty if none.
+pub fn kept_lines(text: str, section: str) -> str {
+    let out: str = ""
+    let here = false
+    for line in ini_lines(text) {
+        let l = trim_all(line)
+        if l.starts_with("[") {
+            here = l == "[$section]"
+        } else if here && !l.starts_with(";") {
+            if bare_line(l) is .Some(parts) {
+                let key = parts[0].clone()
+                let value = parts[1].clone()
+                if out.len() > 0 {
+                    out.push(FIELD)
+                }
+                out.push("$key$FIELD$value")
+            }
+        }
+    }
+    out
+}
+
+// The file: the preset in use, every setting as it was when that was saved, and
+// the player's own settings (keys and values in turn).
+pub fn kept_text(using: str, applied: str, custom: str) -> str {
+    let out: str = "; Written by the launcher: which preset is in use, and what Custom holds. Not read by the game.\n[preset]\nusing = $using\n"
+    let parts: Vec<str> = ["applied", applied.clone(), "custom", custom.clone()]
+    for n in 0..2 {
+        let name = parts[n * 2].clone()
+        out.push("\n[$name]\n")
+        let f = fields(parts[n * 2 + 1])
+        let at: u64 = 0
+        while at + 1 < f.len() {
+            let key = f[at].clone()
+            let value = f[at + 1].clone()
+            out.push("$key = $value\n")
+            at += 2
+        }
+    }
+    out
+}
+
+const A_TABLE: str = "s:mode\x1fs\x1fmode\x1fpicture\x1fMode\x1fLNX_NATIVE_MODE\x1fquality\x1fAuto\x1fquality\x1fQuality\x1flow\x1fLow\x1es:size\x1fs\x1fsize\x1fpicture\x1fSize\x1f\x1f\x1fyour screen's\x1f1x1\x1f1 × 1\x1em:console\x1fm\x1fconsole\x1f\x1fConsole\x1f\x1f\x1f\x1fseries-s\x1fSeries S\x1fseries-x\x1fSeries X\x1fps5-pro\x1fPS5 Pro\x1em:stream_budget\x1fm\x1fstream_budget\x1f\x1fBudget\x1f\x1fdefault\x1f\x1fdefault\x1fAuto\x1f2000\x1f2000 MB\x1ec:sensitivity\x1fc\x1fsensitivity\x1f\x1fMouse\x1f\x1f1\x1f\x1f1\x1f1\x1f2\x1f2\x1e"
+
+test "LNX-native's rows say what its files say" {
+    let r = native_rows("mode = LOW ; mine\nsize = 9x9\n", "console = series-x\nstream_budget = 3500\n", "", "sensitivity = 2.0\n", "", true, A_TABLE, "s:mode${FIELD}low", "picture_preset").split(RECORD)
+    assert fields(r[0])[1] == "low" && fields(r[0])[4] == "0"
+    assert fields(r[1])[1] == "default" && fields(r[1])[2] == "1" && fields(r[1])[3] == "9x9" && fields(r[1])[5] == "your screen's"
+    assert fields(r[2])[1] == "series-x"
+    let budget = fields(r[3])
+    assert budget[1] == "3500" && budget[budget.len() - 1] == "3500 MB"
+    assert fields(r[4])[1] == "2"
+    // No file yet: the usual ones, the console the launcher starts, a switch that goes before a row.
+    r = native_rows("", "", "", "", "LNX_NATIVE_MODE=low\n", true, A_TABLE, "s:mode${FIELD}low", "picture_preset").split(RECORD)
+    assert fields(r[0])[1] == "quality" && fields(r[0])[6].starts_with("LNX_NATIVE_MODE=low")
+    assert fields(r[2])[1] == "series-s"
+    // The PS5 Pro has values of its own where the file says none.
+    r = native_rows("picture_preset = ps5-pro\n", "console = series-x\n", "", "", "", true, A_TABLE, "s:mode${FIELD}low", "picture_preset").split(RECORD)
+    assert fields(r[0])[1] == "low" && fields(r[2])[1] == "ps5-pro"
+}
+
+test "a change goes to the file LNX-native reads it from, and nothing else changes" {
+    let f = fields(native_apply("; hers\n[picture]\nmode = low ; mine\nother = 1\n", "f9_panel = full\nstream_budget = 2000\n", "x = 1", "", "s:mode${FIELD}quality${FIELD}m:stream_budget${FIELD}default${FIELD}m:console${FIELD}series-s${FIELD}c:sensitivity${FIELD}2", A_TABLE, "picture_preset", "ps5-pro"))
+    assert f[0] == "ok"
+    assert f[1] == "; hers\n[picture]\nmode = quality ; mine\nother = 1\n"
+    assert f[2] == "f9_panel = full\nconsole = series-s\n"
+    assert f[3] == "x = 1"
+    assert f[4] == "sensitivity = 2\n"
+    f = fields(native_apply("", "console = series-s\n", "", "sensitivity = 2\n", "m:console${FIELD}ps5-pro${FIELD}c:sensitivity${FIELD}1", A_TABLE, "picture_preset", "ps5-pro"))
+    assert f[1] == "\n[picture]\npicture_preset = ps5-pro\n" && f[2] == "console = series-x\n" && f[4] == ""
+    assert native_apply("", "", "", "", "s:mode${FIELD}nonsense", A_TABLE, "p", "w").starts_with("no")
+    assert native_apply("", "", "", "", "s:nobody${FIELD}1", A_TABLE, "p", "w").starts_with("no")
+}
+
+test "no preset of LNX-native turns frame generation on" {
+    for family in 0..7 {
+        for vram in [0u64, 4096, 6144, 8192, 12288, 16384] {
+            for p in 0..5 {
+                let f = fields(native_preset(p, family, vram))
+                let off = false
+                for i in 0..f.len() / 2 {
+                    if f[i * 2] == "s:frame_generation" {
+                        off = f[i * 2 + 1] == "off"
+                    }
+                }
+                assert off
+            }
+        }
+    }
+    assert native_suggested(0, 8151) == 4
+    assert native_suggested(4, 8192) == 1
+    assert native_suggested(0, 6144) == 0
+}
+
+test "what is kept of the presets is read as it was written" {
+    let text = kept_text("Custom", "a${FIELD}1", "a${FIELD}2${FIELD}b${FIELD}style 3")
+    assert kept_lines(text, "preset") == "using${FIELD}Custom"
+    assert kept_lines(text, "applied") == "a${FIELD}1"
+    assert kept_lines(text, "custom") == "a${FIELD}2${FIELD}b${FIELD}style 3"
+    assert kept_lines("", "custom") == ""
+}

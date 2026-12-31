@@ -80,9 +80,11 @@ fn check(i: Install) -> Vec<Found> needs { std.sys.Fs, Win } {
 fn warnings(i: Install) -> Vec<Warning> needs { std.sys.Fs, Win } {
     let why: str = ""
     let missing = i.why.len() == 0 && nvidia(i, mut why) == "missing"
-    let at = settings_file(i)
+    let env = read_text(Launcher.path_join(i.bin, "extra-env.txt")).text
+    let native = native_next(i, env)
+    let at = if native { Launcher.path_join(native_dir(i, env), "settings.ini") } else { settings_file(i) }
     let settings = if at.len() > 0 { read_text(at) } else { Text {} }
-    let text = if settings.there { settings.text.clone() } else { Table.first_settings() }
+    let text = if settings.there { settings.text.clone() } else if native { "" } else { Table.first_settings() }
     let commit: u64 = 0
     let ram = Win.memory(mut commit)
     let c = card()

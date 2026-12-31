@@ -276,7 +276,7 @@ fn menu_items(s: State) -> Vec<Item> {
         if row_at(s, key) is .Some(i) {
             let now = value_of(s, s.at.rows[i])
             if s.at.rows[i].has_def { out.push(Item { label: "Default", msg: Msg.Set { key: key.clone(), value: "default" }, here: now == "default" }) }
-            for c in s.at.rows[i].choices { out.push(Item { label: nice(c), msg: Msg.Set { key: key.clone(), value: c.clone() }, here: now == c }) }
+            for c in s.at.rows[i].choices { out.push(Item { label: value_name(s.at.rows[i], c), msg: Msg.Set { key: key.clone(), value: c.clone() }, here: now == c }) }
         }
     } else if s.open.starts_with("mod:") {
         let key = s.open[4..s.open.len()].clone()

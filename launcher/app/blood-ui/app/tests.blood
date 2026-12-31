@@ -136,6 +136,21 @@ test "nothing starts without a game or a cache folder" {
     assert !s.jobs.any({ j => j is .Play { .. } })
 }
 
+test "the start waits for the choice between two engines' saves" {
+    let s = sample()
+    s.starting = true
+    let .Some(d) = saves_said("saves: ask 20261231215300 20261231214000\r\n") else { assert false }
+    tell(mut s, Msg.Took { of: d })
+    let .Some(q) = s.ask else { assert false }
+    assert q.yes == "Use LNX-legacy's" && q.other == "Use LNX-native's"
+    assert q.sums[0].value.contains("newer") && q.sums[1].value == "31 Dec 2026, 21:40"
+    assert !s.jobs.any({ j => j is .Play { .. } })
+    tell(mut s, Msg.TakeSaves { side: "native" })
+    assert s.jobs.any({ j => j is .Play { take, .. } && take == "native" })
+    assert saves_said("saves: taken legacy\n").is_none() && saves_said("error: unrecognized subcommand").is_none() && saves_said("").is_none()
+    assert saves_said("saves: failed the disk is full").is_some() && saves_said("saves: aside in D:").is_some()
+}
+
 test "making a report does not send it" {
     let s = sample()
     tell(mut s, Msg.Go { page: "Report a problem" })
@@ -167,4 +182,232 @@ test "a long path is cut in its middle" {
     assert short_path(p, 100) == p
     let cut = short_path(p, 24)
     assert cut.len() < p.len() && cut.starts_with("D:\\one") && cut.ends_with("the last")
+}
+
+test "what the second engine makes is shown while it makes it, and not where it is switched off" {
+    let s = sample()
+    let act = ui.key("root").child("page").child("main:play")
+    assert !preparing(s)
+    s.status = Status { running: true, making: "shaders", made: 13232, to_make: 26422 }
+    assert preparing(s) && !building(s)
+    let bad = false
+    assert headline(s, mut bad).contains("LNX-native") && !bad
+    assert see(s, 980.0, 620.0).rect_of(act).is_some()
+    s.status = Status { running: true, making: "pipelines", made: 5516, to_make: 110150, make_minutes: 6 }
+    assert preparing(s)
+    tell(mut s, Msg.Go { page: "Shaders" })
+    assert see(s, 980.0, 620.0).rect_of(head_id()).is_some()
+    s.at.switches.push(Switch { name: "LNX_NATIVE_LOADING", value: "0", on: true, note: "" })
+    assert !preparing(s)
+    s.at.switches[0].value = "1"
+    assert preparing(s)
+    // Nothing to make, over, and our own engine's shaders: as before.
+    s.status = Status { running: true }
+    assert !preparing(s) && !building(s)
+    s.status = Status { making: "shaders", made: 1, to_make: 100 }
+    assert !preparing(s)
+    s.status = Status { running: true, has_left: true, left: 900 }
+    assert building(s) && !preparing(s)
+}
+
+test "the engine is ours until Native is asked for, and the line says it" {
+    let s = sample()
+    assert !on_native(s)
+    // Our own, in a file without the line: nothing to save.
+    tell(mut s, Msg.Engine { native: false })
+    assert changes(s) == 0
+    tell(mut s, Msg.Engine { native: true })
+    assert on_native(s) && changes(s) == 1
+    assert s.flips[0].name == "LNX_NATIVE" && s.flips[0].on && s.flips[0].value == "1"
+    tell(mut s, Msg.Engine { native: false })
+    assert !on_native(s) && changes(s) == 0
+    // Saved, and back again: the line is put out of use.
+    s.at.switches.push(Switch { name: "LNX_NATIVE", value: "1", on: true, note: "" })
+    assert on_native(s) && changes(s) == 0
+    assert engine_words(s).contains("not in bin")
+    s.at.native_there = true
+    assert engine_words(s).contains("progress goes along")
+    s.at.switches.push(Switch { name: "LNX_SHARED_SAVES", value: "0", on: true, note: "" })
+    assert engine_words(s).contains("copy of your saves")
+    tell(mut s, Msg.Engine { native: false })
+    assert !on_native(s) && changes(s) == 1 && !s.flips[0].on
+}
+
+// The same with LNX-native there, and its files as given.
+fn sample_two(settings: str, menu: str) -> State {
+    let s = sample()
+    let at = s.at.clone()
+    at.pages = true
+    at.native_there = true
+    at.vram = 8151
+    at.family = 0
+    at.most = Table.most_used()
+    native_view(NativeTexts { settings: settings.clone(), menu: menu.clone() }, "", true, mut at.other.rows, mut at.other.cats)
+    at.other.most = NativeTable.most_used()
+    read_presets(mut at)
+    let new = State { screen_w: 2560, screen_h: 1440 }
+    tell(mut new, Msg.Took { of: Done.Loaded { of: at } })
+    new.jobs = []
+    new
+}
+
+fn preset_ix(s: State, name: str) -> u64 {
+    for i in 0..s.at.presets.len() { if s.at.presets[i].name == name { return i } }
+    99
+}
+
+// What a save asks for: LNX-legacy's changes, LNX-native's, and what is kept of the presets.
+fn saved(mut s: State, mut ours: Vec<Pair>, mut native: Vec<Pair>, mut kept: Vec<Keep>) {
+    s.jobs = []
+    tell(mut s, Msg.Save)
+    for j in s.jobs {
+        if j is .Save { root, changes: c, native: n, kept: k, flips, keys, mods, then } {
+            ours = c.clone()
+            native = n.clone()
+            kept = k.clone()
+        }
+    }
+}
+
+test "the settings and presets are those of the engine that is chosen, and nothing goes across" {
+    let s = sample_two("", "")
+    let ours = s.at.rows.len()
+    assert row_at(s, "upscaler").is_some() && row_at(s, "s:upscaler").is_none()
+    tell(mut s, Msg.Set { key: "upscaler", value: "fsr" })
+    tell(mut s, Msg.Go { page: KEYS })
+    tell(mut s, Msg.Engine { native: true })
+    assert s.native_on && s.page == MOST && s.at.rows.len() != ours
+    assert row_at(s, "upscaler").is_none() && row_at(s, "s:upscaler").is_some() && s.pending.len() == 0
+    assert preset_ix(s, "Main") < 99 && preset_ix(s, "Balanced") == 99
+    // One more for the switch itself.
+    assert changes(s) == 2
+    tell(mut s, Msg.Set { key: "m:vsync", value: "1" })
+    let a: Vec<Pair> = []
+    let b: Vec<Pair> = []
+    let k: Vec<Keep> = []
+    saved(mut s, mut a, mut b, mut k)
+    assert a.len() == 1 && a[0].key == "upscaler" && b.len() == 1 && b[0].key == "m:vsync" && k.len() == 2
+    assert s.native_on && s.pending.len() == 1
+    tell(mut s, Msg.Engine { native: false })
+    assert !s.native_on && s.at.rows.len() == ours && s.pending.len() == 1 && s.pending[0].key == "upscaler"
+    tell(mut s, Msg.Engine { native: true })
+    tell(mut s, Msg.Undo)
+    assert !s.native_on && changes(s) == 0 && s.at.rows.len() == ours
+}
+
+test "without LNX-native's programs, or with the switch at 0, the pages stay LNX-legacy's" {
+    let s = sample_two("", "")
+    s.at.native_there = false
+    tell(mut s, Msg.Engine { native: true })
+    assert !s.native_on
+    s = sample()
+    s.at.native_there = true
+    tell(mut s, Msg.Engine { native: true })
+    assert !s.native_on && preset_ix(s, CUSTOM) == 99
+    tell(mut s, Msg.UsePreset { ix: 1 })
+    let a: Vec<Pair> = []
+    let b: Vec<Pair> = []
+    let k: Vec<Keep> = []
+    saved(mut s, mut a, mut b, mut k)
+    assert a.len() > 0 && b.len() == 0 && k.len() == 0
+}
+
+test "every page of LNX-native draws, and every value of its presets is one its rows have" {
+    let s = sample_two("frame_rate = 60\n", "")
+    tell(mut s, Msg.Engine { native: true })
+    let all: Vec<str> = [PLAY, MODS]
+    for d in doors(s) { all.push(d.name.clone()) }
+    assert !all.contains(KEYS) && all.contains(SWITCHES) && all.contains("Upscaling")
+    for page in all {
+        tell(mut s, Msg.Go { page: page.clone() })
+        assert s.page == page
+        assert see(s, 980.0, 620.0).rect_of(head_id().child("tabs")).is_some()
+        assert see(s, 1900.0, 1000.0).rect_of(ui.key("root").child("page").child("main:${tab_of(page)}")).is_some()
+    }
+    tell(mut s, Msg.Find { text: "shadow" })
+    assert see(s, 1240.0, 760.0).rect_of(ui.key("root").child("page").child("main:find")).is_some()
+    for family in 0..7 {
+        for vram in [4096u64, 8151, 16384] {
+            for p in native_presets(family, vram) {
+                for i in 0..p.keys.len() {
+                    let r = s.at.rows[row_at(s, p.keys[i]) ?? 9999].clone()
+                    assert r.choices.contains(p.values[i]) || (r.has_def && p.values[i] == "default")
+                }
+            }
+        }
+    }
+    // One that does nothing under a cap is only there without one.
+    let r = s.at.rows[row_at(s, "s:sync_interval") ?? 9999].clone()
+    assert hidden(s, r)
+    tell(mut s, Msg.Set { key: "s:frame_rate", value: "unlimited" })
+    assert !hidden(s, r)
+}
+
+test "a change by hand makes it Custom, and no other preset wipes that" {
+    let s = sample_two("frame_generation = 2x\n", "console = series-s\n")
+    tell(mut s, Msg.Engine { native: true })
+    assert using_now(s) == CUSTOM
+    // Main, from the player's own settings: those are kept as they are.
+    tell(mut s, Msg.UsePreset { ix: preset_ix(s, "Main") })
+    assert using_now(s) == "Main"
+    assert value_of(s, s.at.rows[row_at(s, "s:frame_generation") ?? 9999]) == "off"
+    let a: Vec<Pair> = []
+    let b: Vec<Pair> = []
+    let k: Vec<Keep> = []
+    saved(mut s, mut a, mut b, mut k)
+    assert k.len() == 1 && k[0].native && k[0].using == "Main" && of(k[0].custom, "s:frame_generation") == .Some("2x")
+    // One change more, and it is Custom; taken back, Main again.
+    let vsync = "m:vsync"
+    tell(mut s, Msg.Set { key: vsync.clone(), value: "1" })
+    assert using_now(s) == CUSTOM
+    tell(mut s, Msg.Set { key: vsync.clone(), value: "0" })
+    assert using_now(s) == "Main"
+    // Custom brings the own values back.
+    tell(mut s, Msg.UsePreset { ix: preset_ix(s, CUSTOM) })
+    assert using_now(s) == CUSTOM && s.pending.len() == 0
+    // Changes that were not saved are Custom's too, while others are looked at.
+    tell(mut s, Msg.Set { key: vsync.clone(), value: "1" })
+    tell(mut s, Msg.UsePreset { ix: preset_ix(s, "Low") })
+    assert !has(s.pending, vsync)
+    tell(mut s, Msg.UsePreset { ix: preset_ix(s, "High") })
+    tell(mut s, Msg.UsePreset { ix: preset_ix(s, CUSTOM) })
+    assert s.pending.len() == 1 && has(s.pending, vsync)
+}
+
+test "a preset that was saved stays the one in use until a setting is another, also from the game" {
+    let s = sample_two("", "")
+    tell(mut s, Msg.Engine { native: true })
+    s.at.kept = Kept { using: "High", applied: snapshot(s, false), custom: [Pair { key: "m:vsync", value: "1" }], same: true }
+    assert using_now(s) == "High"
+    // F10 changed something: read again, it is not the same.
+    s.at.kept.same = same_as(s.at.rows, [Pair { key: "m:vsync", value: "1" }])
+    assert !s.at.kept.same && using_now(s) == CUSTOM
+    // LNX-legacy's console goes to the start script at once, and Discard brings it back.
+    s = sample_two("", "")
+    let was = s.at.launch.series_s
+    tell(mut s, Msg.UsePreset { ix: preset_ix(s, if was { "PS5 Pro" } else { "Balanced" }) })
+    assert s.at.launch.series_s != was
+    tell(mut s, Msg.Series { s: was })
+    assert using_now(s) == CUSTOM
+    tell(mut s, Msg.Undo)
+    assert s.at.launch.series_s == was && changes(s) == 0
+    for ix in 0..s.at.presets.len() {
+        tell(mut s, Msg.UsePreset { ix: ix })
+        assert using_now(s) == s.at.presets[ix].name
+    }
+}
+
+test "the Discord status is on until it is switched off, and only then is there a line" {
+    let s = sample()
+    assert shows_discord(s)
+    tell(mut s, Msg.Discord { show: true })
+    assert s.flips.len() == 0
+    tell(mut s, Msg.Discord { show: false })
+    assert !shows_discord(s) && s.flips.len() == 1 && s.flips[0].name == "LNX_DISCORD_RPC" && s.flips[0].on && s.flips[0].value == "0"
+    tell(mut s, Msg.Discord { show: true })
+    assert shows_discord(s) && s.flips.len() == 0
+    s.at.switches.push(Switch { name: "LNX_DISCORD_RPC", value: "0", on: true, note: "" })
+    assert !shows_discord(s)
+    tell(mut s, Msg.Discord { show: true })
+    assert shows_discord(s) && !s.flips[0].on
 }

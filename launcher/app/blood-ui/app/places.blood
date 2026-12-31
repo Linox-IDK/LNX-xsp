@@ -7,6 +7,12 @@ pub const MOST: str = "Most used"
 pub const PRESETS: str = "Presets"
 pub const KEYS: str = "Keybinds"
 pub const SWITCHES: str = "Switches"
+// The line of extra-env.txt that asks for the second engine (docs/native-engine.md).
+pub const NATIVE_LINE: str = "LNX_NATIVE"
+// With 0 the window does not show what that engine makes before the game.
+pub const NATIVE_LOADING: str = "LNX_NATIVE_LOADING"
+// With 0 Discord is not told that LNX-xsp is played (discord.blood).
+pub const DISCORD_LINE: str = "LNX_DISCORD_RPC"
 pub const MODS: str = "Mods"
 const PAD_LINE: str = "LARP_DS_LIGHTBAR"
 const MAGENTA: str = "ff0090"
@@ -69,7 +75,7 @@ fn doors(s: State) -> Vec<Door> {
             all.push(Door { place: place.clone(), name: PRESETS, about: "A whole set, made for your card" })
         }
         for c in 0..s.at.cats.len() {
-            if s.at.cats[c].place != place || !s.at.rows.any({ r => r.cat == c }) { continue }
+            if s.at.cats[c].place != place || !s.at.rows.any({ r => r.cat == c && !hidden(s, r) }) { continue }
             all.push(Door { place: place.clone(), name: s.at.cats[c].name.clone(), about: s.at.cats[c].about.clone(), n: changed_in(s, c) })
             if s.at.cats[c].name == "Controls" { all.push(Door { place: place.clone(), name: KEYS, about: "Keyboard and mouse", n: s.bound.len() }) }
         }
@@ -85,7 +91,7 @@ fn door_of(all: Vec<Door>, name: str) -> Option<u64> {
 
 // The page a place is opened at: the one it was left at, else its first.
 fn door_into(s: State, all: Vec<Door>, place: str) -> str {
-    if of(s.left, place) is .Some(p) { return p }
+    if of(s.left, place) is .Some(p) { if door_of(all, p).is_some() { return p } }
     for d in all { if d.place == place { return d.name.clone() } }
     MOST
 }
@@ -127,10 +133,14 @@ fn put(mut list: Vec<Pair>, key: str, value: str, is: str) {
     if value == is { drop_key(mut list, key) } else { put_pair(mut list, key, value) }
 }
 
-fn changes(s: State) -> u64 { s.pending.len() + s.flips.len() + s.bound.len() + s.modded.len() }
+fn changes(s: State) -> u64 { s.pending.len() + s.other_pending.len() + (if only_picked(s) || (s.other_pick.name.len() > 0 && s.other_pending.len() == 0) { 1 } else { 0 }) + s.flips.len() + s.bound.len() + s.modded.len() }
 
 fn drop_changes(mut s: State) {
     s.pending = []
+    s.other_pending = []
+    s.pick = Pick {}
+    s.other_pick = Pick {}
+    s.launch_was = .None
     s.flips = []
     s.bound = []
     s.modded = []
@@ -166,11 +176,12 @@ fn preset_console(p: Preset) -> str {
 }
 
 fn preset_used(s: State, p: Preset) -> bool {
+    if s.at.pages { return using_now(s) == p.name }
     let box = preset_console(p)
     if box.len() > 0 && (box == "S") != s.at.launch.series_s { return false }
     for k in 0..p.values.len() {
         if p.values[k].len() == 0 { continue }
-        if row_at(s, PRESET_KEYS[k]) is .Some(i) { if value_of(s, s.at.rows[i]) != p.values[k] { return false } }
+        if row_at(s, p.keys[k]) is .Some(i) { if value_of(s, s.at.rows[i]) != p.values[k] { return false } }
     }
     true
 }
@@ -196,6 +207,37 @@ fn put_flip(mut s: State, name: str, on: bool, value: str) {
     if switch_of(s, name) is .Some(i) { same = s.at.switches[i].on == on && (!on || s.at.switches[i].value == value) }
     s.flips.retain({ f => f.name != name })
     if !same { s.flips.push(Flip { name: name.clone(), on: on, value: if on { value.clone() } else { "" } }) }
+}
+
+// Which engine the next start asks for: the line is the one place that says it.
+fn on_native(s: State) -> bool {
+    if flip_of(s, NATIVE_LINE) is .Some(i) { return s.flips[i].on && s.flips[i].value == "1" }
+    if switch_of(s, NATIVE_LINE) is .Some(i) { return s.at.switches[i].on && s.at.switches[i].value == "1" }
+    false
+}
+
+fn put_engine(mut s: State, native: bool) {
+    // (A file without the line is on our own engine already: nothing to save then.)
+    if !native && switch_of(s, NATIVE_LINE).is_none() {
+        s.flips.retain({ f => f.name != NATIVE_LINE })
+    } else {
+        put_flip(mut s, NATIVE_LINE, native, "1")
+    }
+}
+
+// Whether Discord shows what is played: yes, unless the line says 0.
+fn shows_discord(s: State) -> bool {
+    if flip_of(s, DISCORD_LINE) is .Some(i) { return !(s.flips[i].on && s.flips[i].value == "0") }
+    if switch_of(s, DISCORD_LINE) is .Some(i) { return !(s.at.switches[i].on && s.at.switches[i].value == "0") }
+    true
+}
+
+fn put_discord(mut s: State, show: bool) {
+    if show && switch_of(s, DISCORD_LINE).is_none() {
+        s.flips.retain({ f => f.name != DISCORD_LINE })
+    } else {
+        put_flip(mut s, DISCORD_LINE, !show, "0")
+    }
 }
 
 // ---- The light bar of a controller ----

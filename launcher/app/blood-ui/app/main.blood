@@ -131,6 +131,9 @@ fn put_up(mut r: ui.app.Runner<Wins, Msg>, mut s: State, u: Upload) needs { ui.W
 
 pub fn main() -> u8 {
     provide { std.sys.Host, std.tasks.PoolTasks, ui.WindowHost, Win } {
+        // Started beside the game, without a window: only the Discord status.
+        let starter = argument("--discord")
+        if starter.len() > 0 { return discord(starter) }
         if Win.single() == 1 { return 0 }
         let quick = std.sync.Channel.new<Job>(0)
         let slow = std.sync.Channel.new<Job>(0)
