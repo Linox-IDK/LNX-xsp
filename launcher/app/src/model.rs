@@ -3,6 +3,7 @@
 //! code, beside the few options.ini has for the start script.
 
 use crate::install::Script;
+use crate::blood;
 use crate::docs;
 use larp_game::settings::file::{self, File};
 use larp_game::settings::groups::{Group, Place};
@@ -147,6 +148,11 @@ fn read(file: &File, s: &Setting) -> (String, Option<String>) {
 /// Frame generation's multiplier in settings.ini's `text`: 0 while it is off
 /// or left to the game.
 pub fn frame_gen(text: &str) -> u32 {
+    // Blood says (`blood/model.blood`), here and below; the Rust without it.
+    blood::frame_gen(text).unwrap_or_else(|| frame_gen_in_rust(text))
+}
+
+pub(crate) fn frame_gen_in_rust(text: &str) -> u32 {
     let file = File::parse(text);
     let chosen = file.entries().filter(|e| e.key == "frame_generation").last();
     chosen.and_then(|e| e.value.trim().strip_suffix('x')?.parse().ok()).unwrap_or(0)
@@ -154,9 +160,13 @@ pub fn frame_gen(text: &str) -> u32 {
 
 /// Whether settings.ini's `text` has frames generated, and by DLSS.
 pub fn dlss_frame_gen(text: &str) -> bool {
+    blood::dlss_frame_gen(text).unwrap_or_else(|| dlss_frame_gen_in_rust(text))
+}
+
+pub(crate) fn dlss_frame_gen_in_rust(text: &str) -> bool {
     let file = File::parse(text);
     let generator = file.entries().filter(|e| e.key == "frame_generator").last();
-    frame_gen(text) >= 2 && !generator.is_some_and(|e| matches!(e.value.trim(), "fsr" | "skodar" | "mvfg"))
+    frame_gen_in_rust(text) >= 2 && !generator.is_some_and(|e| matches!(e.value.trim(), "fsr" | "skodar" | "mvfg"))
 }
 
 /// What an option left at default does.
@@ -210,7 +220,97 @@ fn row(files: &Files, file: &File, script: &Script, s: &Setting) -> Row {
     }
 }
 
+/// The table as Blood takes it: an option a record, in the order of [`table`].
+fn packed_table() -> &'static str {
+    static PACKED: LazyLock<String> = LazyLock::new(|| {
+        table()
+            .iter()
+            .map(|s| {
+                let layer = s.target.layer_default();
+                let (var, values) = match s.target {
+                    Target::Switch(var, values, _) => (var, values),
+                    _ => ("", &[][..]),
+                };
+                let mut f = vec![s.key, file::section(s.page), s.label, s.env.unwrap_or_default()];
+                f.extend([if layer.is_some() { "1" } else { "0" }, layer.unwrap_or_default(), var]);
+                let count = values.len().to_string();
+                f.push(&count);
+                f.extend(values);
+                let choices: Vec<(&str, String)> = s.choices.iter().map(|c| (c.text, c.value.to_string())).collect();
+                f.extend(choices.iter().flat_map(|(t, v)| [*t, v.as_str()]));
+                f.join("\u{1f}") + "\u{1e}"
+            })
+            .collect()
+    });
+    &PACKED
+}
+
+fn packed_script(script: &Script) -> String {
+    let list = |of: &[String]| of.iter().map(|t| format!("{t}\u{1d}")).collect::<String>();
+    [if script.rate_from_options { "1".into() } else { "0".into() }, list(&script.rates), list(&script.options)].join("\u{1f}")
+}
+
+fn packed_start() -> String {
+    START.iter().map(|o| [&[o.key, o.label][..], o.choices].concat().join("\u{1f}") + "\u{1e}").collect()
+}
+
+/// The rows of the game's options, by key, and of options.ini's own, as Blood says them.
+pub(crate) fn shown_by_blood(files: &Files, script: &Script) -> Option<(Vec<Row>, Vec<Row>)> {
+    if !blood::unmarked(&[&files.settings, &files.options, &files.env]) {
+        return None;
+    }
+    let said = blood::rows(&files.settings, &files.options, &files.env, &packed_script(script), packed_table())?;
+    if said.len() != table().len() {
+        return None;
+    }
+    let rows = table()
+        .iter()
+        .zip(said)
+        .map(|(s, r)| Row { key: s.key.into(), label: s.label.into(), about: s.about.into(), value: r.value, choices: r.choices, default: r.default, number: false, locked: r.locked, unknown: r.unknown })
+        .collect();
+    let keys: String = script.options.iter().map(|k| format!("{k}\u{1d}")).collect();
+    let start = blood::start_rows(&files.options, &keys, &packed_start())?
+        .into_iter()
+        .map(|(key, value, unknown)| {
+            let o = START.iter().find(|o| o.key == key)?;
+            Some(Row {
+                key,
+                label: o.label.into(),
+                about: o.about.into(),
+                unknown,
+                value,
+                choices: o.choices.iter().map(|c| c.to_string()).collect(),
+                default: o.choices.is_empty().then(|| "the game's own".into()),
+                number: o.choices.is_empty(),
+                locked: None,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some((rows, start))
+}
+
 pub fn view(files: &Files, script: &Script) -> Vec<Category> {
+    let said = shown_by_blood(files, script);
+    said.map_or_else(|| view_in_rust(files, script), |(rows, start)| in_categories(rows, start))
+}
+
+/// The rows in their categories; `rows` are in the order of [`table`].
+fn in_categories(rows: Vec<Row>, start: Vec<Row>) -> Vec<Category> {
+    let rows: Vec<_> = table().iter().zip(rows).collect();
+    let mut all = Vec::new();
+    for g in Group::ALL {
+        let mut of: Vec<_> = rows.iter().filter(|(s, _)| Group::of(s) == g).collect();
+        of.sort_by_key(|(s, _)| Group::rank(s));
+        let rows = of.into_iter().map(|(_, r)| r.clone()).collect();
+        all.push(Category { name: g.name().into(), place: g.place().name().into(), about: g.about().into(), rows });
+    }
+    let after = all.iter().rposition(|c| c.place == Place::Speed.name()).map_or(all.len(), |i| i + 1);
+    let about = "Shader building, memory budget, log".into();
+    all.insert(after, Category { name: "At the start".into(), place: Place::Speed.name().into(), about, rows: start });
+    all
+}
+
+pub(crate) fn view_in_rust(files: &Files, script: &Script) -> Vec<Category> {
     let start = START.iter().filter(|o| script.options.iter().any(|k| k == o.key)).map(|o| {
         let there = docs::option(&files.options, o.key);
         let known = there.clone().filter(|v| start_takes(o, v));
@@ -226,18 +326,8 @@ pub fn view(files: &Files, script: &Script) -> Vec<Category> {
             locked: None,
         }
     });
-    let mut all = Vec::new();
     let file = File::parse(&files.settings);
-    for g in Group::ALL {
-        let mut of: Vec<_> = table().iter().filter(|s| Group::of(s) == g).collect();
-        of.sort_by_key(|s| Group::rank(s));
-        let rows = of.into_iter().map(|s| row(files, &file, script, s)).collect();
-        all.push(Category { name: g.name().into(), place: g.place().name().into(), about: g.about().into(), rows });
-    }
-    let after = all.iter().rposition(|c| c.place == Place::Speed.name()).map_or(all.len(), |i| i + 1);
-    let about = "Shader building, memory budget, log".into();
-    all.insert(after, Category { name: "At the start".into(), place: Place::Speed.name().into(), about, rows: start.collect() });
-    all
+    in_categories(table().iter().map(|s| row(files, &file, script, s)).collect(), start.collect())
 }
 
 /// Whether launch.ps1 takes the value.
@@ -250,6 +340,34 @@ fn start_takes(o: &StartOption, value: &str) -> bool {
 
 /// The files with the changes in; `Err` changes nothing.
 pub fn apply(files: &Files, changes: &[Change], switches: &[SwitchChange], script: &Script) -> Result<Files, String> {
+    apply_by_blood(files, changes, switches, script).unwrap_or_else(|| apply_in_rust(files, changes, switches, script))
+}
+
+pub(crate) fn apply_by_blood(files: &Files, changes: &[Change], switches: &[SwitchChange], script: &Script) -> Option<Result<Files, String>> {
+    let mut given: Vec<&str> = vec![&files.settings, &files.options, &files.env];
+    given.extend(changes.iter().flat_map(|c| [c.key.as_str(), &c.value]));
+    given.extend(switches.iter().flat_map(|c| [c.name.as_str(), c.value.as_deref().unwrap_or_default()]));
+    if !blood::unmarked(&given) {
+        return None;
+    }
+    let changes: Vec<&str> = changes.iter().flat_map(|c| [c.key.as_str(), &c.value]).collect();
+    let switches: Vec<&str> = switches.iter().flat_map(|c| [c.name.as_str(), if c.value.is_some() { "1" } else { "0" }, c.value.as_deref().unwrap_or_default()]).collect();
+    let first = file::default_text();
+    let said = blood::apply([
+        &files.settings,
+        &files.options,
+        &files.env,
+        &first,
+        &changes.join("\u{1f}"),
+        &switches.join("\u{1f}"),
+        &packed_script(script),
+        &packed_start(),
+        packed_table(),
+    ])?;
+    Some(said.map(|[settings, options, env]| Files { settings, options, env }))
+}
+
+pub(crate) fn apply_in_rust(files: &Files, changes: &[Change], switches: &[SwitchChange], script: &Script) -> Result<Files, String> {
     let mut new = files.clone();
     let mut file: Option<File> = None;
     for Change { key, value } in changes {

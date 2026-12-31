@@ -479,3 +479,29 @@ pub fn export_newest_logs(dir: [u8], most: u64, mut out: [u8]) -> u64 {
     }
 }
 
+
+@export("lnx_rows")
+pub fn export_rows(settings: [u8], options: [u8], env: [u8], script: [u8], table: [u8], mut out: [u8]) -> u64 {
+    give(rows(text(settings), text(options), text(env), text(script), text(table)), mut out)
+}
+
+@export("lnx_apply")
+pub fn export_apply(settings: [u8], options: [u8], env: [u8], first: [u8], changes: [u8], switches: [u8], script: [u8], start: [u8], table: [u8], mut out: [u8]) -> u64 {
+    give(apply(text(settings), text(options), text(env), text(first), text(changes), text(switches), text(script), text(start), text(table)), mut out)
+}
+
+@export("lnx_frame_gen")
+pub fn export_frame_gen(of: [u8], mut out: [u8]) -> u64 {
+    give("${frame_gen(text(of))}", mut out)
+}
+
+@export("lnx_dlss_frame_gen")
+pub fn export_dlss_frame_gen(of: [u8], mut out: [u8]) -> u64 {
+    give(if dlss_frame_gen(text(of)) { "1" } else { "0" }, mut out)
+}
+
+
+@export("lnx_start_rows")
+pub fn export_start_rows(options: [u8], keys: [u8], start: [u8], mut out: [u8]) -> u64 {
+    give(start_rows(text(options), text(keys), text(start)), mut out)
+}

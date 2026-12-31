@@ -1,0 +1,563 @@
+namespace Launcher
+
+// What the settings page shows and what a save writes. The options themselves
+// (names, choices, defaults) are the game's own table, given by the caller: an
+// option a record, the values in settings.ini, options.ini and extra-env.txt.
+//
+// An option's record: key, section, label, variable, "1" and what `default`
+// gives (or "0"), the switch behind it, how many values the switch takes, those
+// values, then each choice's text and number.
+
+const LIST: str = "\x1d"
+
+pub struct Choice {
+    text: str,
+    value: str,
+}
+
+pub struct Setting {
+    key: str,
+    section: str,
+    label: str,
+    env: str,
+    has_layer: bool,
+    layer: str,
+    switch_var: str,
+    switch_values: Vec<str>,
+    choices: Vec<Choice>,
+}
+
+pub struct Script {
+    rate_from_options: bool,
+    rates: Vec<str>,
+    options: Vec<str>,
+}
+
+fn at_or_empty(list: Vec<str>, at: u64) -> str {
+    if at < list.len() {
+        list[at].clone()
+    } else {
+        ""
+    }
+}
+
+fn setting_of(record: str) -> Setting {
+    let f = fields(record)
+    let count = number_at(f, 7)
+    let values: Vec<str> = []
+    for i in 0..count {
+        values.push(at_or_empty(f, 8 + i))
+    }
+    let choices: Vec<Choice> = []
+    let at = 8 + count
+    while at + 1 < f.len() {
+        choices.push(Choice { text: f[at].clone(), value: f[at + 1].clone() })
+        at += 2
+    }
+    Setting {
+        key: at_or_empty(f, 0),
+        section: at_or_empty(f, 1),
+        label: at_or_empty(f, 2),
+        env: at_or_empty(f, 3),
+        has_layer: at_or_empty(f, 4) == "1",
+        layer: at_or_empty(f, 5),
+        switch_var: at_or_empty(f, 6),
+        switch_values: values,
+        choices: choices,
+    }
+}
+
+// A list given with a separator after each of its parts.
+fn list_of(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let parts = text.split(LIST)
+    for i in 0..parts.len() {
+        if i + 1 < parts.len() {
+            out.push(parts[i].clone())
+        }
+    }
+    out
+}
+
+fn script_of(text: str) -> Script {
+    let f = fields(text)
+    Script {
+        rate_from_options: at_or_empty(f, 0) == "1",
+        rates: list_of(at_or_empty(f, 1)),
+        options: list_of(at_or_empty(f, 2)),
+    }
+}
+
+fn same_word(a: str, b: str) -> bool {
+    std.text.ascii_lower_str(a) == std.text.ascii_lower_str(b)
+}
+
+fn number(text: str) -> Option<f64> {
+    let n = std.num.parse_f64(text) catch {
+        std.Malformed { .. } => return .None
+    }
+    .Some(n)
+}
+
+// The choice whose text is `value` (any case) or whose number it is: its place,
+// the number of choices for `default`, nothing if it is neither.
+fn pick(s: Setting, value: str) -> Option<u64> {
+    if same_word(value, "default") {
+        return .Some(s.choices.len())
+    }
+    // The Xbox icons were called `off` before.
+    let said: str = value.clone()
+    if s.key == "key_icons" && same_word(value, "off") {
+        said = "xbox"
+    }
+    for i in 0..s.choices.len() {
+        if same_word(s.choices[i].text, said) {
+            return .Some(i)
+        }
+    }
+    let .Some(n) = number(said) else {
+        return .None
+    }
+    for i in 0..s.choices.len() {
+        if number(s.choices[i].value) is .Some(c) {
+            let off = c - n
+            if off < 0.0001 && off > -0.0001 {
+                return .Some(i)
+            }
+        }
+    }
+    .None
+}
+
+fn picked_text(s: Setting, at: u64) -> str {
+    if at < s.choices.len() {
+        s.choices[at].text.clone()
+    } else {
+        "default"
+    }
+}
+
+// ---- settings.ini, as its lines ----
+
+fn ini_lines(text: str) -> Vec<str> {
+    let rest: str = text.clone()
+    while rest.starts_with("\u{feff}") {
+        rest = rest[3..rest.len()].clone()
+    }
+    lines_of(rest)
+}
+
+// A `key = value` line's key and value, without an inline comment.
+fn ini_entry(line: str) -> Option<Vec<str>> {
+    let t = trim_all(line)
+    if t.len() == 0 || t.starts_with(";") || t.starts_with("#") || t.starts_with("[") {
+        return .None
+    }
+    let sign = t.find("=") catch {
+        std.NotFound { .. } => return .None
+    }
+    let value = t[sign + 1..t.len()].clone()
+    let parts: Vec<str> = []
+    parts.push(trim_all(t[0..sign].clone()))
+    parts.push(trim_all(value[0..comment_at(value)].clone()))
+    .Some(parts)
+}
+
+// A line's inline comment, from its `;` or `#` on; empty if none.
+fn inline_comment(line: str) -> str {
+    let sign = line.find("=") catch {
+        std.NotFound { .. } => return ""
+    }
+    let value = line[sign + 1..line.len()].clone()
+    let at = comment_at(value)
+    trim_end_all(value[at..value.len()].clone())
+}
+
+// `key = value` in place of the key's last line; a key the file does not have
+// goes at the end of its section, a section it does not have at the file's end.
+fn ini_set(mut lines: Vec<str>, key: str, value: str, section: str) {
+    let new = "$key = $value"
+    let i = lines.len()
+    while i > 0 {
+        i -= 1
+        if ini_entry(lines[i]) is .Some(parts) {
+            if parts[0] == key {
+                let comment = inline_comment(lines[i])
+                lines[i] = if comment.len() > 0 { "$new $comment" } else { new }
+                return
+            }
+        }
+    }
+    let header = "[$section]"
+    let start = lines.len()
+    for n in 0..lines.len() {
+        if trim_all(lines[n]) == header {
+            start = n
+            break
+        }
+    }
+    if start == lines.len() {
+        lines.push("")
+        lines.push(header)
+        lines.push(new)
+        return
+    }
+    let after = start
+    for n in start + 1..lines.len() {
+        if trim_all(lines[n]).starts_with("[") {
+            break
+        }
+        if ini_entry(lines[n]) is .Some(_) {
+            after = n
+        }
+    }
+    // Room for one more, then what comes after moves along.
+    lines.push("")
+    let at = lines.len() - 1
+    while at > after + 1 {
+        lines[at] = lines[at - 1].clone()
+        at -= 1
+    }
+    lines[at] = new
+}
+
+// The last value of a key in settings.ini, or the given one.
+fn last_value(lines: Vec<str>, key: str, none: str) -> str {
+    let found: str = none.clone()
+    for line in lines {
+        if ini_entry(line) is .Some(parts) {
+            if parts[0] == key {
+                found = parts[1].clone()
+            }
+        }
+    }
+    found
+}
+
+// Frame generation's multiplier: 0 while it is off or left to the game.
+pub fn frame_gen(text: str) -> u64 {
+    let chosen = trim_all(last_value(ini_lines(text), "frame_generation", ""))
+    if !chosen.ends_with("x") {
+        return 0
+    }
+    let n = whole(chosen[0..chosen.len() - 1].clone()) ?? 0
+    if n > 4294967295 {
+        return 0
+    }
+    n
+}
+
+pub fn dlss_frame_gen(text: str) -> bool {
+    let generator = trim_all(last_value(ini_lines(text), "frame_generator", ""))
+    frame_gen(text) >= 2 && generator != "fsr" && generator != "skodar" && generator != "mvfg"
+}
+
+// ---- what the page shows ----
+
+// options.ini's value that leaves the menu's in force, for an option both have.
+fn neutral(key: str) -> str {
+    if key == "ray_tracing" {
+        "full"
+    } else if key == "graphics" {
+        "default"
+    } else {
+        ""
+    }
+}
+
+// options.ini's value for such an option, where it wins, after a `=`.
+fn overruled(options: str, script: Script, key: str) -> str {
+    let n = neutral(key)
+    if n.len() == 0 || !script.options.contains(key.clone()) {
+        return ""
+    }
+    let got = option(options, key)
+    if got.len() == 0 || got == "=$n" {
+        return ""
+    }
+    got
+}
+
+// What an option left at default does.
+fn default_of(s: Setting, env: str) -> str {
+    if s.switch_var.len() > 0 {
+        let v = switch_value(env, s.switch_var)
+        if v.len() > 0 {
+            let shown: str = v.clone()
+            for i in 0..s.switch_values.len() {
+                if same_word(s.switch_values[i], v) {
+                    if i < s.choices.len() {
+                        shown = s.choices[i].text.clone()
+                    }
+                    break
+                }
+            }
+            return "$shown, from extra-env.txt"
+        }
+    }
+    if !s.has_layer {
+        return "the game's own"
+    }
+    if s.layer == "extra-env.txt" || s.layer.len() == 0 {
+        if s.choices.len() > 0 {
+            return s.choices[0].text.clone()
+        }
+        return "off"
+    }
+    s.layer.clone()
+}
+
+// A row: value, "1" and the file's unknown value, "1" and what default gives,
+// "1" and why it is locked, then the choices.
+fn row(settings: Vec<str>, options: str, env: str, script: Script, s: Setting) -> str {
+    let value: str = "default"
+    let unknown: str = ""
+    let has_unknown = false
+    for line in settings {
+        if ini_entry(line) is .Some(parts) {
+            if parts[0] != s.key {
+                continue
+            }
+            if pick(s, parts[1]) is .Some(at) {
+                value = picked_text(s, at)
+                has_unknown = false
+                unknown = ""
+            } else {
+                has_unknown = true
+                unknown = parts[1].clone()
+            }
+        }
+    }
+    let choices: Vec<str> = []
+    for i in 0..s.choices.len() {
+        choices.push(s.choices[i].text.clone())
+    }
+    let has_default = true
+    let default = default_of(s, env)
+    let lock_value: str = ""
+    if s.env.len() > 0 {
+        lock_value = switch_value(env, s.env)
+    }
+    if s.key == "frame_rate" {
+        // The script gives options.ini's to the game: at every start, or while settings.ini says default.
+        let got = option(options, "frame_rate")
+        let given: str = "60"
+        if got.len() > 0 {
+            given = got[1..got.len()].clone()
+        }
+        if script.rate_from_options {
+            let taken: Vec<str> = []
+            for i in 0..choices.len() {
+                if script.rates.contains(choices[i].clone()) {
+                    taken.push(choices[i].clone())
+                }
+            }
+            choices = taken
+            value = given
+            lock_value = ""
+        } else if value == "default" {
+            value = given
+        }
+        has_default = false
+        default = ""
+    }
+    let wins = overruled(options, script, s.key)
+    if wins.len() > 0 {
+        value = wins[1..wins.len()].clone()
+        lock_value = ""
+    }
+    let locked: str = ""
+    let has_lock = lock_value.len() > 0
+    if has_lock {
+        let var = s.env.clone()
+        locked = "$var=$lock_value in extra-env.txt wins over this. Turn it off in Switches to choose here."
+    }
+    let f1: str = if has_unknown { "1" } else { "0" }
+    let f2: str = if has_default { "1" } else { "0" }
+    let f3: str = if has_lock { "1" } else { "0" }
+    let out = "$value$FIELD$f1$FIELD$unknown$FIELD$f2$FIELD$default$FIELD$f3$FIELD$locked"
+    for i in 0..choices.len() {
+        out.push(FIELD)
+        out.push(choices[i])
+    }
+    out.push(RECORD)
+    out
+}
+
+// Every option's row, in the table's order.
+pub fn rows(settings: str, options: str, env: str, script_text: str, table: str) -> str {
+    let script = script_of(script_text)
+    let lines = ini_lines(settings)
+    let out: str = ""
+    for record in table.split(RECORD) {
+        if record.len() > 0 {
+            out.push(row(lines, options, env, script, setting_of(record)))
+        }
+    }
+    out
+}
+
+// ---- what a save writes ----
+
+fn digits_only(text: str) -> bool {
+    for i in 0..text.len() {
+        if !is_digit(text.byte(i)) {
+            return false
+        }
+    }
+    true
+}
+
+// Whether launch.ps1 takes the value of an option only options.ini has.
+fn start_takes(choices: Vec<str>, value: str) -> bool {
+    if choices.len() == 0 {
+        return value == "default" || (value.len() <= 7 && !value.starts_with("0") && value.len() > 0 && digits_only(value))
+    }
+    choices.contains(value.clone())
+}
+
+fn has_control(text: str) -> bool {
+    for c in text.chars() {
+        if c < 32 || (c >= 127 && c <= 159) {
+            return true
+        }
+    }
+    false
+}
+
+fn refused(why: str) -> str {
+    "no$FIELD$why"
+}
+
+// The three files with the changes in: "ok" and the texts, or "no" and why.
+// `changes`: a key and a value in turn; `switches`: a name, "1" or "0" for on
+// or off, and a value. `start`: options.ini's own options, a record each of
+// key, label and choices.
+pub fn apply(settings: str, options: str, env: str, first: str, changes: str, switches: str, script_text: str, start: str, table: str) -> str {
+    let script = script_of(script_text)
+    let all = table.split(RECORD)
+    let starts = start.split(RECORD)
+    let new_options: str = options.clone()
+    let new_env: str = env.clone()
+    let file: Vec<str> = []
+    let opened = false
+    let change = fields(changes)
+    let at: u64 = 0
+    while at + 1 < change.len() {
+        let key = change[at].clone()
+        let value = change[at + 1].clone()
+        at += 2
+        let taken = false
+        for n in 0..starts.len() {
+            let f = fields(starts[n])
+            if f.len() < 2 || f[0] != key {
+                continue
+            }
+            let choices: Vec<str> = []
+            for i in 2..f.len() {
+                choices.push(f[i].clone())
+            }
+            if !start_takes(choices, value) {
+                let label = f[1].clone()
+                return refused("$label: \"$value\" is not a value it takes")
+            }
+            new_options = set_option(new_options, key, value)
+            taken = true
+            break
+        }
+        if taken {
+            continue
+        }
+        let found = all.len()
+        for n in 0..all.len() {
+            if all[n].len() > 0 && at_or_empty(fields(all[n]), 0) == key {
+                found = n
+                break
+            }
+        }
+        if found == all.len() {
+            return refused("there is no option $key")
+        }
+        let s = setting_of(all[found])
+        let label = s.label.clone()
+        let .Some(chosen) = pick(s, value) else {
+            return refused("$label: \"$value\" is not a value it takes")
+        }
+        let text = picked_text(s, chosen)
+        if key == "frame_rate" && script.rate_from_options {
+            if !script.rates.contains(text.clone()) {
+                return refused("$label: the start script does not take $text")
+            }
+            new_options = set_option(new_options, key, text)
+        }
+        if overruled(new_options, script, key).len() > 0 {
+            new_options = set_option(new_options, key, neutral(key))
+        }
+        if !opened {
+            opened = true
+            file = ini_lines(if trim_all(settings).len() == 0 { first.clone() } else { settings.clone() })
+        }
+        ini_set(mut file, key, text, s.section)
+    }
+    let new_settings: str = settings.clone()
+    if opened {
+        new_settings = joined(file)
+    }
+    let switch_change = fields(switches)
+    let i: u64 = 0
+    while i + 2 < switch_change.len() {
+        let name = switch_change[i].clone()
+        let on = switch_change[i + 1] == "1"
+        let value = switch_change[i + 2].clone()
+        i += 3
+        if !is_switch(name) {
+            return refused("$name: a switch's name starts with LARP_ or LNX_")
+        }
+        if on && (trim_all(value).len() == 0 || has_control(value)) {
+            return refused("$name: give it a value, on one line")
+        }
+        new_env = set_switch(new_env, name, on, trim_all(value))
+    }
+    "ok$FIELD$new_settings$FIELD$new_options$FIELD$new_env"
+}
+
+test "settings lines" {
+    let lines = ini_lines("[a]\nx = 1 ; why\n")
+    ini_set(mut lines, "x", "2", "a")
+    ini_set(mut lines, "y", "3", "a")
+    ini_set(mut lines, "z", "4", "b")
+    assert joined(lines) == "[a]\nx = 2 ; why\ny = 3\n\n[b]\nz = 4\n"
+}
+
+// options.ini's own options as the page shows them: value, "1" and what the
+// file says that the script does not take. `start` as for `apply`.
+pub fn start_rows(options: str, keys: str, start: str) -> str {
+    let shown = list_of(keys)
+    let out: str = ""
+    for record in start.split(RECORD) {
+        let f = fields(record)
+        if f.len() < 2 || !shown.contains(f[0].clone()) {
+            continue
+        }
+        let choices: Vec<str> = []
+        for i in 2..f.len() {
+            choices.push(f[i].clone())
+        }
+        let there = option(options, f[0])
+        let value: str = if choices.len() > 0 { choices[0].clone() } else { "default" }
+        let unknown: str = ""
+        let bad = "0"
+        if there.len() > 0 {
+            let said = there[1..there.len()].clone()
+            if start_takes(choices, said) {
+                value = said
+            } else {
+                bad = "1"
+                unknown = said
+            }
+        }
+        let key = f[0].clone()
+        out.push("$key$FIELD$value$FIELD$bad$FIELD$unknown$RECORD")
+    }
+    out
+}

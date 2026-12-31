@@ -615,3 +615,100 @@ fn log_reading_as_rust_says() {
         assert_eq!(super::newest_logs(dir.path().to_str().unwrap(), most), Some(newest_in_rust(dir.path(), most)));
     }
 }
+
+#[test]
+#[ignore = "needs LNX_BLOOD_DLL"]
+fn the_settings_page_as_rust_says() {
+    use crate::install::Script;
+    use crate::model::{self, Change, Files, SwitchChange};
+    assert!(on(), "no DLL");
+    let table = model::table();
+    let mut keys: Vec<&str> = table.iter().map(|s| s.key).collect();
+    keys.extend(["shader_wait", "keyboard", "stream_budget", "texture_disk_cache", "recording_threads", "detailed_log", "nonsense"]);
+    let mut values: Vec<&str> = table.iter().flat_map(|s| s.choices.iter().map(|c| c.text)).collect();
+    values.extend(["default", "Default", "off", "ON", "1.0", "+1", "1e0", "nan", "inf", ".5", "1.", "0x1", "07", "6236", "12345678", "", " ", "two words", "é", "60", "30", "full", "skip"]);
+    let mut vars: Vec<&str> = table.iter().filter_map(|s| s.env).collect();
+    vars.extend(table.iter().filter_map(|s| match s.target { larp_game::settings::Target::Switch(v, ..) => Some(v), _ => None }));
+    vars.extend(["LNX_A", "LARP_", "PATH", "LNX_é"]);
+    let mut switch_values: Vec<&str> = table.iter().flat_map(|s| match s.target { larp_game::settings::Target::Switch(_, v, _) => v.to_vec(), _ => Vec::new() }).collect();
+    switch_values.extend(["1", "0", "", " x ", "a\tb", "\u{85}", "\u{a0}"]);
+    let mut dice = Dice(21);
+    let pick = |d: &mut Dice, of: &[&str]| of[d.roll(of.len() as u64) as usize].to_owned();
+    let line = |d: &mut Dice, key: String, value: String| {
+        let shapes = [format!("{key} = {value}"), format!("{key}={value} ; why"), format!("  {key}  =  {value}  # x"), format!("#{key}={value}"), format!("; {key} = {value}"), "[picture]".into(), "[upscaling]".into(), " [misc] ".into(), String::new(), "a stray".into()];
+        shapes[d.roll(shapes.len() as u64) as usize].clone() + if d.roll(3) == 0 { "\r\n" } else { "\n" }
+    };
+    for round in 0..6_000 {
+        let text = |d: &mut Dice, names: &[&str], values: &[&str]| {
+            let mut t: String = (0..d.roll(10)).map(|_| { let (k, v) = (pick(d, names), pick(d, values)); line(d, k, v) }).collect();
+            if d.roll(6) == 0 {
+                t.insert(0, '\u{feff}');
+            }
+            if d.roll(6) == 0 {
+                t.pop();
+            }
+            t
+        };
+        // Few keys at a time, so that they meet.
+        let some: Vec<&str> = (0..5).map(|_| keys[dice.roll(keys.len() as u64) as usize]).chain(["frame_rate", "ray_tracing", "graphics", "key_icons", "frame_generation", "frame_generator"]).collect();
+        let few: Vec<&str> = (0..4).map(|_| vars[dice.roll(vars.len() as u64) as usize]).collect();
+        let files = Files {
+            settings: if round % 9 == 0 { "  \n".into() } else { text(&mut dice, &some, &values) },
+            options: text(&mut dice, &some, &values),
+            env: text(&mut dice, &few, &switch_values),
+        };
+        let script = Script {
+            rate_from_options: dice.roll(2) == 0,
+            rates: (0..dice.roll(4)).map(|_| pick(&mut dice, &["30", "60", "120", "default"])).collect(),
+            options: Vec::new(),
+            ..blank_script()
+        };
+        let mut script = script;
+        for _ in 0..dice.roll(8) {
+            script.options.push(pick(&mut dice, &some));
+        }
+        for _ in 0..dice.roll(4) {
+            script.options.push(pick(&mut dice, &keys));
+        }
+        assert!(model::shown_by_blood(&files, &script).is_some(), "Blood answers: {files:?} {script:?}");
+        assert_eq!(rows_of(model::view(&files, &script)), rows_of(model::view_in_rust(&files, &script)), "{files:?} {script:?}");
+        assert_eq!(super::frame_gen(&files.settings), Some(model::frame_gen_in_rust(&files.settings)), "{files:?}");
+        assert_eq!(super::dlss_frame_gen(&files.settings), Some(model::dlss_frame_gen_in_rust(&files.settings)), "{files:?}");
+        let changes: Vec<Change> = (0..dice.roll(4))
+            .map(|_| {
+                let key = if dice.roll(4) == 0 { pick(&mut dice, &keys) } else { pick(&mut dice, &some) };
+                let of = table.iter().find(|s| s.key == key).filter(|_| dice.roll(4) != 0);
+                let value = match of {
+                    Some(s) => s.choices[dice.roll(s.choices.len() as u64) as usize].text.to_owned(),
+                    None => pick(&mut dice, &values),
+                };
+                Change { key, value }
+            })
+            .collect();
+        let switches: Vec<SwitchChange> = (0..dice.roll(3))
+            .map(|_| SwitchChange { name: pick(&mut dice, &few), value: (dice.roll(3) != 0).then(|| pick(&mut dice, &switch_values)) })
+            .collect();
+        let ours = model::apply_by_blood(&files, &changes, &switches, &script).expect("Blood answers");
+        assert_eq!(ours, model::apply_in_rust(&files, &changes, &switches, &script), "{files:?} {changes:?} {switches:?} {script:?}");
+    }
+    // Every option, every choice, into an empty file and back.
+    let script = Script { rate_from_options: false, ..blank_script() };
+    let mut files = Files::default();
+    for s in table {
+        for c in s.choices {
+            let change = [Change { key: s.key.into(), value: c.text.into() }];
+            let ours = model::apply_by_blood(&files, &change, &[], &script).expect("Blood answers").unwrap();
+            assert_eq!(ours, model::apply_in_rust(&files, &change, &[], &script).unwrap(), "{} {}", s.key, c.text);
+            files = ours;
+        }
+    }
+    assert_eq!(rows_of(model::view(&files, &script)), rows_of(model::view_in_rust(&files, &script)));
+}
+
+fn rows_of(all: Vec<crate::model::Category>) -> Vec<(String, Vec<crate::model::Row>)> {
+    all.into_iter().map(|c| (c.name, c.rows)).collect()
+}
+
+fn blank_script() -> crate::install::Script {
+    crate::install::Script { home: Default::default(), cache_pick: Default::default(), rate_from_options: false, rates: Vec::new(), options: Vec::new(), safe: false }
+}

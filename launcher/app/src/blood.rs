@@ -111,6 +111,11 @@ exports! {
     log_tail: fn(*const u8, usize, u64, u64, *mut u8, usize) -> u64;
     log_head: fn(*const u8, usize, u64, *mut u8, usize) -> u64;
     newest_logs: fn(*const u8, usize, u64, *mut u8, usize) -> u64;
+    rows: fn(*const u8, usize, *const u8, usize, *const u8, usize, *const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
+    apply: fn(*const u8, usize, *const u8, usize, *const u8, usize, *const u8, usize, *const u8, usize, *const u8, usize, *const u8, usize, *const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
+    start_rows: fn(*const u8, usize, *const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
+    frame_gen: fn(*const u8, usize, *mut u8, usize) -> u64;
+    dlss_frame_gen: fn(*const u8, usize, *mut u8, usize) -> u64;
     saves_list: fn(*const u8, usize, *mut u8, usize) -> u64;
     saves_restore: fn(*const u8, usize, *const u8, usize, *const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
     plain_path: fn(*const u8, usize, *mut u8, usize) -> u64;
@@ -1048,6 +1053,78 @@ pub fn newest_logs(dir: &str, most: usize) -> Option<Vec<String>> {
     // SAFETY: a text with its length, only read; `p` is writable for `n`.
     let out = answer(|b, p, n| unsafe { (b.newest_logs)(dir.as_ptr(), dir.len(), most, p, n) })?;
     Some(out.split_terminator(RECORD).map(str::to_owned).collect())
+}
+
+/// One option's row as Blood says it (`blood/model.blood`).
+pub struct Shown {
+    pub value: String,
+    pub unknown: Option<String>,
+    pub default: Option<String>,
+    pub locked: Option<String>,
+    pub choices: Vec<String>,
+}
+
+/// Whether the texts hold none of the marks an answer is divided by.
+pub fn unmarked(texts: &[&str]) -> bool {
+    texts.iter().all(|t| !t.bytes().any(|b| (0x1d..=0x1f).contains(&b)))
+}
+
+pub fn rows(settings: &str, options: &str, env: &str, script: &str, table: &str) -> Option<Vec<Shown>> {
+    // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
+    let out = answer_of(1 << 16, |b, p, n| unsafe {
+        (b.rows)(settings.as_ptr(), settings.len(), options.as_ptr(), options.len(), env.as_ptr(), env.len(), script.as_ptr(), script.len(), table.as_ptr(), table.len(), p, n)
+    })?;
+    // Not the records of `records`: a value may be empty.
+    out.split_terminator(RECORD)
+        .map(|r| {
+            let f: Vec<&str> = r.split(FIELD).collect();
+            let [value, has_unknown, unknown, has_default, default, has_lock, locked, choices @ ..] = &f[..] else { return None };
+            let some = |has: &str, text: &str| (has == "1").then(|| text.to_owned());
+            Some(Shown {
+                value: (*value).to_owned(),
+                unknown: some(has_unknown, unknown),
+                default: some(has_default, default),
+                locked: some(has_lock, locked),
+                choices: choices.iter().map(|c| (*c).to_owned()).collect(),
+            })
+        })
+        .collect()
+}
+
+/// An option of options.ini alone: its key, value, and what the file says that is not taken.
+pub fn start_rows(options: &str, keys: &str, start: &str) -> Option<Vec<(String, String, Option<String>)>> {
+    // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.start_rows)(options.as_ptr(), options.len(), keys.as_ptr(), keys.len(), start.as_ptr(), start.len(), p, n) })?;
+    out.split_terminator(RECORD)
+        .map(|r| match r.split(FIELD).collect::<Vec<_>>()[..] {
+            [key, value, bad, unknown] => Some((key.to_owned(), value.to_owned(), (bad == "1").then(|| unknown.to_owned()))),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The three files' new texts, or why nothing is changed.
+pub fn apply(texts: [&str; 9]) -> Option<Result<[String; 3], String>> {
+    let [a, b_, c, d, e, f, g, h, i] = texts;
+    // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
+    let out = answer_of(a.len() + b_.len() + c.len() + d.len() + 8192, |b, p, n| unsafe {
+        (b.apply)(a.as_ptr(), a.len(), b_.as_ptr(), b_.len(), c.as_ptr(), c.len(), d.as_ptr(), d.len(), e.as_ptr(), e.len(), f.as_ptr(), f.len(), g.as_ptr(), g.len(), h.as_ptr(), h.len(), i.as_ptr(), i.len(), p, n)
+    })?;
+    match &out.split(FIELD).collect::<Vec<_>>()[..] {
+        ["ok", settings, options, env] => Some(Ok([settings, options, env].map(|t| (*t).to_owned()))),
+        ["no", why @ ..] => Some(Err(why.join(&FIELD.to_string()))),
+        _ => None,
+    }
+}
+
+pub fn frame_gen(settings: &str) -> Option<u32> {
+    // SAFETY: a text with its length, only read; `p` is writable for `n`.
+    answer(|b, p, n| unsafe { (b.frame_gen)(settings.as_ptr(), settings.len(), p, n) })?.parse().ok()
+}
+
+pub fn dlss_frame_gen(settings: &str) -> Option<bool> {
+    // SAFETY: a text with its length, only read; `p` is writable for `n`.
+    Some(answer(|b, p, n| unsafe { (b.dlss_frame_gen)(settings.as_ptr(), settings.len(), p, n) })? == "1")
 }
 
 #[cfg(test)]
