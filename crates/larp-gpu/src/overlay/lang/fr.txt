@@ -864,6 +864,8 @@
 > VRAM utilisée
 = aim / budget
 > cible / budget
+= budget
+> budget
 = OVER BUDGET BY
 > HORS BUDGET DE
 = lower textures or res
@@ -1040,3 +1042,19 @@
 > Tapez un mot     Haut/Bas bouger     Entrée changer     Échap retour
 = Left/Right choose     Enter set     Esc cancel
 > Gauche/Droite choisir     Entrée valider     Échap annuler
+= Colours
+> Couleurs
+= Ready-made looks, contrast, tint, grain
+> Styles prêts, contraste, teinte, grain
+= Camera & mouse
+> Caméra et souris
+= First person, sensitivity, driving
+> Première personne, sensibilité, conduite
+= Controller
+> Manette
+= Vibration, triggers, lights, touchpad
+> Vibrations, gâchettes, lumières, pavé tactile
+= Controller buttons
+> Boutons de la manette
+= What each button does instead
+> Ce que fait chaque bouton à la place

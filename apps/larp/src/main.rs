@@ -16,12 +16,16 @@ mod heap_events;
 mod hooks;
 mod inspect;
 mod mips;
+#[cfg(windows)]
+mod native;
 mod pieces;
 mod population;
 mod rain;
 mod record_queue;
 mod run;
 mod shader;
+#[cfg(windows)]
+mod shared_saves;
 mod subrender;
 mod phases_first;
 mod subrender_order;
@@ -134,6 +138,20 @@ enum Command {
         /// line; a title that relaunches itself passes some).
         #[arg(last = true)]
         title_args: Vec<String>,
+    },
+    /// Give LNX-legacy and LNX-native the same saves, from the side that was played last (`shared_saves.rs`). Where both were, it
+    /// changes nothing and says when each last saved. The game must not run.
+    #[cfg(windows)]
+    Saves {
+        /// LNX-legacy's data folder.
+        #[arg(long)]
+        data: PathBuf,
+        /// LNX-native's.
+        #[arg(long)]
+        native_data: PathBuf,
+        /// The side to go on with, where both were played.
+        #[arg(long)]
+        take: Option<shared_saves::Side>,
     },
     /// Show the paths the environment gives (`LARP_GAME_DIR`,
     /// `LARP_CACHE_DIR`, `LARP_DATA_DIR`) and check them.
@@ -252,7 +270,22 @@ fn start() -> Result<()> {
             stream_budget,
             card_budget,
             title_args,
-        } => run::run(&exe, unimplemented, strict, execute, console, stream_budget, card_budget, &title_args),
+        } => {
+            // The second engine, where the player asked for it (`LNX_NATIVE=1`) and it can play; else this one.
+            #[cfg(windows)]
+            if execute {
+                if let Err(why) = shared_saves::before_a_start(native::asked_for()) {
+                    anyhow::bail!("{why}. The game was not started, so that it does not begin without your saves. Close programs that use that folder and try again");
+                }
+                let asked = native::Asked { series_s: matches!(console, Console::SeriesS), stream_budget, card_budget, title_args: &title_args };
+                if let Some(code) = native::play(&exe, &asked) {
+                    std::process::exit(code);
+                }
+            }
+            run::run(&exe, unimplemented, strict, execute, console, stream_budget, card_budget, &title_args)
+        }
+        #[cfg(windows)]
+        Command::Saves { data, native_data, take } => std::process::exit(shared_saves::command(&data, &native_data, take)),
         Command::Config => show_config(),
         Command::Nvprofile => std::process::exit(larp_hle::nvprofile::command()),
     }

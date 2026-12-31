@@ -36,7 +36,7 @@
 //! placed.
 //!
 //! The idea and its hazards were learnt from Mandy's
-//! `LEONIDA_PHASES_LONG_FIRST`, itself after skuza-oss/vodka
+//! switch for the same, itself after skuza-oss/vodka
 //! (GPL-3.0-or-later both); the code is ours.
 
 use std::cell::Cell;

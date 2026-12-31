@@ -864,6 +864,8 @@
 > VRAM belegt
 = aim / budget
 > Ziel / Budget
+= budget
+> Budget
 = OVER BUDGET BY
 > ÜBER BUDGET UM
 = lower textures or res
@@ -1040,3 +1042,19 @@
 > Wort tippen     Hoch/Runter bewegen     Enter ändern     Esc zurück
 = Left/Right choose     Enter set     Esc cancel
 > Links/Rechts wählen     Enter setzen     Esc abbrechen
+= Colours
+> Farben
+= Ready-made looks, contrast, tint, grain
+> Fertige Stile, Kontrast, Tönung, Körnung
+= Camera & mouse
+> Kamera & Maus
+= First person, sensitivity, driving
+> Ego-Ansicht, Empfindlichkeit, Fahren
+= Controller
+> Controller
+= Vibration, triggers, lights, touchpad
+> Vibration, Trigger, Lichter, Touchpad
+= Controller buttons
+> Controller-Tasten
+= What each button does instead
+> Was jede Taste stattdessen tut

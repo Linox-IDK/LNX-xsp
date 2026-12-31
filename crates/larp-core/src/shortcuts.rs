@@ -121,13 +121,26 @@ fn held() -> Option<MutexGuard<'static, Held>> {
 
 /// Watches which window is in front, from now until the process ends.
 pub fn start() {
-    if !cfg!(windows) || std::env::var("LNX_STICKY_KEYS").is_ok_and(|v| v.trim() == "0") {
+    if !std::env::var("LNX_STICKY_KEYS").is_ok_and(|v| v.trim() == "0") {
+        blocks(true, "LNX_STICKY_KEYS");
+    }
+}
+
+/// Whether the shortcuts are to be off while the game is in front.
+static WANTED: AtomicBool = AtomicBool::new(false);
+
+/// The same, and it can change meanwhile, as LNX-native's setting does: what is held comes back at the next look.
+/// `switch` is what the log names.
+pub fn blocks(wanted: bool, switch: &'static str) {
+    static WATCHED: AtomicBool = AtomicBool::new(false);
+    WANTED.store(wanted, Ordering::SeqCst);
+    if !cfg!(windows) || !wanted || WATCHED.swap(true, Ordering::SeqCst) {
         return;
     }
-    let watch = std::thread::Builder::new().name("lnx: keyboard shortcuts".into()).spawn(|| {
+    let watch = std::thread::Builder::new().name("lnx: keyboard shortcuts".into()).spawn(move || {
         let mut said = false;
         while !ENDED.load(Ordering::SeqCst) {
-            let front = system::in_front();
+            let front = WANTED.load(Ordering::SeqCst) && system::in_front();
             if let Some(mut held) = held() {
                 if front && !ENDED.load(Ordering::SeqCst) {
                     let names = set_aside(&system::Windows, &mut held);
@@ -135,7 +148,7 @@ pub fn start() {
                         said = true;
                         tracing::info!(
                             "keyboard: the shortcuts of {} are off while the game is in front, such as Shift pressed five \
-                             times (LNX_STICKY_KEYS=0 leaves them on)",
+                             times ({switch}=0 leaves them on)",
                             names.join(", ")
                         );
                     }

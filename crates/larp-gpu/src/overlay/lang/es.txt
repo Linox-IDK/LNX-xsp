@@ -864,6 +864,8 @@
 > VRAM usada
 = aim / budget
 > meta / límite
+= budget
+> límite
 = OVER BUDGET BY
 > SOBRE LÍMITE POR
 = lower textures or res
@@ -1040,3 +1042,19 @@
 > Escribe     Arriba/Abajo mover     Enter cambiar     Esc volver
 = Left/Right choose     Enter set     Esc cancel
 > Izq./Der. elegir     Enter aplicar     Esc cancelar
+= Colours
+> Colores
+= Ready-made looks, contrast, tint, grain
+> Estilos listos, contraste, tinte, grano
+= Camera & mouse
+> Cámara y ratón
+= First person, sensitivity, driving
+> Primera persona, sensibilidad, conducción
+= Controller
+> Mando
+= Vibration, triggers, lights, touchpad
+> Vibración, gatillos, luces, panel táctil
+= Controller buttons
+> Botones del mando
+= What each button does instead
+> Qué hace cada botón en su lugar

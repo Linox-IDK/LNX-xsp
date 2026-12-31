@@ -864,6 +864,8 @@
 > VRAM folosită
 = aim / budget
 > țintă / buget
+= budget
+> buget
 = OVER BUDGET BY
 > PESTE BUGET CU
 = lower textures or res
@@ -1040,3 +1042,19 @@
 > Scrie un cuvânt     Sus/Jos mută     Enter schimbă     Esc înapoi
 = Left/Right choose     Enter set     Esc cancel
 > Stânga/Dreapta alege     Enter setează     Esc anulează
+= Colours
+> Culori
+= Ready-made looks, contrast, tint, grain
+> Stiluri gata făcute, contrast, nuanță, granulație
+= Camera & mouse
+> Cameră și mouse
+= First person, sensitivity, driving
+> Persoana întâi, sensibilitate, condus
+= Controller
+> Controler
+= Vibration, triggers, lights, touchpad
+> Vibrații, triggere, lumini, touchpad
+= Controller buttons
+> Butoanele controlerului
+= What each button does instead
+> Ce face fiecare buton în schimb

@@ -864,6 +864,8 @@
 > VRAM usata
 = aim / budget
 > obiettivo / budget
+= budget
+> budget
 = OVER BUDGET BY
 > OLTRE IL BUDGET DI
 = lower textures or res
@@ -1040,3 +1042,19 @@
 > Scrivi     Su/Giù muovi     Invio cambia     Esc indietro
 = Left/Right choose     Enter set     Esc cancel
 > Sinistra/Destra scegli     Invio imposta     Esc annulla
+= Colours
+> Colori
+= Ready-made looks, contrast, tint, grain
+> Stili pronti, contrasto, tinta, grana
+= Camera & mouse
+> Telecamera e mouse
+= First person, sensitivity, driving
+> Prima persona, sensibilità, guida
+= Controller
+> Controller
+= Vibration, triggers, lights, touchpad
+> Vibrazione, grilletti, luci, touchpad
+= Controller buttons
+> Pulsanti del controller
+= What each button does instead
+> Cosa fa invece ogni pulsante

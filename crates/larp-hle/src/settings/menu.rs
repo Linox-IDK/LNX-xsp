@@ -14,7 +14,8 @@ use std::time::{Duration, Instant};
 use crate::modules::gameinput::mnk;
 use larp_game::settings::groups::{Group, MOST_USED, Place};
 use larp_game::settings::{Page, When};
-use larp_gpu::overlay::{self, Face, Ink, Item, LEAN, Panel, Wipe, cut, measure, tr, tr_value, wrap};
+use larp_gpu::overlay::page::{self, ABOUT_FROM, HEIGHT, LABEL_SIZE, LIST, NAME_AT, VALUE, VISIBLE, WHEN_TO, WIDTH, about, ground, list_row, scroll_mark, wipe_of};
+use larp_gpu::overlay::{self, Face, Ink, Panel, cut, tr, tr_value};
 
 use super::{Pick, QUEUED, State, save, state};
 
@@ -35,9 +36,6 @@ const DIRECTIONS: u32 = UP | DOWN | LEFT | RIGHT;
 /// A direction held repeats after this, then this often.
 const REPEAT_AFTER: Duration = Duration::from_millis(350);
 const REPEAT_EVERY: Duration = Duration::from_millis(90);
-
-/// Options shown at once; the list scrolls past them.
-const VISIBLE: usize = 10;
 
 /// The pages in the order they are gone through: the most used options, the
 /// categories, and the keys after the controls; what a search finds is last,
@@ -831,54 +829,11 @@ fn is_newer(a: &str, b: &str) -> bool {
     false
 }
 
-/// The panel's size, and its parts: the header, the places with the search
-/// beside them, the sheet with the place's categories, the list and what the
-/// option under the cursor does, and the picture right of the sheet's slanted
-/// edge.
-const WIDTH: f32 = 1240.0;
-const HEIGHT: f32 = 720.0;
-const HEADER: f32 = 56.0;
-/// The sheet's edge at its top and at the panel's foot.
-const EDGE: [f32; 2] = [1196.0, 1196.0 - (HEIGHT - HEADER) * LEAN];
-/// The places' row, and the search at its right end.
-const PLACES: [f32; 2] = [HEADER + 6.0, HEADER + 40.0];
-const PLACE_SIZE: f32 = 16.0;
-const FIND: [f32; 2] = [946.0, 1176.0];
-/// A place's categories: each its name, and what is in it.
-const TABS_AT: [f32; 2] = [28.0, 238.0];
-const TABS_FROM: f32 = 122.0;
-const TAB_SIZE: f32 = 13.0;
-const TAB_ROW: f32 = 16.5;
-/// Where the page changes: under the places, right of the categories.
-const SHEET_FROM: f32 = 106.0;
-/// The list: its left and right, and where the values and the last column are.
-const LIST: [f32; 2] = [262.0, 1052.0];
-const LABEL_AT: f32 = LIST[0] + 18.0;
-const VALUE: [f32; 2] = [632.0, 912.0];
-const WHEN_TO: f32 = LIST[1] - 14.0;
-const NAME_AT: f32 = 132.0;
-const LIST_FROM: f32 = 164.0;
-const ROW: f32 = 32.0;
-/// What the option does, under the list.
-const ABOUT_FROM: f32 = LIST_FROM + VISIBLE as f32 * ROW + 14.0;
-const ABOUT_WIDTH: f32 = 746.0;
-const ABOUT_SIZE: f32 = 15.0;
-const ABOUT_ROW: f32 = 19.5;
-/// Lines an option may take under its name: there is room for two more, a note and how it stands.
-#[cfg(test)]
-const ABOUT_ROWS: usize = 7;
-const LABEL_SIZE: f32 = 17.0;
-
 /// The panel for the menu as it stands, shown from the next present.
 fn show(s: &mut State) {
     let mut p = draw(s);
     p.wipe = wipe_of(s.menu.wipe.take());
     overlay::show(p);
-}
-
-/// The blade lands on the sheet's own edge. Another place has other categories: it comes in with them.
-fn wipe_of(change: Option<(bool, bool)>) -> Option<Wipe> {
-    change.map(|(forward, place)| Wipe { top: SHEET_FROM, left: if place { 0.0 } else { LIST[0] - 14.0 }, right: EDGE[1], forward })
 }
 
 fn draw(s: &State) -> Panel {
@@ -905,175 +860,31 @@ fn draw(s: &State) -> Panel {
 
 /// The places, the one shown on a blade, and the search.
 fn places(p: &mut Panel, s: &State) {
-    let [top, bottom] = PLACES;
-    let y = (top + bottom) / 2.0;
-    let mut x = 14.0;
-    for (i, place) in Place::ALL.into_iter().enumerate() {
-        let on = TABS[s.menu.page].place() == Some(place);
-        let name = tr(place.name());
-        let right = x + place_wide(name);
-        if on {
-            p.blade([x, top, right, bottom], Ink::Accent);
-        }
-        p.text(x + 16.0, y, place.kanji(), Face::Kanji, 14.0, if on { Ink::OnAccent } else { Ink::Muted });
-        p.text(x + 38.0, y, name, Face::Strong, PLACE_SIZE, if on { Ink::OnAccent } else { Ink::Silver });
-        p.hot.push(([x, top, right, bottom], HIT_PLACE + i as u32));
-        x = right;
-    }
-    let searching = s.menu.page == SEARCH;
-    let (key, room) = (FIND[0], FIND[1] - FIND[0] - 30.0);
-    p.blade([key, y - 10.0, key + 24.0, y + 10.0], if searching { Ink::Accent } else { Ink::Shade(34) });
-    p.middle(key + 12.0, y, "F", Face::Strong, 13.0, if searching { Ink::OnAccent } else { Ink::Silver });
-    if searching {
-        p.text(key + 32.0, y, format!("{}|", s.menu.find), Face::Strong, PLACE_SIZE, Ink::White);
-    } else {
-        p.text(key + 32.0, y, cut(tr("Find a setting"), Face::Body, 15.0, room), Face::Body, 15.0, Ink::Dim);
-    }
-    p.fill([key + 30.0, bottom - 3.0, FIND[1], bottom - 1.0], if searching { Ink::Accent } else { Ink::Shade(34) });
-    p.hot.push(([key, top, FIND[1], bottom], HIT_FIND));
-}
-
-/// How wide a place's blade is around its name.
-fn place_wide(name: &str) -> f32 {
-    38.0 + measure(name, Face::Strong, PLACE_SIZE, 0.0) + 22.0
+    let at = TABS[s.menu.page].place();
+    let list = Place::ALL.into_iter().enumerate().map(|(i, place)| page::Place { name: tr(place.name()), kanji: place.kanji(), on: at == Some(place), hit: HIT_PLACE + i as u32 });
+    let find = (s.menu.page == SEARCH).then_some(s.menu.find.as_str());
+    page::places(p, list, find, HIT_FIND);
 }
 
 /// The categories of the place shown.
 fn categories(p: &mut Panel, s: &State) {
     let page = s.menu.page;
     let list: Vec<usize> = TABS[page].place().map_or_else(|| vec![SEARCH], |place| pages_of(place).collect());
-    let mut top = TABS_FROM;
-    for i in list {
-        let (tab, on) = (TABS[i], i == page);
-        let lines = wrap(tr(tab.about()), Face::Body, TAB_SIZE, TABS_AT[1] - TABS_AT[0] - 30.0);
-        let bottom = top + 34.0 + lines.len() as f32 * TAB_ROW;
-        if on {
-            let at = [TABS_AT[0], top, TABS_AT[1], bottom];
-            p.items.push(Item::Slab { at, lean: [0.0; 2], paint: [(Ink::Accent, 0.55), (Ink::Accent, 0.0)] });
-            p.fill([at[0], at[1], at[0] + 4.0, at[3]], Ink::Accent);
-        }
-        let face = if on { Face::Strong } else { Face::Body };
-        p.text(TABS_AT[0] + 18.0, top + 16.0, tr(tab.name()), face, LABEL_SIZE, if on { Ink::White } else { Ink::Silver });
-        for (n, line) in lines.iter().enumerate() {
-            p.text(TABS_AT[0] + 18.0, top + 35.0 + n as f32 * TAB_ROW, line, Face::Body, TAB_SIZE, if on { Ink::Silver } else { Ink::Dim });
-        }
-        p.hot.push(([TABS_AT[0], top, TABS_AT[1], bottom], HIT_TAB + i as u32));
-        top = bottom + 8.0;
-    }
-}
-
-/// The background, and the sheet the text is on.
-fn ground(p: &mut Panel) {
-    let picture = overlay::pictured();
-    let lean = EDGE[0] - EDGE[1];
-    let sheet = |right: f32| ([0.0, HEADER, right, HEIGHT], [0.0, lean]);
-    if picture.is_none() {
-        // Plain and dark beside the sheet, with a breath of the colour and one large accent.
-        p.items.push(Item::Slab { at: [600.0, HEADER, WIDTH, HEIGHT], lean: [0.0; 2], paint: [(Ink::Accent, 0.0), (Ink::Accent, 0.22)] });
-        p.text(EDGE[1] + 34.0, 540.0, "刃", Face::Kanji, 190.0, Ink::Rgb([92, 26, 40]));
-    }
-    p.items.push(Item::Slab { at: [0.0, 0.0, WIDTH, HEADER], lean: [0.0; 2], paint: [(Ink::Shade(0), 0.94), (Ink::Shade(0), 0.7)] });
-    let (at, lean) = sheet(EDGE[1]);
-    p.items.push(Item::Slab { at, lean, paint: [(Ink::Shade(3), 0.96), (Ink::Shade(3), 0.92)] });
-    p.items.push(Item::Slab { at: [at[2], at[1], at[2] + 3.0, at[3]], lean: [lean[1]; 2], paint: [(Ink::Accent, 1.0); 2] });
-    // The artist's line, above the corner the signature is in.
-    if let Some(Some(credit)) = picture {
-        let room = WIDTH - EDGE[1] - 70.0;
-        let lines = credit.split(" · ").flat_map(|part| wrap(part, Face::Body, 13.0, room)).collect::<Vec<_>>();
-        for (i, line) in lines.iter().rev().enumerate() {
-            p.right(WIDTH - 14.0, 660.0 - i as f32 * 17.0, line, Face::Body, 13.0, Ink::Silver);
-        }
-    }
+    let category = |i: usize| page::Category { name: tr(TABS[i].name()), about: tr(TABS[i].about()), on: i == page, hit: HIT_TAB + i as u32 };
+    page::categories(p, list.into_iter().map(category));
 }
 
 /// The name with the cut through it, a newer release, and the two buttons.
 fn header(p: &mut Panel, s: &State) {
-    let y = HEADER / 2.0;
-    p.text(28.0, y, "LNX-XSP", Face::Name, 25.0, Ink::White);
-    let wide = measure("LNX-XSP", Face::Name, 25.0, 0.0);
-    p.items.push(Item::Cut { from: [14.0, y + 6.0], to: [44.0 + wide, y - 5.0], thick: 2.6, ink: Ink::Accent });
-    let after = 28.0 + wide + 22.0;
-    p.text(after, y + 1.0, overlay::LNX_VERSION, Face::Body, 15.0, Ink::Dim);
     let armed = s.menu.restart == Some(true);
-    let mut right = WIDTH - 24.0;
-    for (quit, asks, says, hit) in
-        [(true, "Click again to quit", "Quit game", HIT_QUIT), (false, "Click again to restart", "Restart now", HIT_RESTART)]
-    {
+    let buttons = [(true, "Click again to quit", "Quit game", HIT_QUIT), (false, "Click again to restart", "Restart now", HIT_RESTART)].map(|(quit, asks, says, hit)| {
         let on = s.menu.restart.is_some() && s.menu.quit == quit;
-        let text = tr(if on && armed { asks } else { says });
-        let left = right - measure(text, Face::Strong, 15.0, 0.0) - 44.0;
-        p.blade([left, 12.0, right, HEADER - 12.0], if on { Ink::Accent } else { Ink::Shade(28) });
-        p.middle((left + right) / 2.0, y, text, Face::Strong, 15.0, if on { Ink::OnAccent } else { Ink::Silver });
-        p.hot.push(([left, 8.0, right, HEADER - 8.0], hit));
-        right = left - 6.0;
-    }
+        page::Button { text: tr(if on && armed { asks } else { says }), on, hit }
+    });
     // LNX-xsp: a newer release on GitHub (launch.ps1 looks once a day and
     // passes it as LARP_LATEST_RELEASE; LARP_NO_UPDATE_CHECK=1 turns it off).
-    if let Some(latest) = newer_release() {
-        let from = after + 60.0;
-        let text = format!("{} {latest}  (GitHub > Releases)", tr("Update available:"));
-        p.text(from, y + 1.0, cut(&text, Face::Strong, 15.0, right - from - 10.0), Face::Strong, 15.0, Ink::Good);
-    }
-}
-
-/// Which part of a list longer than the panel is shown.
-fn scroll_mark(p: &mut Panel, top: usize, rows: usize) {
-    if rows <= VISIBLE {
-        return;
-    }
-    let tall = VISIBLE as f32 * ROW;
-    let at = |row: usize| LIST_FROM + tall * row as f32 / rows as f32;
-    p.fill([LIST[1] - 3.0, LIST_FROM, LIST[1], LIST_FROM + tall], Ink::Shade(16));
-    p.fill([LIST[1] - 3.0, at(top.min(rows - VISIBLE)), LIST[1], at((top + VISIBLE).min(rows))], Ink::Muted);
-}
-
-/// The row at `slot` of the list, with its label; its middle is returned.
-fn list_row(p: &mut Panel, slot: usize, index: usize, label: &str, selected: bool) -> f32 {
-    let top = LIST_FROM + slot as f32 * ROW;
-    let y = top + ROW / 2.0;
-    if selected {
-        let at = [LIST[0], top + 1.0, LIST[1] - 10.0, top + ROW - 1.0];
-        p.items.push(Item::Slab { at, lean: [0.0; 2], paint: [(Ink::Accent, 0.42), (Ink::Accent, 0.06)] });
-        p.fill([at[0], at[1], at[0] + 4.0, at[3]], Ink::Accent);
-    }
-    let (face, ink) = if selected { (Face::Strong, Ink::White) } else { (Face::Body, Ink::Silver) };
-    p.text(LABEL_AT, y, cut(label, face, LABEL_SIZE, VALUE[0] - LABEL_AT - 12.0), face, LABEL_SIZE, ink);
-    p.hot.push(([LIST[0], top, LIST[1], top + ROW], HIT_ROW + index as u32));
-    y
-}
-
-/// The value being changed on row `y`, on a blade between two marks that step it.
-fn changing(p: &mut Panel, y: f32, text: &str) {
-    let [left, right] = [VALUE[0] - 12.0, VALUE[1]];
-    let (top, bottom) = (y - 13.0, y + 13.0);
-    p.blade([left, top, right, bottom], Ink::Accent);
-    p.middle(left + 20.0, y, "<", Face::Strong, 18.0, Ink::OnAccent);
-    p.middle(right - 20.0, y, ">", Face::Strong, 18.0, Ink::OnAccent);
-    p.middle((left + right) / 2.0, y, cut(text, Face::Strong, LABEL_SIZE, right - left - 84.0), Face::Strong, LABEL_SIZE, Ink::OnAccent);
-    p.hot.push(([left, top, left + 44.0, bottom], HIT_LESS));
-    p.hot.push(([right - 44.0, top, right, bottom], HIT_MORE));
-}
-
-/// The lines under the list: the name of what is on the cursor, then its
-/// lines, each in its colour, and the keys at the foot.
-fn about(p: &mut Panel, name: &str, lines: &[(String, Ink)], hints: &str) {
-    p.text(LIST[0], ABOUT_FROM + 8.0, name, Face::Strong, LABEL_SIZE, Ink::White);
-    let mut y = ABOUT_FROM + 31.0;
-    for (text, ink) in lines {
-        for line in wrap(text, Face::Body, ABOUT_SIZE, ABOUT_WIDTH) {
-            if y < HEIGHT - 34.0 {
-                p.text(LIST[0], y, line, Face::Body, ABOUT_SIZE, *ink);
-            }
-            y += ABOUT_ROW;
-        }
-    }
-    // The keys: "Enter change     Esc close" as it comes, each pair apart.
-    let mut x = TABS_AT[0];
-    for pair in hints.split("     ") {
-        p.blade([x, HEIGHT - 23.0, x + 8.0, HEIGHT - 13.0], Ink::Accent);
-        p.text(x + 14.0, HEIGHT - 18.0, pair, Face::Body, 14.0, Ink::Dim);
-        x += 14.0 + measure(pair, Face::Body, 14.0, 0.0) + 24.0;
-    }
+    let newer = newer_release().map(|latest| format!("{} {latest}  (GitHub > Releases)", tr("Update available:")));
+    page::header(p, "LNX-XSP", overlay::LNX_VERSION, buttons, newer.as_deref());
 }
 
 const HINTS: &str = "Up/Down move     Left/Right category     Tab, LB/RB section     Enter change     F find     Esc close";
@@ -1089,7 +900,7 @@ fn options(p: &mut Panel, s: &State) {
     for (slot, (i, &o)) in list.iter().enumerate().skip(top).take(VISIBLE).enumerate() {
         let opt = &s.opts[o];
         let selected = i == at && s.menu.restart.is_none();
-        let y = list_row(p, slot, i, tr(opt.def.label), selected);
+        let y = list_row(p, slot, HIT_ROW + i as u32, tr(opt.def.label), selected);
         let room = VALUE[1] - VALUE[0] - 10.0;
         if let Some((text, _)) = &opt.env {
             p.text(VALUE[0], y, cut(text, Face::Strong, LABEL_SIZE, room), Face::Strong, LABEL_SIZE, Ink::Wait);
@@ -1097,7 +908,7 @@ fn options(p: &mut Panel, s: &State) {
             continue;
         }
         match s.menu.edit.filter(|_| selected) {
-            Some(e) => changing(p, y, &tr_value(&opt.text(pick(e)))),
+            Some(e) => page::changing(p, y, &tr_value(&opt.text(pick(e))), [HIT_LESS, HIT_MORE]),
             None => {
                 // What was chosen stands out from what is as it comes.
                 let (face, ink) = if opt.wanted.is_some() { (Face::Strong, Ink::White) } else { (Face::Body, Ink::Dim) };
@@ -1199,10 +1010,10 @@ fn keybinds(p: &mut Panel, s: &State) {
     for (slot, i) in (top..n).take(VISIBLE).enumerate() {
         let selected = i == at && s.menu.restart.is_none();
         let Some(&(name, label)) = mnk::ACTIONS.get(i) else {
-            list_row(p, slot, i, tr("Put the shipped keys back"), selected);
+            list_row(p, slot, HIT_ROW + i as u32, tr("Put the shipped keys back"), selected);
             continue;
         };
-        let y = list_row(p, slot, i, label, selected);
+        let y = list_row(p, slot, HIT_ROW + i as u32, label, selected);
         if s.menu.capture.is_some_and(|c| c.action == i && c.stage != Stage::Taken) {
             p.blade([VALUE[0] - 12.0, y - 13.0, VALUE[1], y + 13.0], Ink::Accent);
             p.middle((VALUE[0] - 12.0 + VALUE[1]) / 2.0, y, tr("press a key..."), Face::Strong, LABEL_SIZE, Ink::OnAccent);
@@ -1239,7 +1050,8 @@ mod tab_tests {
     use super::*;
     use crate::settings::file::{File, default_text};
     use larp_game::settings::{SETTINGS, setting_with_hdr_steps};
-    use larp_gpu::overlay::tr_in;
+    use larp_gpu::overlay::page::{ABOUT_ROWS, ABOUT_SIZE, ABOUT_WIDTH, EDGE, FIND, LABEL_AT, PLACE_SIZE, TABS_AT, TABS_FROM, TAB_ROW, TAB_SIZE};
+    use larp_gpu::overlay::{Item, measure, wrap, tr_in};
 
     fn menu(page: usize) -> State {
         let opt = |def| super::super::Opt { def, wanted: None, running: None, queued: None, title: None, env: None };

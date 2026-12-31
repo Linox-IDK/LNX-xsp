@@ -26,12 +26,18 @@ mod glass;
 mod lang;
 pub use lang::{LANGUAGES, tr, tr_in, tr_value};
 pub(crate) mod notice;
+pub mod page;
 pub mod perf;
 mod picture;
 pub use picture::Art;
 mod stand_in;
 pub use stand_in::StandIn;
+mod sheet;
 mod store;
+mod theme;
+pub(crate) use theme::Picture;
+pub use theme::pictured;
+use theme::{ACCENT, IMAGE, PICTURE, THEME, back, ground_of, picked, shade};
 mod wipe;
 pub use wipe::Wipe;
 
@@ -41,7 +47,7 @@ pub const RELEASE_VERSION: &str = "V4.5.2";
 pub const LNX_VERSION: &str = "2.2.0";
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 /// A place a panel is drawn at, each with a panel of its own: the middle
 /// of the output (the menu's, [`show`]), its top left corner
@@ -203,22 +209,6 @@ pub(crate) fn shown() -> bool {
     SHOWN.load(Ordering::Acquire)
 }
 
-/// The picked background, as an index into [`BACKGROUNDS`], and the menu's
-/// language (LNX-xsp).
-static THEME: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
-
-/// dark, black, navy, purple, green, red, gray.
-const BACKGROUNDS: [[u8; 3]; 7] =
-    [[11, 10, 14], [0, 0, 0], [10, 18, 40], [24, 12, 36], [10, 26, 18], [34, 10, 14], [36, 38, 42]];
-/// Crimson, the launcher's own: the colour of what is picked and what acts,
-/// in the menu, the compiling panel and F9 alike.
-const ACCENT: [u8; 3] = [198, 38, 62];
-
-/// The background choice that is the user's own picture.
-const PICTURE: usize = BACKGROUNDS.len();
-/// That picture, while it is the choice; read again each time it is chosen.
-static IMAGE: Mutex<Option<picture::Image>> = Mutex::new(None);
-
 /// Sets the background of every panel (`which` 0) or the menu's language (1).
 /// Choosing the picture in the menu opens a window to browse for it.
 pub fn set_theme(which: usize, index: usize) {
@@ -254,47 +244,6 @@ fn browse() {
     });
 }
 
-fn picked(which: usize) -> usize {
-    THEME[which].load(std::sync::atomic::Ordering::Relaxed)
-}
-
-/// The background, `by` steps lighter.
-fn shade(by: u8) -> [u8; 3] {
-    BACKGROUNDS.get(picked(0)).unwrap_or(&BACKGROUNDS[0]).map(|c| c.saturating_add(by))
-}
-
-/// What is behind a panel of `width` x `height` pixels: the background, or
-/// for a panel that takes it (`pictured`, or any where the picture names no
-/// artist, who could not be named on a small one) the user's picture,
-/// darkened.
-fn back(width: u32, height: u32, pictured: bool) -> Vec<[u8; 3]> {
-    let image = IMAGE.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(image) = image.as_ref().filter(|i| pictured || i.credit.is_none()) else {
-        return vec![shade(0); (width * height) as usize];
-    };
-    // The menu lays its own dark over it; the others have none.
-    let much = if pictured { 85 } else { 30 };
-    let dark = shade(0);
-    (0..width * height)
-        .map(|at| {
-            let under = image.fit(at % width, at / width, width, height);
-            // Low bits dropped: fewer colours for the HDR encoder to work out.
-            std::array::from_fn(|n| ((u16::from(under[n]) * much + u16::from(dark[n]) * (100 - much)) / 100) as u8 & 0xFC)
-        })
-        .collect()
-}
-
-/// What [`back`] and the inks are made from now: the pick and the picture.
-fn ground_of() -> (usize, Option<u64>) {
-    (picked(0), IMAGE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|i| i.number))
-}
-
-/// Whether the menu shows the user's picture, and the artist's line to show
-/// with it, if the picture came with one.
-pub fn pictured() -> Option<Option<String>> {
-    IMAGE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|i| i.credit.clone())
-}
-
 /// The scale a panel in the middle is drawn at: one for each 1080 rows of the
 /// output, less where it would not fit.
 fn middle_scale(panel: &Panel, width: u32, height: u32) -> f32 {
@@ -310,13 +259,6 @@ const BESIDE: f32 = 18.0;
 fn beside_scale(panel: &Panel, left: u32, scale: f32) -> Option<f32> {
     let room = (left as f32 / scale - 1.5 * BESIDE) / panel.width;
     (room >= 0.6).then_some(scale * room.min(1.0))
-}
-
-/// A panel drawn: `width` x `height` pixels, RGB, rows top to bottom.
-pub(crate) struct Picture {
-    pub(crate) width: u32,
-    pub(crate) height: u32,
-    pub(crate) pixels: Vec<[u8; 3]>,
 }
 
 /// How a back buffer's texel is laid out.
