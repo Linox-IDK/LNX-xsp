@@ -1000,6 +1000,7 @@ function welcome() {
 // ---- The window ----
 const scrollers = '.scroll, .rail, pre'
 function draw() {
+  document.querySelector('header .mark').textContent = S?.blood ? 'LNX-XSP (blood)' : 'LNX-XSP'
   const tops = new Map([...page.querySelectorAll(scrollers)].map(e => [e.className, e.scrollTop]))
   const of = () => page.querySelector('.pane')?.dataset.of
   const was = of()

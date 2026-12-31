@@ -242,6 +242,8 @@ struct State {
     categories: Vec<Category>,
     switches: Vec<Switch>,
     presets: Vec<Preset>,
+    /// Whether `lnx_blood.dll` is in use (the header says so).
+    blood: bool,
     keys: Vec<Action>,
     tunes: Vec<Tune>,
     /// The same as shipped, to go back to.
@@ -293,6 +295,7 @@ fn state() -> State {
         categories: Vec::new(),
         switches: Vec::new(),
         presets: presets::presets(&card),
+        blood: lnx_launcher::blood::on(),
         card,
         keys: Vec::new(),
         tunes: Vec::new(),
