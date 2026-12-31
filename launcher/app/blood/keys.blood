@@ -1,0 +1,368 @@
+namespace Launcher
+
+// bindings.ini: which keys press what on the pad. Read and written as the
+// game's own menu does: a line for each action, all else left as it is.
+
+// Name in the file, name here, and where it is listed.
+fn actions_table() -> Vec<str> {
+    [
+        "MoveUp|Forward, gas|Moving",
+        "MoveDown|Back, reverse|Moving",
+        "MoveLeft|Left|Moving",
+        "MoveRight|Right|Moving",
+        "A|A: sprint, confirm|Moving",
+        "X|X: jump|Moving",
+        "LS|Left stick click|Moving",
+        "Handbrake|Handbrake|Moving",
+        "RT|RT: shoot, accelerate|Acting",
+        "LT|LT: aim, brake|Acting",
+        "B|B: cancel|Acting",
+        "Y|Y: enter, exit|Acting",
+        "LB|LB: weapon wheel|Acting",
+        "RB|RB|Acting",
+        "RS|Right stick click|Acting",
+        "DpadUp|D-pad up|D-pad and menus",
+        "DpadDown|D-pad down|D-pad and menus",
+        "DpadLeft|D-pad left|D-pad and menus",
+        "DpadRight|D-pad right|D-pad and menus",
+        "View|View|D-pad and menus",
+        "Menu|Menu, pause|D-pad and menus",
+        "LookUp|Right stick up|Right stick on keys",
+        "LookDown|Right stick down|Right stick on keys",
+        "LookLeft|Right stick left|Right stick on keys",
+        "LookRight|Right stick right|Right stick on keys",
+    ]
+}
+
+// Name, label, what it does, the value with no line, and whether it is on or off.
+fn tunes_table() -> Vec<str> {
+    [
+        "Sensitivity|Mouse speed|Higher turns faster. 0.045 is the usual one.|0.045|0",
+        "NativeAim|The game's own mouse look|On: the mouse moves the camera directly. Off: it plays the right stick.|1|1",
+        "InvertY|Turn up and down around|Moving the mouse up looks down.|0|1",
+        "MenuMouse|Mouse in menus|A click in a menu presses A.|0|1",
+        "KeyboardDriving|Forward and back drive|In a car, boat or bike the forward and back keys are gas and brake.|1|1",
+    ]
+}
+
+// The names the game takes beside letters, digits and 0x codes.
+fn key_names() -> Vec<str> {
+    ["Mouse1", "Mouse2", "Mouse3", "Mouse4", "Mouse5", "WheelUp", "WheelDown", "Backspace", "Tab", "Enter", "Shift", "Ctrl", "Alt", "CapsLock", "Esc", "Space", "PageUp", "PageDown", "End", "Home", "Left", "Up", "Right", "Down", "Insert", "Delete", "Numpad0", "Numpad1", "Numpad2", "Numpad3", "Numpad4", "Numpad5", "Numpad6", "Numpad7", "Numpad8", "Numpad9", "Multiply", "Add", "Subtract", "Decimal", "Divide", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "LShift", "RShift", "LCtrl", "RCtrl", "LAlt", "RAlt", "Semicolon", "Equals", "Comma", "Minus", "Period", "Slash", "Tilde", "LBracket", "Backslash", "RBracket", "Quote"]
+}
+
+fn upper_hex(n: u64) -> str {
+    let digits = "0123456789ABCDEF"
+    let high = digits[n / 16..n / 16 + 1].clone()
+    let low = digits[n % 16..n % 16 + 1].clone()
+    "0x$high$low"
+}
+
+// A key's name in the game's spelling; empty if it does not know it.
+pub fn key_name(given: str) -> str {
+    let name = trim_all(given)
+    if name.len() == 1 {
+        if is_digit(name.byte(0)) || is_letter(name.byte(0)) {
+            return std.text.ascii_upper_str(name)
+        }
+    }
+    if name.starts_with("0x") || name.starts_with("0X") {
+        let first: u64 = 2
+        if name.len() > 2 && name.byte(2) == '+' {
+            first = 3
+        }
+        if first >= name.len() {
+            return ""
+        }
+        let n: u64 = 0
+        for i in first..name.len() {
+            let .Some(d) = hex(name.byte(i)) else {
+                return ""
+            }
+            n = n * 16 + d
+            if n > 255 {
+                return ""
+            }
+        }
+        return if n >= 1 && n < 255 { upper_hex(n) } else { "" }
+    }
+    let wanted = lower(name)
+    for known in key_names() {
+        if lower(known) == wanted {
+            return known.clone()
+        }
+    }
+    ""
+}
+
+// The value of a line for `name`, after a `=`; empty if the line is another's.
+fn value_of(line: str, name: str) -> str {
+    let pieces = line.split("#")
+    let head = pieces[0].clone()
+    let sign = head.find("=") catch {
+        std.NotFound { .. } => return ""
+    }
+    if lower(trim_all(head[0..sign].clone())) != lower(name) {
+        return ""
+    }
+    let value = trim_all(head[sign + 1..head.len()].clone())
+    "=$value"
+}
+
+// The keys of a list of names; nothing if one of them is not known.
+fn key_list(value: str) -> Option<Vec<str>> {
+    let out: Vec<str> = []
+    for piece in value.split(",") {
+        let known = key_name(piece)
+        if known.len() == 0 {
+            return .None
+        }
+        out.push(known)
+    }
+    .Some(out)
+}
+
+fn keys_of(text: str, name: str) -> Vec<str> {
+    let all: Vec<str> = []
+    for line in lines_of(text) {
+        let found = value_of(line, name)
+        if found.len() == 0 {
+            continue
+        }
+        // As the game does: a line with one bad key counts for nothing.
+        if key_list(found[1..found.len()].clone()) is .Some(these) {
+            for one in these {
+                // The same key twice in a row is one.
+                if all.len() == 0 || all[all.len() - 1] != one {
+                    all.push(one.clone())
+                }
+            }
+        }
+    }
+    all
+}
+
+// Every action: name, label, group, and its keys with a comma between.
+pub fn actions(text: str) -> str {
+    let out: str = ""
+    for row in actions_table() {
+        let parts = row.split("|")
+        let name = parts[0].clone()
+        let label = parts[1].clone()
+        let group = parts[2].clone()
+        let keys = keys_of(text, name)
+        if name == "Handbrake" && keys.len() == 0 {
+            keys.push("Space")
+        }
+        let list = std.text.join(keys, ",")
+        if out.len() > 0 {
+            out.push(RECORD)
+        }
+        out.push("$name${FIELD}$label${FIELD}$group${FIELD}$list")
+    }
+    out
+}
+
+// A number above 0 and no larger than 10, as a player writes one.
+fn usable_number(v: str) -> bool {
+    let at: u64 = 0
+    if at < v.len() && v.byte(at) == '+' {
+        at += 1
+    }
+    let digits: u64 = 0
+    while at < v.len() && is_digit(v.byte(at)) {
+        at += 1
+        digits += 1
+    }
+    if at < v.len() && v.byte(at) == '.' {
+        at += 1
+        while at < v.len() && is_digit(v.byte(at)) {
+            at += 1
+            digits += 1
+        }
+    }
+    if digits == 0 {
+        return false
+    }
+    if at < v.len() && (v.byte(at) == 'e' || v.byte(at) == 'E') {
+        at += 1
+        if at < v.len() && (v.byte(at) == '+' || v.byte(at) == '-') {
+            at += 1
+        }
+        let power: u64 = 0
+        while at < v.len() && is_digit(v.byte(at)) {
+            at += 1
+            power += 1
+        }
+        if power == 0 {
+            return false
+        }
+    }
+    if at != v.len() {
+        return false
+    }
+    let n = std.num.parse_f64(v) catch {
+        std.Malformed { .. } => return false
+    }
+    n > 0.0 && n <= 10.0
+}
+
+// A tune's value in the spelling written, after a `=`; empty if the game does
+// not take it.
+fn tuned(is_flag: bool, given: str) -> str {
+    let v = trim_all(given)
+    if is_flag {
+        let word = lower(v)
+        if word == "1" || word == "on" || word == "true" || word == "yes" {
+            return "=1"
+        }
+        if word == "0" || word == "off" || word == "false" || word == "no" {
+            return "=0"
+        }
+        return ""
+    }
+    if usable_number(v) { "=$v" } else { "" }
+}
+
+// Every tune: name, label, what it does, its value, and on-or-off (1 or 0).
+pub fn tunes(text: str) -> str {
+    let out: str = ""
+    for row in tunes_table() {
+        let parts = row.split("|")
+        let name = parts[0].clone()
+        let label = parts[1].clone()
+        let about = parts[2].clone()
+        let value = parts[3].clone()
+        let flag = parts[4].clone()
+        for line in lines_of(text) {
+            let found = value_of(line, name)
+            if found.len() == 0 {
+                continue
+            }
+            let taken = tuned(flag == "1", found[1..found.len()].clone())
+            if taken.len() > 0 {
+                value = taken[1..taken.len()].clone()
+            }
+        }
+        if out.len() > 0 {
+            out.push(RECORD)
+        }
+        out.push("$name${FIELD}$label${FIELD}$about${FIELD}$value${FIELD}$flag")
+    }
+    out
+}
+
+fn answer_of(ok: bool, first: str, second: str) -> str {
+    let mark: str = if ok { "ok" } else { "no" }
+    "$mark${FIELD}$first${FIELD}$second"
+}
+
+// A change as it will be written ("ok", the name, the value; empty: no key),
+// or why not ("no", the reason).
+pub fn check_binding(key: str, value: str) -> str {
+    let wanted = lower(key)
+    for row in tunes_table() {
+        let parts = row.split("|")
+        if lower(parts[0]) != wanted {
+            continue
+        }
+        let taken = tuned(parts[4] == "1", value)
+        if taken.len() == 0 {
+            let label = parts[1].clone()
+            return answer_of(false, "$label: \"$value\" is not a value it takes", "")
+        }
+        return answer_of(true, parts[0], taken[1..taken.len()].clone())
+    }
+    // Two more the game's file may have, which are not listed here.
+    let name: str = ""
+    for row in actions_table() {
+        let parts = row.split("|")
+        if name.len() == 0 && lower(parts[0]) == wanted {
+            name = parts[0].clone()
+        }
+    }
+    if name.len() == 0 && wanted == "sprint" {
+        name = "Sprint"
+    }
+    if name.len() == 0 {
+        return answer_of(false, "there is no key binding $key", "")
+    }
+    if trim_all(value).len() == 0 {
+        return answer_of(true, name, "")
+    }
+    let out: Vec<str> = []
+    for piece in value.split(",") {
+        let known = key_name(piece)
+        if known.len() == 0 {
+            let shown = trim_all(piece)
+            return answer_of(false, "$name: the game does not know the key $shown", "")
+        }
+        out.push(known)
+    }
+    answer_of(true, name, std.text.join(out, ", "))
+}
+
+// `text` with one change in, in place of the name's first line; that line's
+// comment stays. `name` and `new` are as `check_binding` gave them.
+fn set_one(lines: Vec<str>, name: str, new: str) -> Vec<str> {
+    let first: u64 = lines.len()
+    for i in 0..lines.len() {
+        if value_of(lines[i], name).len() > 0 {
+            first = i
+            break
+        }
+    }
+    let comment: str = ""
+    if first < lines.len() {
+        let line = lines[first].clone()
+        let at = line.find("#") catch {
+            std.NotFound { .. } => line.len()
+        }
+        if at < line.len() {
+            let rest = line[at..line.len()].clone()
+            comment = " $rest"
+        }
+    }
+    let written = "$name = $new$comment"
+    let out: Vec<str> = []
+    for i in 0..lines.len() {
+        if value_of(lines[i], name).len() == 0 {
+            out.push(lines[i].clone())
+        } else if i == first && new.len() > 0 {
+            out.push(written.clone())
+        }
+    }
+    if new.len() > 0 && first == lines.len() {
+        out.push(written)
+    }
+    out
+}
+
+// `changes`: the names and values in turn. "ok" and the new text, or "no" and
+// why not.
+pub fn set_bindings(text: str, changes: str) -> str {
+    let lines = lines_of(text)
+    let list: Vec<str> = []
+    if changes.len() > 0 {
+        list = fields(changes)
+    }
+    let at: u64 = 0
+    while at + 1 < list.len() {
+        let checked = check_binding(list[at], list[at + 1])
+        let parts = fields(checked)
+        if parts[0] != "ok" {
+            return checked
+        }
+        lines = set_one(lines.clone(), parts[1], parts[2])
+        at += 2
+    }
+    answer_of(true, joined(lines), "")
+}
+
+test "key names" {
+    assert key_name(" space ") == "Space"
+    assert key_name("a") == "A"
+    assert key_name("0x0d") == "0x0D"
+    assert key_name("Banana") == ""
+    assert usable_number("0.05")
+    assert !usable_number("11")
+}

@@ -1,0 +1,193 @@
+namespace Launcher
+
+// extra-env.txt: one switch a line, a commented-out line being a switch that
+// is off, and the comment lines right above a switch being its note.
+
+fn trim_start_all(text: str) -> str {
+    let out = text.clone()
+    let marks = spaces()
+    let again = true
+    while again {
+        again = false
+        for i in 0..marks.len() {
+            if out.starts_with(marks[i]) {
+                out = out[marks[i].len()..out.len()].clone()
+                again = true
+            }
+        }
+    }
+    out
+}
+
+fn without_hashes(text: str) -> str {
+    let out = text.clone()
+    while out.starts_with("#") {
+        out = out[1..out.len()].clone()
+    }
+    out
+}
+
+fn has_space(text: str) -> bool {
+    let marks = spaces()
+    for i in 0..marks.len() {
+        if text.contains(marks[i]) {
+            return true
+        }
+    }
+    false
+}
+
+// A switch's name and value as launch.ps1 takes them from a line.
+fn switch_line(line: str) -> Option<Vec<str>> {
+    let sign = line.find("=") catch {
+        std.NotFound { .. } => return .None
+    }
+    let name = trim_all(line[0..sign].clone())
+    if !is_switch(name) {
+        return .None
+    }
+    let parts: Vec<str> = []
+    parts.push(name)
+    parts.push(trim_all(line[sign + 1..line.len()].clone()))
+    .Some(parts)
+}
+
+// The same of a line that is commented out. A comment that only talks about
+// a switch has more than one word after the sign.
+fn switch_off_line(line: str) -> Option<Vec<str>> {
+    let text = trim_start_all(line)
+    if !text.starts_with("#") {
+        return .None
+    }
+    let .Some(parts) = switch_line(without_hashes(text)) else {
+        return .None
+    }
+    if parts[1].len() == 0 || has_space(parts[1]) {
+        return .None
+    }
+    .Some(parts)
+}
+
+// Every switch in the file's order, the ones off too: name, value, on (1 or
+// 0) and note.
+pub fn switches(text: str) -> str {
+    let names: Vec<str> = []
+    let values: Vec<str> = []
+    let ons: Vec<u64> = []
+    let notes: Vec<str> = []
+    let note: Vec<str> = []
+    for line in lines_of(text) {
+        let on: u64 = 1
+        let hit = switch_line(line)
+        if hit.is_none() {
+            on = 0
+            hit = switch_off_line(line)
+        }
+        if hit is .Some(parts) {
+            let words = std.text.join(note, " ")
+            let at: u64 = names.len()
+            for i in 0..names.len() {
+                if names[i] == parts[0] {
+                    at = i
+                    break
+                }
+            }
+            if at == names.len() {
+                names.push(parts[0].clone())
+                values.push(parts[1].clone())
+                ons.push(on)
+                notes.push(words)
+            } else if on == 1 || ons[at] == 0 {
+                // The last line in force counts; one off only while no other is there.
+                values[at] = parts[1].clone()
+                ons[at] = on
+                if words.len() > 0 {
+                    notes[at] = words
+                }
+            }
+            note.clear()
+        } else {
+            let start = trim_start_all(line)
+            if start.starts_with("#") {
+                note.push(trim_all(start[1..start.len()].clone()))
+            } else {
+                note.clear()
+            }
+        }
+    }
+    let out: str = ""
+    for i in 0..names.len() {
+        if i > 0 {
+            out.push(RECORD)
+        }
+        let name = names[i].clone()
+        let value = values[i].clone()
+        let on = ons[i]
+        let words = notes[i].clone()
+        out.push("$name${FIELD}$value${FIELD}$on${FIELD}$words")
+    }
+    out
+}
+
+// The active value of a switch; empty if none.
+pub fn switch_value(text: str, name: str) -> str {
+    let found: str = ""
+    for line in lines_of(text) {
+        if switch_line(line) is .Some(parts) {
+            if parts[0] == name {
+                found = parts[1].clone()
+            }
+        }
+    }
+    found
+}
+
+fn is_line_of(line: str, name: str) -> bool {
+    if switch_line(line) is .Some(parts) {
+        parts[0] == name
+    } else {
+        false
+    }
+}
+
+// `text` with the switch on at `value`, or (`on` false) commented out.
+pub fn set_switch(text: str, name: str, on: bool, value: str) -> str {
+    let lines = lines_of(text)
+    if !on {
+        for i in 0..lines.len() {
+            if is_line_of(lines[i], name) {
+                let line = lines[i].clone()
+                lines[i] = "#$line"
+            }
+        }
+        return joined(lines)
+    }
+    let at: u64 = lines.len()
+    for i in 0..lines.len() {
+        if is_line_of(lines[i], name) {
+            at = i
+        }
+    }
+    if at == lines.len() {
+        for i in 0..lines.len() {
+            if switch_off_line(lines[i]) is .Some(parts) {
+                if parts[0] == name {
+                    at = i
+                }
+            }
+        }
+    }
+    let new = "$name=$value"
+    if at < lines.len() {
+        lines[at] = new
+    } else {
+        lines.push(new)
+    }
+    joined(lines)
+}
+
+test "switch lines" {
+    assert switch_value("LNX_A=1\nLNX_A=2\n", "LNX_A") == "2"
+    assert set_switch("#LNX_A=1\n", "LNX_A", true, "0") == "LNX_A=0\n"
+    assert set_switch("LNX_A=1\n", "LNX_A", false, "") == "#LNX_A=1\n"
+}

@@ -15,6 +15,11 @@ fn pair(line: &str) -> Option<(&str, &str)> {
 }
 
 pub fn export(settings: &str, bindings: &str) -> String {
+    // Blood says (`blood/`); the Rust below without the DLL.
+    crate::blood::export_settings(settings, bindings).unwrap_or_else(|| export_in_rust(settings, bindings))
+}
+
+pub(crate) fn export_in_rust(settings: &str, bindings: &str) -> String {
     let mut out = String::from("; settings to share: open them in the launcher, Help & tools > Share settings\n[larp-settings]\nformat = larp-settings\nversion = 1\n\n[settings]\n");
     for (k, v) in settings.lines().filter_map(pair).filter(|(k, v)| !EXCLUDED.contains(k) && *v != "default") {
         out += &format!("{k} = {v}\n");

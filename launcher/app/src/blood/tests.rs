@@ -213,3 +213,59 @@ fn option_files_as_rust_says() {
         assert_eq!(super::is_switch(&name), Some(is_switch_in_rust(&name)), "{name:?}");
     }
 }
+
+#[test]
+#[ignore = "needs LNX_BLOOD_DLL"]
+fn switch_files_as_rust_says() {
+    use crate::docs::*;
+    assert!(on(), "no DLL");
+    let pieces = ["LNX_", "LARP_", "A", "B", "=", "=", "#", "#", " ", "\t", "\n", "\n", "\n", "\r", "1", "0", "é", "\u{a0}", "word", "-"];
+    let names = ["LNX_A", "LARP_B", "LNX_1", "LNX_", "x"];
+    let mut dice = Dice(8);
+    for _ in 0..100_000 {
+        let text = dice.text(&pieces, 16);
+        let name = names[dice.roll(names.len() as u64) as usize];
+        let value = (dice.roll(3) > 0).then(|| dice.text(&["1", " ", "x", "#"], 2));
+        assert_eq!(super::switches(&text), Some(switches_in_rust(&text)), "{text:?}");
+        assert_eq!(super::switch(&text, name), Some(switch_in_rust(&text, name)), "{text:?} {name}");
+        assert_eq!(super::set_switch(&text, name, value.as_deref()), Some(set_switch_in_rust(&text, name, value.as_deref())), "{text:?} {name} {value:?}");
+    }
+}
+
+#[test]
+#[ignore = "needs LNX_BLOOD_DLL"]
+fn key_bindings_as_rust_says() {
+    use crate::keys::*;
+    use crate::model::Change;
+    assert!(on(), "no DLL");
+    let words = ["A", "a", "MoveUp", "handbrake", "Sprint", "LS", "Sensitivity", "InvertY", "MenuMouse", "Space", "shift", "0x", "0X", "1", "0", "0d", "FF", "+", ".", "e", "-", "on", "Off", " ", ",", "=", "=", "#", "\n", "\n", "é", "Banana", "5", "Mouse1"];
+    let names = ["A", "a", "MoveUp", "Handbrake", "sprint", "Sensitivity", "sensitivity", "InvertY", "NativeAim", "nope", ""];
+    let mut dice = Dice(9);
+    for _ in 0..60_000 {
+        let text = dice.text(&words, 16);
+        let one = dice.text(&words, 4);
+        assert_eq!(super::key(&one), Some(key_in_rust(&one)), "{one:?}");
+        let change = |d: &mut Dice| Change { key: names[d.roll(names.len() as u64) as usize].into(), value: d.text(&words, 3) };
+        let c = change(&mut dice);
+        assert_eq!(super::check_binding(&c), Some(check_in_rust(&c)), "{c:?}");
+        let changes: Vec<Change> = (0..dice.roll(4)).map(|_| change(&mut dice)).collect();
+        assert_eq!(super::set_bindings(&text, &changes), Some(set_in_rust(&text, &changes)), "{text:?} {changes:?}");
+        assert_eq!(super::actions(&text), Some(actions_in_rust(&text)), "{text:?}");
+        assert_eq!(super::tunes(&text), Some(tunes_in_rust(&text)), "{text:?}");
+    }
+}
+
+#[test]
+#[ignore = "needs LNX_BLOOD_DLL"]
+fn sharing_and_updates_as_rust_says() {
+    assert!(on(), "no DLL");
+    let pieces = ["A", "B", "resolution", "default", "dlss_mfg_unlock", "=", "=", " ", "\t", "#", ";", "[", "]", "\n", "\n", "\n", "\r\n", "\u{feff}", "é", "\u{a0}", "1", "_", "-"];
+    let mut dice = Dice(10);
+    for _ in 0..100_000 {
+        let (a, b, c) = (dice.text(&pieces, 14), dice.text(&pieces, 10), dice.text(&pieces, 14));
+        assert_eq!(export_settings(&a, &b), Some(crate::share::export_in_rust(&a, &b)), "{a:?} {b:?}");
+        let rust = crate::update::merge_in_rust(a.as_bytes(), &b, c.as_bytes());
+        assert_eq!(crate::update::merge(a.as_bytes(), &b, c.as_bytes()), rust, "{a:?} {b:?} {c:?}");
+        assert!(added_settings(&a, &b, &c).is_some());
+    }
+}

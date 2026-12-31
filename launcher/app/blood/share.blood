@@ -1,0 +1,138 @@
+namespace Launcher
+
+// Settings and keys as one file to hand on, and what an update adds to the
+// files a player edits.
+
+// A line's key and value, or nothing.
+fn pair(line: str) -> Option<Vec<str>> {
+    let head = line[0..comment_at(line)].clone()
+    let sign = head.find("=") catch {
+        std.NotFound { .. } => return .None
+    }
+    let key = trim_all(head[0..sign].clone())
+    if key.len() == 0 || key.starts_with("[") {
+        return .None
+    }
+    let parts: Vec<str> = []
+    parts.push(key)
+    parts.push(trim_all(head[sign + 1..head.len()].clone()))
+    .Some(parts)
+}
+
+// Never shared: the screen's size, and switches for one card.
+fn excluded(key: str) -> bool {
+    key == "resolution" || key == "dlss_mfg_unlock" || key == "mfg_unlocker"
+}
+
+pub fn export_settings(settings: str, bindings: str) -> str {
+    let out: str = "; settings to share: open them in the launcher, Help & tools > Share settings\n[larp-settings]\nformat = larp-settings\nversion = 1\n\n[settings]\n"
+    for line in lines_of(settings) {
+        if pair(line) is .Some(parts) {
+            let key = parts[0].clone()
+            let value = parts[1].clone()
+            if !excluded(key) && value != "default" {
+                out.push("$key = $value\n")
+            }
+        }
+    }
+    out.push("\n[bindings]\n")
+    for line in lines_of(bindings) {
+        if pair(line) is .Some(parts) {
+            let key = parts[0].clone()
+            let value = parts[1].clone()
+            out.push("$key = $value\n")
+        }
+    }
+    out
+}
+
+fn without_marks(text: str) -> str {
+    let out = text.clone()
+    while out.starts_with("#") || out.starts_with(";") {
+        out = out[1..out.len()].clone()
+    }
+    out
+}
+
+// A `NAME=value` line's name, a commented-out one's too, and whether it is in
+// effect (1 or 0).
+fn setting(line: str) -> Option<Vec<str>> {
+    let text = line.clone()
+    while text.starts_with("\u{feff}") {
+        text = text["\u{feff}".len()..text.len()].clone()
+    }
+    text = trim_all(text)
+    let bare = trim_start_all(without_marks(text))
+    let sign = bare.find("=") catch {
+        std.NotFound { .. } => return .None
+    }
+    let name = trim_end_all(bare[0..sign].clone())
+    if name.len() == 0 {
+        return .None
+    }
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        if !is_digit(b) && !is_letter(b) && b != '_' {
+            return .None
+        }
+    }
+    let parts: Vec<str> = []
+    parts.push(name)
+    let in_effect: str = if bare.len() == text.len() { "1" } else { "0" }
+    parts.push(in_effect)
+    .Some(parts)
+}
+
+// What to put at the end of the player's file `mine`: the settings `new` adds
+// since `shipped`, each with its note. A line the player changed or deleted
+// stays as they left it.
+pub fn added_settings(mine: str, shipped: str, new: str) -> str {
+    let known: Vec<str> = []
+    for line in lines_of(mine) {
+        if setting(line) is .Some(parts) {
+            known.push(parts[0].clone())
+        }
+    }
+    for line in lines_of(shipped) {
+        if setting(line) is .Some(parts) {
+            known.push(parts[0].clone())
+        }
+    }
+    let end: str = if mine.contains("\r\n") { "\r\n" } else { "\n" }
+    let add: str = ""
+    let note: Vec<str> = []
+    for line in lines_of(new) {
+        let found = setting(line)
+        let in_effect = false
+        if found is .Some(parts) {
+            in_effect = parts[1] == "1"
+        }
+        if in_effect {
+            if found is .Some(parts) {
+                if !known.contains(parts[0]) {
+                    add.push(end)
+                    for l in note {
+                        add.push(l)
+                        add.push(end)
+                    }
+                    add.push(line)
+                    add.push(end)
+                }
+            }
+            note.clear()
+        } else {
+            let start = trim_start_all(line)
+            if start.starts_with("#") || start.starts_with(";") {
+                note.push(line.clone())
+            } else {
+                note.clear()
+            }
+        }
+    }
+    add
+}
+
+test "sharing" {
+    assert export_settings("a = 1 ; x\nresolution = 1x1\nb = default\n", "").ends_with("[settings]\na = 1\n\n[bindings]\n")
+    assert added_settings("A=1\n", "A=1\n", "A=1\n# n\nB=2\n") == "\n# n\nB=2\n"
+}

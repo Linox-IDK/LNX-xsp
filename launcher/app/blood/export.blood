@@ -125,3 +125,53 @@ pub fn export_set_option(of: [u8], key: [u8], value: [u8], mut out: [u8]) -> u64
 pub fn export_is_switch(name: [u8]) -> u64 {
     yes(is_switch(text(name)))
 }
+
+@export("lnx_switches")
+pub fn export_switches(of: [u8], mut out: [u8]) -> u64 {
+    give(switches(text(of)), mut out)
+}
+
+@export("lnx_switch_value")
+pub fn export_switch_value(of: [u8], name: [u8], mut out: [u8]) -> u64 {
+    give(switch_value(text(of), text(name)), mut out)
+}
+
+@export("lnx_set_switch")
+pub fn export_set_switch(of: [u8], name: [u8], on: u64, value: [u8], mut out: [u8]) -> u64 {
+    give(set_switch(text(of), text(name), on != 0, text(value)), mut out)
+}
+
+@export("lnx_key_name")
+pub fn export_key_name(name: [u8], mut out: [u8]) -> u64 {
+    give(key_name(text(name)), mut out)
+}
+
+@export("lnx_actions")
+pub fn export_actions(of: [u8], mut out: [u8]) -> u64 {
+    give(actions(text(of)), mut out)
+}
+
+@export("lnx_tunes")
+pub fn export_tunes(of: [u8], mut out: [u8]) -> u64 {
+    give(tunes(text(of)), mut out)
+}
+
+@export("lnx_check_binding")
+pub fn export_check_binding(key: [u8], value: [u8], mut out: [u8]) -> u64 {
+    give(check_binding(text(key), text(value)), mut out)
+}
+
+@export("lnx_set_bindings")
+pub fn export_set_bindings(of: [u8], changes: [u8], mut out: [u8]) -> u64 {
+    give(set_bindings(text(of), text(changes)), mut out)
+}
+
+@export("lnx_export_settings")
+pub fn export_export_settings(settings: [u8], bindings: [u8], mut out: [u8]) -> u64 {
+    give(export_settings(text(settings), text(bindings)), mut out)
+}
+
+@export("lnx_added_settings")
+pub fn export_added_settings(mine: [u8], shipped: [u8], new: [u8], mut out: [u8]) -> u64 {
+    give(added_settings(text(mine), text(shipped), text(new)), mut out)
+}

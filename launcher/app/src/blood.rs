@@ -4,6 +4,9 @@
 //! `LNX_BLOOD=0`: the DLL is not loaded.
 
 use crate::card::Family;
+use crate::docs::Switch;
+use crate::keys::{Action, Tune};
+use crate::model::Change;
 use crate::crash::Reason;
 use crate::pcinfo::Facts;
 use crate::warn::{Level, Pc, Warning};
@@ -56,6 +59,16 @@ exports! {
     option: fn(*const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
     set_option: fn(*const u8, usize, *const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
     is_switch: fn(*const u8, usize) -> u64;
+    switches: fn(*const u8, usize, *mut u8, usize) -> u64;
+    switch_value: fn(*const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
+    set_switch: fn(*const u8, usize, *const u8, usize, u64, *const u8, usize, *mut u8, usize) -> u64;
+    key_name: fn(*const u8, usize, *mut u8, usize) -> u64;
+    actions: fn(*const u8, usize, *mut u8, usize) -> u64;
+    tunes: fn(*const u8, usize, *mut u8, usize) -> u64;
+    check_binding: fn(*const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
+    set_bindings: fn(*const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
+    export_settings: fn(*const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
+    added_settings: fn(*const u8, usize, *const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
 }
 
 #[cfg(windows)]
@@ -367,6 +380,106 @@ pub fn set_option(text: &str, key: &str, value: &str) -> Option<String> {
 pub fn is_switch(name: &str) -> Option<bool> {
     // SAFETY: a text with its length, only read.
     call(|b| unsafe { (b.is_switch)(name.as_ptr(), name.len()) != 0 })
+}
+
+/// The records of an answer, each with its fields.
+fn records(out: &str) -> impl Iterator<Item = Vec<&str>> {
+    out.split(RECORD).filter(|r| !r.is_empty()).map(|r| r.split(FIELD).collect())
+}
+
+pub fn switches(text: &str) -> Option<Vec<Switch>> {
+    // SAFETY: a text with its length, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.switches)(text.as_ptr(), text.len(), p, n) })?;
+    records(&out)
+        .map(|f| match f[..] {
+            [name, value, on, note] => Some(Switch { name: name.into(), value: value.into(), on: on == "1", note: note.into() }),
+            _ => None,
+        })
+        .collect()
+}
+
+pub fn switch(text: &str, name: &str) -> Option<Option<String>> {
+    // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.switch_value)(text.as_ptr(), text.len(), name.as_ptr(), name.len(), p, n) })?;
+    Some((!out.is_empty()).then_some(out))
+}
+
+pub fn set_switch(text: &str, name: &str, value: Option<&str>) -> Option<String> {
+    let (on, value) = (u64::from(value.is_some()), value.unwrap_or_default());
+    // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.set_switch)(text.as_ptr(), text.len(), name.as_ptr(), name.len(), on, value.as_ptr(), value.len(), p, n) })?;
+    (!out.is_empty()).then_some(out)
+}
+
+pub fn key(name: &str) -> Option<Option<String>> {
+    // SAFETY: a text with its length, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.key_name)(name.as_ptr(), name.len(), p, n) })?;
+    Some((!out.is_empty()).then_some(out))
+}
+
+pub fn actions(text: &str) -> Option<Vec<Action>> {
+    // SAFETY: a text with its length, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.actions)(text.as_ptr(), text.len(), p, n) })?;
+    let all = records(&out)
+        .map(|f| match f[..] {
+            [name, label, group, keys] => Some(Action {
+                name: keep(name),
+                label: keep(label),
+                group: keep(group),
+                keys: keys.split(',').filter(|k| !k.is_empty()).map(str::to_owned).collect(),
+            }),
+            _ => None,
+        })
+        .collect::<Option<Vec<_>>>()?;
+    (!all.is_empty()).then_some(all)
+}
+
+pub fn tunes(text: &str) -> Option<Vec<Tune>> {
+    // SAFETY: a text with its length, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.tunes)(text.as_ptr(), text.len(), p, n) })?;
+    let all = records(&out)
+        .map(|f| match f[..] {
+            [name, label, about, value, flag] => Some(Tune { name: keep(name), label: keep(label), about: keep(about), value: value.into(), flag: flag == "1" }),
+            _ => None,
+        })
+        .collect::<Option<Vec<_>>>()?;
+    (!all.is_empty()).then_some(all)
+}
+
+pub fn check_binding(change: &Change) -> Option<Result<(String, String), String>> {
+    let (k, v) = (&change.key, &change.value);
+    // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.check_binding)(k.as_ptr(), k.len(), v.as_ptr(), v.len(), p, n) })?;
+    let mut parts = out.splitn(3, FIELD);
+    match (parts.next()?, parts.next()?, parts.next()?) {
+        ("ok", name, value) => Some(Ok((name.into(), value.into()))),
+        ("no", why, _) => Some(Err(why.into())),
+        _ => None,
+    }
+}
+
+pub fn set_bindings(text: &str, changes: &[Change]) -> Option<Result<String, String>> {
+    let list = pack(&changes.iter().flat_map(|c| [c.key.clone(), c.value.clone()]).collect::<Vec<_>>());
+    // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.set_bindings)(text.as_ptr(), text.len(), list.as_ptr(), list.len(), p, n) })?;
+    let (mark, rest) = out.split_once(FIELD)?;
+    match mark {
+        // The new text is everything up to the last field, which is empty.
+        "ok" => Some(Ok(rest.rsplit_once(FIELD)?.0.to_owned())),
+        "no" => Some(Err(rest.split(FIELD).next()?.to_owned())),
+        _ => None,
+    }
+}
+
+pub fn export_settings(settings: &str, bindings: &str) -> Option<String> {
+    // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.export_settings)(settings.as_ptr(), settings.len(), bindings.as_ptr(), bindings.len(), p, n) })?;
+    (!out.is_empty()).then_some(out)
+}
+
+pub fn added_settings(mine: &str, shipped: &str, new: &str) -> Option<String> {
+    // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
+    answer(|b, p, n| unsafe { (b.added_settings)(mine.as_ptr(), mine.len(), shipped.as_ptr(), shipped.len(), new.as_ptr(), new.len(), p, n) })
 }
 
 #[cfg(test)]

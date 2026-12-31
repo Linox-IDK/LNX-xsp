@@ -78,6 +78,11 @@ pub const NAMES: &[(&str, u8)] = &[
 
 /// A key's name in the game's spelling; `None` if it does not know it.
 pub fn key(name: &str) -> Option<String> {
+    // Blood says (`blood/`); the Rust below without the DLL.
+    crate::blood::key(name).unwrap_or_else(|| key_in_rust(name))
+}
+
+pub(crate) fn key_in_rust(name: &str) -> Option<String> {
     let name = name.trim();
     if name.len() == 1 && name.as_bytes()[0].is_ascii_alphanumeric() {
         return Some(name.to_ascii_uppercase());
@@ -107,6 +112,11 @@ fn keys(text: &str, name: &str) -> Vec<String> {
 }
 
 pub fn actions(text: &str) -> Vec<Action> {
+    // Blood says (`blood/`); the Rust below without the DLL.
+    crate::blood::actions(text).unwrap_or_else(|| actions_in_rust(text))
+}
+
+pub(crate) fn actions_in_rust(text: &str) -> Vec<Action> {
     ACTIONS
         .iter()
         .map(|&(name, label, group)| {
@@ -137,6 +147,11 @@ fn tuned(is_flag: bool, v: &str) -> Option<String> {
 }
 
 pub fn tunes(text: &str) -> Vec<Tune> {
+    // Blood says (`blood/`); the Rust below without the DLL.
+    crate::blood::tunes(text).unwrap_or_else(|| tunes_in_rust(text))
+}
+
+pub(crate) fn tunes_in_rust(text: &str) -> Vec<Tune> {
     TUNES
         .iter()
         .map(|&(name, label, about, usual, is_flag)| {
@@ -148,6 +163,11 @@ pub fn tunes(text: &str) -> Vec<Tune> {
 
 /// A change as it will be written, or why not. Empty: no key.
 pub fn check(c: &Change) -> Result<(String, String), String> {
+    // Blood says (`blood/`); the Rust below without the DLL.
+    crate::blood::check_binding(c).unwrap_or_else(|| check_in_rust(c))
+}
+
+pub(crate) fn check_in_rust(c: &Change) -> Result<(String, String), String> {
     if let Some(&(name, label, _, _, is_flag)) = TUNES.iter().find(|t| t.0.eq_ignore_ascii_case(&c.key)) {
         let v = tuned(is_flag, &c.value).ok_or_else(|| format!("{label}: \"{}\" is not a value it takes", c.value))?;
         return Ok((name.into(), v));
@@ -165,6 +185,11 @@ pub fn check(c: &Change) -> Result<(String, String), String> {
 /// `text` (its lines ending in \n) with the changes in, each in place of its
 /// first line; a line's comment stays.
 pub fn set(text: &str, changes: &[Change]) -> Result<String, String> {
+    // Blood says (`blood/`); the Rust below without the DLL.
+    crate::blood::set_bindings(text, changes).unwrap_or_else(|| set_in_rust(text, changes))
+}
+
+pub(crate) fn set_in_rust(text: &str, changes: &[Change]) -> Result<String, String> {
     let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
     for c in changes {
         let (name, new) = check(c)?;

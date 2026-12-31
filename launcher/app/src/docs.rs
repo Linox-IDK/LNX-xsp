@@ -123,6 +123,11 @@ pub struct Switch {
 
 /// The switches of extra-env.txt in their order, the ones commented out too.
 pub fn switches(text: &str) -> Vec<Switch> {
+    // Blood says (`blood/`); the Rust below without the DLL.
+    crate::blood::switches(text).unwrap_or_else(|| switches_in_rust(text))
+}
+
+pub(crate) fn switches_in_rust(text: &str) -> Vec<Switch> {
     let mut all: Vec<Switch> = Vec::new();
     let mut note: Vec<&str> = Vec::new();
     for line in text.lines() {
@@ -156,11 +161,21 @@ pub fn switches(text: &str) -> Vec<Switch> {
 
 /// The active value of a switch.
 pub fn switch(text: &str, name: &str) -> Option<String> {
+    // Blood says (`blood/`); the Rust below without the DLL.
+    crate::blood::switch(text, name).unwrap_or_else(|| switch_in_rust(text, name))
+}
+
+pub(crate) fn switch_in_rust(text: &str, name: &str) -> Option<String> {
     text.lines().filter_map(switch_line).filter(|(n, _)| *n == name).last().map(|(_, v)| v.to_owned()).filter(|v| !v.is_empty())
 }
 
 /// `text` with the switch on at `value`, or (`None`) commented out.
 pub fn set_switch(text: &str, name: &str, value: Option<&str>) -> String {
+    // Blood says (`blood/`); the Rust below without the DLL.
+    crate::blood::set_switch(text, name, value).unwrap_or_else(|| set_switch_in_rust(text, name, value))
+}
+
+pub(crate) fn set_switch_in_rust(text: &str, name: &str, value: Option<&str>) -> String {
     let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
     let ours = |l: &String| switch_line(l).is_some_and(|(n, _)| n == name);
     let Some(value) = value else {

@@ -83,6 +83,27 @@ fn setting(line: &str) -> Option<(&str, bool)> {
 /// The player's file, with the settings `new` adds since `shipped`, each with
 /// its note. A line the player changed or deleted stays as they left it.
 pub fn merge(theirs: &[u8], shipped: &str, new: &[u8]) -> Vec<u8> {
+    let (mine, latest) = (String::from_utf8_lossy(theirs), String::from_utf8_lossy(new));
+    // Blood says what is added (`blood/share.blood`); the Rust below without the DLL.
+    match crate::blood::added_settings(&mine, shipped, &latest) {
+        Some(add) => with_added(theirs, &mine, &add),
+        None => merge_in_rust(theirs, shipped, new),
+    }
+}
+
+/// The player's bytes as they are, with `add` after them on a line of its own.
+fn with_added(theirs: &[u8], mine: &str, add: &str) -> Vec<u8> {
+    let mut out = theirs.to_vec();
+    if !add.is_empty() {
+        if !out.ends_with(b"\n") {
+            out.extend_from_slice(if mine.contains("\r\n") { b"\r\n" } else { b"\n" });
+        }
+        out.extend_from_slice(add.as_bytes());
+    }
+    out
+}
+
+pub(crate) fn merge_in_rust(theirs: &[u8], shipped: &str, new: &[u8]) -> Vec<u8> {
     let (mine, new) = (String::from_utf8_lossy(theirs), String::from_utf8_lossy(new));
     let known: std::collections::HashSet<&str> = mine.lines().chain(shipped.lines()).filter_map(setting).map(|s| s.0).collect();
     let end = if mine.contains("\r\n") { "\r\n" } else { "\n" };
