@@ -21,6 +21,9 @@ What could not be established is [listed at the end](#not-established), not gues
 | larp / LarpCity | larpcity and contributors | GPL-3.0-or-later | `larpcity/larp` |
 | VODKA | skuza-oss and contributors | GPL-3.0-or-later | `skuza-oss/vodka` |
 | Vodka Continued | ClemEsBot1 and contributors | GPL-3.0-or-later | `codefloe.com/ClemEsBot1/vodka-continued` |
+| Mandy | MandyFR and contributors | GPL-3.0-or-later | `MandyFR/mandy` |
+| Darner | trustno1-coder (TrustNo1) and contributors | GPL-3.0-or-later | `TrustNo1/Darner` |
+| Hustler | CoinTosser | GPL-3.0-or-later | `skodar/CoinTosser` |
 | Suspect | DKSus17 and contributors; the parts used here come from Coroq and others, named below | GPL-3.0-or-later | `DKSus17/suspect` |
 | larp-more-better (LMB, LarpMoreBetter) | larp-more-better, on larp-frontier by CuddlyBlanket | GPL-3.0-or-later | `larp-more-better/larp-more-better` |
 | VIctory Bogdy | victory-bogdy | **GPL-3.0-only** | `victory-bogdy/victory-bogdy` |
@@ -36,6 +39,24 @@ VIctory Bogdy is offered under version 3 of the GPL only. Code taken from it (th
 version 3 only here too, and so is a program built with it, whatever "or later" other files say.
 
 ## Taken
+
+### The second engine (`native/`, `LNX_NATIVE=1`)
+
+- **Mandy** `14598e8` (GPL-3.0-or-later): the whole of `native/`, with names changed and what is said in its
+  [README](../native/README.md); and the way it is started (`apps/larp/src/native.rs`), changed so that it has folders of its own.
+- Mandy made it from **Darner** `b71ed859` by trustno1-coder, and that from **Hustler** by CoinTosser, **larp** by CNF and
+  **LarpCity**, and **VODKA** by skuza. In it are also parts of **Tequila**, **PengVIn**, **larp-more-better** and
+  **VI-Ultrawide** (MIT), the forms of script functions as ScriptHook by modpapi has them (CC BY 4.0), and others. Who did what is in its
+  [notice](../native/NOTICE.md) and in Mandy's own [credits](../native/CREDITS.md). Its trainer, online play and Lua mods, and with them
+  the parts of others in those, are not here.
+- Its libraries (libopus, libdeflate, mimalloc, fast-bcpack and more):
+  [their licences](../native/THIRD-PARTY-NOTICES.txt).
+- Added to it from our own engine, with the same sources as there (the tables below): less bloom (VI-Patch by ZiZc3, and Darner), full-size sun shadows
+  (DarlingLucia), the Sticky Keys shortcuts (Coroq, by way of Suspect) and Anti-Lag 2 (AMD's header, MIT). The shared saves are ours (`apps/larp/src/shared_saves.rs`).
+
+### Discord status (`LNX_DISCORD_RPC`)
+
+Ours: what is shown is by Linox, and the way to Discord follows an earlier script of theirs. The messages are those of Discord's public RPC.
 
 ### Frame warp (`frame_warp`, `LNX_FRAME_WARP`)
 

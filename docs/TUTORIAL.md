@@ -63,6 +63,19 @@ Windows packages can choose their own folders. Use the paths printed by the laun
 
 When no launcher overrides them, the Windows defaults are `%APPDATA%\GimzzyLarp\data` for saves and settings and `%LOCALAPPDATA%\larp\cache` for the cache. Saves that earlier builds left in `%LOCALAPPDATA%\larp\data` are copied to the new folder on the first start, if it does not exist yet. Packages can override them with `LARP_DATA_DIR` and `LARP_CACHE_DIR`.
 
+## Discord status
+
+When you start the game from the launcher (the one in Blood) and the Discord app runs on your PC, your Discord profile shows LNX-xsp, the
+line "Playing on LNX-legacy" or "Playing on LNX-native", and how long you have played. It goes away when the game ends.
+
+LNX-xsp gives this to the Discord app on your PC, and to nothing else: the ID of our Discord application, that line, the time the game
+started, and the process number of the small program that sends it (Discord asks for one). No name, setting, save or place in the game is sent.
+Discord then shows it to whoever may see your activity there. What Discord answers is not kept.
+
+To switch it off: launcher, Play, Discord, Off, then Save, or the line `LNX_DISCORD_RPC=0` in `bin\extra-env.txt`. During a game it takes up to five
+seconds. Without Discord nothing happens. The sender is the launcher's own program without a window; it looks every five seconds what
+runs, and ends with the game.
+
 ## Update without losing your progress
 
 1. Close the game and back up the active title data folder, including its saves and `settings.ini`. Back up your active `bindings.ini` and your custom menu background files separately if you use them.

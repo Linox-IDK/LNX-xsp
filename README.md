@@ -12,17 +12,17 @@
 
 ## Launcher preview
 
-The launcher in LNX-xsp 2.1.0.
+The new launcher, the one written in Blood.
 
 ![The LNX-XSP launcher](docs/launcher-preview.png)
-
-<sub>Artwork: Feint ([@FeintHeart721](https://x.com/FeintHeart721), pixiv artwork 122596516). Permission requested; it is not covered by this project's licence.</sub>
 
 
 LNX-xsp runs your own copy of a supported Xbox Series title (build 1.0.2.1) on Windows. It is Gimzzy Larp V4.5.2 with fixes ported from other larp-based projects (Vodka, LarpCity, MiniXS), each behind its own switch so it can be turned off. It was tested on an NVIDIA RTX 5060 Ti 8 GB with a 6-core Ryzen.
 
 > [!WARNING]
 > LNX-xsp is made by **Linox** (GitHub: Linox-IDK, Discord: reubeuparterre). Anyone else who says they made or own this port is lying. The only official downloads are on this GitHub page.
+
+There are two engines to choose from in the new launcher (or with a line in `bin\extra-env.txt`): **LNX-legacy**, our own and the usual one, and **LNX-native**, a second one to try (experimental, off by default). See [the second engine](docs/native-engine.md).
 
 The previous LNX-xsp code (the VIctory-based one) is kept on the [`deprecated`](https://github.com/Linox-IDK/LNX-xsp/tree/deprecated) branch.
 
@@ -226,6 +226,11 @@ The F10 settings are listed in [`crates/larp-game/src/settings.rs`](crates/larp-
 For help with setup, settings or a problem, join the [Discord server](https://discord.gg/sogatech).
 
 For a bug report, use **Help & tools, Report a problem** in the launcher, save the zip and [open an issue](https://github.com/Linox-IDK/LNX-xsp/issues). Say what you were doing and how often it happens. The ZIP has your settings and switches, and the log opens with the build, processor and memory. Review it for private paths first.
+
+## What is written in what
+
+- **[Blood](https://github.com/anomalyco/blood):** the launcher in the picture: its window and pages, the settings and presets for each engine, and the Discord status. A small file in C talks to Windows for it; there is no Rust in it. The older launcher is still here too: a web page in a Rust program, with most of its decisions in Blood.
+- **Rust:** both engines, LNX-legacy and LNX-native: the graphics and the game layer, the F9 and F10 panels in the game, and the saves they share. The programs for the graphics card are in HLSL.
 
 ## Build from source
 
