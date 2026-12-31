@@ -1,0 +1,12 @@
+[package]
+name = "options-table"
+description = "Writes the game's options down for the Blood window (../table.blood)."
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[workspace]
+
+[dependencies]
+larp-game = { path = "../../../../crates/larp-game" }

@@ -1,0 +1,477 @@
+namespace launcher_ui
+
+// The window around its pages: what is behind them, the head, and what comes
+// over them.
+
+const HEAD: f32 = 46.0
+
+fn draw(s: State, mut v: ui.View<Msg>) {
+    let size = v.vp()
+    let ground = v.style(ui.Style { bg: .Some(rgb(INK)), clip_children: true })
+    v.stack("root", ui.Box { w: .Fill, h: .Fill, style: ground }) { mut v =>
+        v.key(.Escape, ui.Mods {}, Msg.Shut)
+        v.key(ui.KeyIn.Char { ch: 's' }, ui.Mods { cmd: true }, Msg.Save)
+        v.key(ui.KeyIn.Char { ch: 'f' }, ui.Mods { cmd: true }, Msg.FocusFind)
+        v.key(.Left, ui.Mods { opt: true }, Msg.Back)
+        let there = s.loaded && s.at.root.len() > 0
+        let wide = there && (s.page != PLAY || s.find.len() > 0)
+        behind(s, mut v, size, wide)
+        v.col("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            head(s, mut v, size, there)
+            let main = if !there { "welcome" } else if s.find.len() > 0 { "find" } else { tab_of(s.page) }
+            v.col("main:$main", ui.Box { w: .Fill, h: .Fill, style: fade(mut v) }) { mut v =>
+                if s.loaded {
+                    match main {
+                        "welcome" => welcome(s, mut v)
+                        "find" => results_page(s, mut v)
+                        "play" => play_page(s, mut v)
+                        "mods" => mods_page(s, mut v)
+                        "help" => help_page(s, mut v)
+                        _ => settings_page(s, mut v)
+                    }
+                }
+            }
+        }
+        links(mut v)
+        if s.art.is_some() && s.at.credit.len() > 0 {
+            v.col("credit", ui.Box { w: .Fill, h: .Fill, justify: .End, align: .End, pad: pads(0.0, 0.0, size.w * 0.085, 9.0) }) { mut v => words(mut v, "t", s.at.credit, 11.0, BODY, SILVER) }
+        }
+        if s.slash { slash(s, mut v, size) }
+        if changes(s) > 0 && there { pending_bar(s, mut v) }
+        if s.moving { job_box(s, mut v) }
+        if s.open.len() > 0 { menu(s, mut v, size) }
+        over(s, mut v, size)
+        if s.toast.len() > 0 { toast_box(s, mut v) }
+    }
+}
+
+fn behind(s: State, mut v: ui.View<Msg>, size: ui.Size, wide: bool) {
+    if s.art is .Some(p) {
+        // From the bottom right corner, where a picture carries its signature.
+        let by = std.num.max<f32>(size.w / p.w.to_f32(), size.h / p.h.to_f32())
+        let w = p.w.to_f32() * by
+        let h = p.h.to_f32() * by
+        v.col("art", ui.Box { w: .Fill, h: .Fill, justify: .End, align: .End }) { mut v => v.image("i", ui.Size.new(w, h), p.id) }
+        v.decorative()
+        v.canvas_static("shade", size) { mut c =>
+            if wide {
+                shade(mut c, 0.0, size.w * 0.6, size.h, tint(0x070609, 0.97), tint(0x070609, 0.94))
+                shade(mut c, size.w * 0.6, size.w, size.h, tint(0x070609, 0.94), tint(0x070609, 0.4))
+            } else {
+                shade(mut c, 0.0, size.w * 0.24, size.h, tint(0x070609, 0.97), tint(0x070609, 0.92))
+                shade(mut c, size.w * 0.24, size.w * 0.46, size.h, tint(0x070609, 0.92), tint(0x070609, 0.0))
+            }
+        }
+        v.decorative()
+        return
+    }
+    v.canvas_static("ground", size) { mut c =>
+        // A red glow at the lower right, and one thin cut.
+        let cx = size.w * 0.88
+        let cy = size.h * 0.78
+        let r = std.f32.hypot(size.w, size.h) * 0.42
+        let hot = tint(RED, 0.17)
+        let none = tint(RED, 0.0)
+        for i in 0..40 {
+            let a0 = i.to_f32() / 40.0 * 6.2831853
+            let a1 = (i + 1).to_f32() / 40.0 * 6.2831853
+            c.tri(pt(cx, cy), pt(cx + std.f32.cos(a0) * r, cy + std.f32.sin(a0) * r), pt(cx + std.f32.cos(a1) * r, cy + std.f32.sin(a1) * r), hot, none, none, 0u32)
+        }
+        let x = size.w * 0.72
+        let lean = size.h * 0.134
+        c.line(pt(x + lean, 0.0), pt(x - lean, size.h), ui.canvas.StrokeStyle { width: 1.6, ink: tint(RED, 0.33) })
+    }
+    v.decorative()
+}
+
+fn shade(mut c: ui.canvas.Ctx, x0: f32, x1: f32, h: f32, left: ui.Color, right: ui.Color) {
+    c.tri(pt(x0, 0.0), pt(x1, 0.0), pt(x1, h), left, right, right, 0u32)
+    c.tri(pt(x0, 0.0), pt(x1, h), pt(x0, h), left, right, left, 0u32)
+}
+
+fn finder_width(size: ui.Size) -> f32 { std.num.clamp<f32>(size.w * 0.24, 200.0, 300.0) }
+
+fn head(s: State, mut v: ui.View<Msg>, size: ui.Size, there: bool) {
+    let narrow = size.w <= 1120.0
+    v.row("head", ui.Box { h: fixed(HEAD), align: .Center, pad: pads(28.0, 0.0, 156.0, 0.0) }) { mut v =>
+        let st = v.style(ui.Style { color: .Some(rgb(WHITE)), font: ui.Font { face: HEAVY, size_pt: 15.0, explicit_face: true, letter_spacing: 1.8 } })
+        v.text("mark", "LNX-XSP (blood)", st)
+        v.spacer("s0", fixed(std.num.clamp<f32>(size.w * 0.014, 10.0, 22.0)), fixed(1.0))
+        if there {
+            back_button(mut v, s.been.len() > 0 || s.find.len() > 0)
+            let here = if s.find.len() > 0 { "" } else { tab_of(s.page) }
+            let side = std.num.clamp<f32>(size.w * 0.017, 14.0, 26.0)
+            v.row("tabs", ui.Box { w: .Hug, h: fixed(HEAD), gap: 2.0 }) { mut v =>
+                slanted_tab(mut v, "play", "抜", "Play", here == "play", false, HEAD, 8.0, side, narrow, Msg.Go { page: PLAY })
+                slanted_tab(mut v, "settings", "刃", "Settings", here == "settings", false, HEAD, 8.0, side, narrow, Msg.Go { page: of(s.left, "settings") ?? MOST })
+                slanted_tab(mut v, "mods", "改", "Mods", here == "mods", false, HEAD, 8.0, side, narrow, Msg.Go { page: MODS })
+                slanted_tab(mut v, "help", "助", "Help & tools", here == "help", false, HEAD, 8.0, side, narrow, Msg.Go { page: of(s.left, "help") ?? "Guide" })
+            }
+            v.space()
+            finder(s, mut v, finder_width(size), narrow)
+        }
+    }
+}
+
+fn back_button(mut v: ui.View<Msg>, on: bool) {
+    let w: f32 = 72.0
+    v.stack("back", ui.Box { w: fixed(w), h: fixed(HEAD) }) { mut v =>
+        let id = v.scope_id().child("b")
+        let hot = on && v.is_hovered(id)
+        let mark = if on { rgb(BRIGHT) } else { tint(MUTED, 0.55) }
+        v.canvas_static("c", ui.Size.new(20.0, HEAD)) { mut c =>
+            let st = ui.canvas.StrokeStyle { width: 2.0, ink: mark }
+            c.line(pt(15.0, 17.5), pt(9.5, 23.0), st)
+            c.line(pt(9.5, 23.0), pt(15.0, 28.5), st)
+        }
+        v.decorative()
+        v.row("t", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: pads(23.0, 0.0, 0.0, 0.0) }) { mut v => words(mut v, "w", "Back", 14.0, BODY, if !on { 0x4a4650 } else if hot { 0xffffff } else { SILVER }) }
+        v.decorative()
+        if on {
+            let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), pad: ui.Insets.zero() })
+            v.button_box("b", "", .Fill, .Fill, st, Msg.Back)
+            v.describe_label("Back")
+        }
+    }
+}
+
+fn finder(s: State, mut v: ui.View<Msg>, w: f32, narrow: bool) {
+    let ground = v.style(ui.Style { bg: .Some(tint(INK, 0.8)) })
+    v.stack("finder", ui.Box { w: fixed(w), h: fixed(30.0), style: ground }) { mut v =>
+        v.col("f", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            let st = v.style(ui.Style {
+                color: .Some(rgb(if s.find.len() > 0 { WHITE } else { DIM })), font: ui.Font { face: BODY, size_pt: 14.0, explicit_face: true }, pad: pads(12.0, 4.0, 8.0, 4.0), caret_ink: .Some(rgb(WHITE)),
+                bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(rgb(0x16131a)),
+            })
+            v.field("find", "Find a setting or a tool", s.find, ui.FieldSpec { w: .Fill, h: fixed(28.0), style: st }, { move text => Msg.Find { text: text } })
+            line(mut v, "u", 2.0, if s.find.len() > 0 { BRIGHT } else { MUTED })
+        }
+        if s.find.len() == 0 && !narrow {
+            v.row("hint", ui.Box { w: .Fill, h: fixed(28.0), justify: .End, align: .Center, pad: pads(0.0, 0.0, 8.0, 0.0) }) { mut v => words(mut v, "k", "Ctrl F", 11.0, BODY, DIM) }
+            v.decorative()
+        } else if s.find.len() > 0 {
+            v.row("clear", ui.Box { w: .Fill, h: fixed(28.0), justify: .End, align: .Center }) { mut v =>
+                let st = v.style(clear_style(15.0, BODY, SILVER, 0xffffff, ui.Insets.xy(8.0, 3.0)))
+                v.button_box("x", "×", .Hug, .Hug, st, Msg.Find { text: "" })
+                v.describe_label("Clear the search")
+            }
+        }
+    }
+}
+
+// Just under the window's three buttons, and as wide as they are.
+fn links(mut v: ui.View<Msg>) {
+    v.row("links", ui.Box { w: .Fill, h: .Hug, justify: .End, pad: pads(0.0, HEAD, 0.0, 0.0) }) { mut v =>
+        web_link(mut v, "site", "Website", "The LNX-xsp website")
+        web_link(mut v, "kofi", "Ko-fi", "Support LNX-xsp on Ko-fi")
+    }
+}
+
+fn web_link(mut v: ui.View<Msg>, which: str, label: str, about: str) {
+    v.stack(which, ui.Box { w: fixed(69.0), h: fixed(28.0) }) { mut v =>
+        let id = v.scope_id().child("b")
+        let hot = v.is_hovered(id)
+        let ink = if hot { 0xffffff } else { SILVER }
+        let st = v.style(ui.Style { bg: .Some(if hot { rgb(0x1c1a20) } else { tint(INK, 0.8) }), border_w: 1.0, border: .Some(if hot { rgb(BRIGHT) } else { tint(0xffffff, 0.13) }) })
+        v.row("in", ui.Box { w: .Fill, h: .Fill, justify: .Center, align: .Center, gap: 4.0, style: st }) { mut v =>
+            v.canvas_static("i", ui.Size.new(15.0, 15.0)) { mut c =>
+                let line_ = ui.canvas.StrokeStyle { width: 1.1, ink: rgb(ink) }
+                if which == "site" {
+                    c.arc(pt(7.5, 7.5), 5.7, 0.0, 6.2831853, line_)
+                    c.line(pt(1.8, 7.5), pt(13.2, 7.5), line_)
+                    c.quad_bezier(pt(7.5, 1.8), pt(12.2, 7.5), pt(7.5, 13.2), line_)
+                    c.quad_bezier(pt(7.5, 1.8), pt(2.8, 7.5), pt(7.5, 13.2), line_)
+                } else {
+                    c.line(pt(1.8, 4.0), pt(10.4, 4.0), line_)
+                    c.line(pt(1.8, 4.0), pt(1.8, 8.4), line_)
+                    c.line(pt(10.4, 4.0), pt(10.4, 8.4), line_)
+                    c.quad_bezier(pt(1.8, 8.4), pt(1.9, 11.4), pt(5.0, 11.4), line_)
+                    c.quad_bezier(pt(10.4, 8.4), pt(10.3, 11.4), pt(7.2, 11.4), line_)
+                    c.line(pt(5.0, 11.4), pt(7.2, 11.4), line_)
+                    c.quad_bezier(pt(10.4, 5.0), pt(13.8, 5.2), pt(10.4, 8.8), line_)
+                    diamond(mut c, 6.1, 7.6, 2.2, rgb(BRIGHT))
+                }
+            }
+            words(mut v, "t", label, 12.0, HALF, ink)
+        }
+        v.decorative()
+        let over = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), pad: ui.Insets.zero() })
+        v.button_box("b", "", .Fill, .Fill, over, Msg.Page { what: which.clone() })
+        v.describe_label(about)
+    }
+}
+
+fn pending_bar(s: State, mut v: ui.View<Msg>) {
+    let n = changes(s)
+    let text = "${many(n, "change")} not saved"
+    let f = font(14.0, BODY)
+    let w = std.f32.ceil(v.measure_text(text, f)) + std.f32.ceil(v.measure_text("Discard", f)) + std.f32.ceil(v.measure_text("Save changes", font(14.0, BOLD))) + 28.0 + 70.0 + 28.0 + 34.0 + 66.0
+    let h: f32 = 64.0
+    v.col("bar", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
+        v.stack("box", ui.Box { w: fixed(w), h: fixed(h) }) { mut v =>
+            v.canvas_static("s", ui.Size.new(w, h)) { mut c =>
+                four(mut c, pt(0.0, 0.0), pt(w, 0.0), pt(w - 40.0, h), pt(0.0, h), rgb(0x16131a), rgb(0x16131a))
+                four(mut c, pt(0.0, 0.0), pt(w, 0.0), pt(w - 1.2, 2.0), pt(0.0, 2.0), rgb(RED), rgb(RED))
+            }
+            v.decorative()
+            v.row("in", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 14.0, pad: pads(28.0, 2.0, 0.0, 0.0) }) { mut v =>
+                words(mut v, "n", text, 14.0, BODY, SILVER)
+                v.describe_live_polite()
+                plain(mut v, "undo", "Discard", Msg.Undo)
+                blade(mut v, "save", "Save changes", Msg.Save, true)
+            }
+        }
+    }
+}
+
+fn job_box(s: State, mut v: ui.View<Msg>) {
+    let part = if s.move_total > 0 { s.move_done.to_f32() / s.move_total.to_f32() } else { 0.0 }
+    v.row("job", ui.Box { w: .Fill, h: .Hug, justify: .End, pad: pads(0.0, 54.0, 164.0, 0.0) }) { mut v =>
+        let st = v.style(ui.Style { bg: .Some(rgb(0x16131a)) })
+        v.row("in", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 14.0, pad: pads(0.0, 0.0, 16.0, 0.0), style: st }) { mut v =>
+            let red = v.style(ui.Style { bg: .Some(rgb(RED)) })
+            v.rect("m", ui.Box { style: red, w: fixed(3.0), h: fixed(39.0) })
+            words(mut v, "t", if s.move_step == 2 { "Removing the old files" } else { "Copying and checking the shader cache: ${std.f32.floor(part * 100.0).to_u64()}%" }, 14.0, BODY, SILVER)
+            v.describe_live_polite()
+            v.canvas_static("p", ui.Size.new(170.0, 5.0)) { mut c =>
+                four(mut c, pt(0.0, 0.0), pt(170.0, 0.0), pt(170.0, 5.0), pt(0.0, 5.0), rgb(0x3a3442), rgb(0x3a3442))
+                four(mut c, pt(0.0, 0.0), pt(170.0 * part, 0.0), pt(170.0 * part, 5.0), pt(0.0, 5.0), rgb(BRIGHT), rgb(BRIGHT))
+            }
+            if s.move_step != 2 { link(mut v, "stop", "Stop", 14.0, Msg.StopMove) }
+        }
+    }
+}
+
+fn toast_box(s: State, mut v: ui.View<Msg>) {
+    v.col("toast", ui.Box { w: .Fill, h: .Fill, justify: .End, pad: pads(28.0, 0.0, 0.0, 74.0) }) { mut v =>
+        let st = v.style(ui.Style { bg: .Some(rgb(0x16131a)), border_w: 1.0, border: .Some(rgb(LINE)), fade_enter: true, enter_dy: 8.0 })
+        v.row("t${s.toast_n}", ui.Box { w: .Hug, h: .Hug, max_w: 560.0, style: st }) { mut v =>
+            let mark = v.style(ui.Style { bg: .Some(rgb(if s.toast_bad { BRIGHT } else { SILVER })) })
+            v.rect("m", ui.Box { style: mark, w: fixed(3.0), h: .Fill })
+            v.col("in", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets.xy(18.0, 10.0) }) { mut v => words(mut v, "t", s.toast, 14.0, BODY, SILVER) }
+        }
+        v.describe_live_polite()
+    }
+}
+
+// The blade that goes across when another page comes.
+fn slash(s: State, mut v: ui.View<Msg>, size: ui.Size) {
+    v.canvas("slash", size) { mut c, time =>
+        let now = time.millis()
+        let from = s.slash_from.to_f64() / 1000000.0
+        let p = if s.slash_from == 0 { 0.0 } else { std.num.clamp<f32>(((now - from) / 240.0).to_f32(), 0.0, 1.0) }
+        let q = 1.0 - p
+        let ease = 1.0 - q * q * q
+        let edge = size.w * 0.09
+        let till = size.w * (if size.w <= 1120.0 { 0.88 } else { 0.8 })
+        let along = if s.slash_forward { ease } else { 1.0 - ease }
+        let x = along * (till + 26.0) - 26.0
+        let h = size.h
+        if p < 1.0 {
+            let foot = x - edge
+            let a: f32 = if s.slash_forward { 0.0 } else { 26.0 }
+            let b: f32 = 26.0 - a
+            c.tri(pt(x + a, HEAD), pt(x + b, HEAD), pt(foot + a, h), tint(0x3a0e18, 0.1), rgb(RED), tint(0x3a0e18, 0.1), 0u32)
+            c.tri(pt(x + b, HEAD), pt(foot + b, h), pt(foot + a, h), rgb(RED), rgb(RED), tint(0x3a0e18, 0.1), 0u32)
+            c.line(pt(x + b, HEAD), pt(foot + b, h), ui.canvas.StrokeStyle { width: 3.0, ink: rgb(BRIGHT) })
+            c.line(pt(x + b, HEAD), pt(foot + b, h), ui.canvas.StrokeStyle { width: 1.0, ink: rgb(0xffffff) })
+        }
+    }
+    v.decorative()
+}
+
+// ---- A list that is open ----
+
+struct Item { label: str, msg: Msg, here: bool }
+
+fn menu_items(s: State) -> Vec<Item> {
+    let out: Vec<Item> = []
+    if s.open == "size" {
+        for z in SIZES { out.push(Item { label: size_label(s, z), msg: Msg.Size { size: z.clone() }, here: z == s.at.launch.size }) }
+    } else if s.open == "log" {
+        for n in s.log_names { out.push(Item { label: run_name(n), msg: Msg.LogPick { name: n.clone() }, here: n == s.log_name }) }
+    } else if s.open.starts_with("row:") {
+        let key = s.open[4..s.open.len()].clone()
+        if row_at(s, key) is .Some(i) {
+            let now = value_of(s, s.at.rows[i])
+            if s.at.rows[i].has_def { out.push(Item { label: "Default", msg: Msg.Set { key: key.clone(), value: "default" }, here: now == "default" }) }
+            for c in s.at.rows[i].choices { out.push(Item { label: nice(c), msg: Msg.Set { key: key.clone(), value: c.clone() }, here: now == c }) }
+        }
+    } else if s.open.starts_with("mod:") {
+        let key = s.open[4..s.open.len()].clone()
+        for f in s.at.features {
+            if f.preset != key { continue }
+            let now = mod_now(s, f)
+            for c in f.values { out.push(Item { label: c.value.clone(), msg: Msg.Mod { name: key.clone(), value: c.key.clone() }, here: c.key == now }) }
+        }
+    }
+    out
+}
+
+fn menu_id(ix: u64) -> ui.Id { ui.key("root").child("menu").child("at").child("line").child("list").index(ix).child("b") }
+
+fn menu(s: State, mut v: ui.View<Msg>, size: ui.Size) {
+    let .Some(at) = s.open_at else { return }
+    let all = menu_items(s)
+    let line_h: f32 = 30.0
+    let want = all.len().to_f32() * line_h + 2.0
+    let under = size.h - (at.y + at.h) - 12.0
+    let above = at.y - 12.0
+    let up = under < std.num.min<f32>(want, 180.0) && above > under
+    let h = std.num.min<f32>(want, std.num.max<f32>(if up { above } else { under }, 60.0))
+    let y = if up { at.y - h } else { at.y + at.h }
+    let widest = at.w
+    for i in all { widest = std.num.max<f32>(widest, v.measure_text(i.label, font(14.0, BODY)) + 28.0) }
+    let x = std.num.min<f32>(at.x, size.w - widest - 4.0)
+    let st = v.style(ui.Style { overlay: true, blocks_input: true })
+    v.stack("menu", ui.Box { w: .Fill, h: .Fill, style: st }) { mut v =>
+        let none = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
+        v.rect("away", ui.Box { style: none, w: .Fill, h: .Fill })
+        v.on_click(Msg.Shut)
+        v.decorative()
+        v.key(.Escape, ui.Mods {}, Msg.Shut)
+        v.key(.Down, ui.Mods {}, Msg.Step { down: true })
+        v.key(.Up, ui.Mods {}, Msg.Step { down: false })
+        v.col("at", ui.Box { w: .Fill, h: .Fill, pad: pads(0.0, y, 0.0, 0.0) }) { mut v =>
+            v.row("line", ui.Box { h: .Hug, pad: pads(x, 0.0, 0.0, 0.0) }) { mut v =>
+                let box = v.style(ui.Style { bg: .Some(rgb(0x16131a)), border_w: 1.0, border: .Some(rgb(MUTED)), shadow_blur: 12.0, shadow_dy: 4.0, shadow_alpha: 0.5 })
+                v.scroll("list", ui.Box { w: fixed(widest), h: fixed(h), style: box, pad: ui.Insets.all(1.0) }) { mut v =>
+                    for i in 0..all.len() {
+                        v.row_ix(i, ui.Box { h: fixed(line_h) }) { mut v =>
+                            let is = all[i].here
+                            let its = v.style(ui.Style {
+                                color: .Some(rgb(if is { 0xffffff } else { SILVER })), hover_color: .Some(rgb(0xffffff)), font: font(14.0, BODY), pad: ui.Insets.xy(12.0, 4.0), text_align: .Some(.Left),
+                                bg: .Some(if is { rgb(RED) } else { ui.Color.clear() }), hover_bg: .Some(if is { rgb(RED) } else { rgb(LINE) }), pressed_bg: .Some(if is { rgb(RED) } else { rgb(LINE) }),
+                            })
+                            v.button_box("b", all[i].label, .Fill, .Fill, its, all[i].msg.clone())
+                            v.describe(if is { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---- What is asked ----
+
+fn dialog(mut v: ui.View<Msg>, size: ui.Size, title: str, width: f32, escape: Msg, away: bool, body: |mut ui.View<Msg>| -> ()) {
+    let shade_ = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(tint(0x050407, 0.79)) })
+    v.stack("ask", ui.Box { w: .Fill, h: .Fill, style: shade_ }) { mut v =>
+        let none = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
+        v.rect("away", ui.Box { style: none, w: .Fill, h: .Fill })
+        if away { v.on_click(escape.clone()) }
+        v.decorative()
+        v.key(.Escape, ui.Mods {}, escape.clone())
+        v.col("mid", ui.Box { w: .Fill, h: .Fill, justify: .Center, align: .Center }) { mut v =>
+            let st = v.style(ui.Style { bg: .Some(rgb(0x121016)) })
+            v.col("box", ui.Box { w: fixed(width), h: .Hug, max_h: size.h * 0.94, style: st }) { mut v =>
+                v.describe_dialog()
+                line(mut v, "top", 3.0, BRIGHT)
+                v.col("in", ui.Box { pad: if away { pads(18.0, 16.0, 18.0, 16.0) } else { pads(34.0, 26.0, 34.0, 24.0) } }) { mut v =>
+                    if title.len() > 0 {
+                        let big = v.style(ui.Style { color: .Some(rgb(WHITE)), font: ui.Font { face: HEAVY, size_pt: 21.0, explicit_face: true, letter_spacing: 1.0 } })
+                        v.text_box("title", std.text.upper(title), .Fill, .Hug, big)
+                        v.describe_heading()
+                        gap(mut v, "g", 12.0)
+                    }
+                    body(mut v)
+                }
+            }
+        }
+    }
+}
+
+fn ask_id(which: str) -> ui.Id { ui.key("root").child("ask").child("mid").child("box").child("in").child("foot").child(which).child("b") }
+
+fn over(s: State, mut v: ui.View<Msg>, size: ui.Size) {
+    let width = std.num.min<f32>(600.0, size.w * 0.86)
+    if s.updating {
+        dialog(mut v, size, "Updating", width, Msg.None, false) { mut v =>
+            let line_ = if s.update_done { "Done. The launcher starts again now." } else if s.update_bytes == 0 { "Downloading…" } else if s.update_bytes < s.newer.size { "Downloading: ${s.update_bytes * 100 / s.newer.size}%" } else { "Putting it in…" }
+            para(mut v, "p1", line_, 14.0, SILVER)
+            v.describe_live_polite()
+            gap(mut v, "g1", 10.0)
+            para(mut v, "p2", "Leave this window open.", 14.0, SILVER)
+        }
+        return
+    }
+    if s.catching.len() > 0 {
+        let label = s.catching.clone()
+        for k in s.at.keys { if k.name == s.catching { label = k.label.clone() } }
+        dialog(mut v, size, label, width, Msg.None, false) { mut v =>
+            para(mut v, "p", "Press a key, or use a mouse button or the wheel inside the box.", 14.0, SILVER)
+            let st = v.style(ui.Style { border_w: 1.0, border: .Some(rgb(BRIGHT)), bg: .Some(rgb(INK)) })
+            gap(mut v, "g1", 12.0)
+            v.col("box", ui.Box { h: fixed(120.0), justify: .Center, align: .Center, style: st }) { mut v =>
+                v.on_click(Msg.Caught { code: 1 })
+                v.on_right_click(Msg.Caught { code: 2 })
+                words(mut v, "w", "Waiting…", 18.0, HEAVY, WHITE)
+            }
+            gap(mut v, "g2", 12.0)
+            v.row("foot", ui.Box { h: .Hug }) { mut v => link(mut v, "no", "Cancel", 14.0, Msg.Dismiss) }
+        }
+        return
+    }
+    if s.ask is .Some(q) {
+        dialog(mut v, size, q.title, width, q.no_msg, false) { mut v =>
+            for i in 0..q.body.len() { v.col_at("b", i, ui.Box { pad: pads(0.0, 0.0, 0.0, 10.0) }) { mut v => para(mut v, "t", q.body[i], 14.0, SILVER) } }
+            if q.warns.len() > 0 { warn_list(mut v, q.warns) }
+            if q.sums.len() > 0 {
+                v.scroll("sums", ui.Box { h: .Hug, max_h: size.h * 0.34 }) { mut v => for i in 0..q.sums.len() { sum(mut v, "s$i", q.sums[i].key, width - 68.0, [t(q.sums[i].value)], false) } }
+            }
+            if q.tail.len() > 0 {
+                gap(mut v, "gt", 8.0)
+                para(mut v, "tail", q.tail, 13.0, DIM)
+            }
+            gap(mut v, "gf", 18.0)
+            v.row("foot", ui.Box { h: .Hug, gap: 12.0, align: .Center }) { mut v =>
+                blade(mut v, "yes", q.yes, q.yes_msg, true)
+                if q.other.len() > 0 { plain(mut v, "other", q.other, q.other_msg) }
+                if q.no.len() > 0 { link(mut v, "no", q.no, 14.0, q.no_msg) }
+            }
+        }
+        return
+    }
+    if s.shown is .Some(ix) { large_photo(s, mut v, size, ix) }
+}
+
+// One photo, large, with those before and after it.
+fn large_photo(s: State, mut v: ui.View<Msg>, size: ui.Size, ix: u64) {
+    let .Some(all) = s.photos else { return }
+    if ix >= all.len() { return }
+    let p = all[ix].clone()
+    let h = size.h * 0.94 - 130.0
+    let w = h * p.w.to_f32() / std.num.max<u64>(p.h, 1).to_f32()
+    let most = size.w * 0.94 - 36.0
+    if w > most {
+        h = h * most / w
+        w = most
+    }
+    dialog(mut v, size, "", std.num.max<f32>(w, 520.0) + 36.0, Msg.ClosePhoto, true) { mut v =>
+        v.key(.Left, ui.Mods {}, Msg.StepPhoto { on: false })
+        v.key(.Right, ui.Mods {}, Msg.StepPhoto { on: true })
+        v.row("pic", ui.Box { h: fixed(h), justify: .Center }) { mut v =>
+            if s.big is .Some(b) && b.mark == p.mark {
+                v.image("i", ui.Size.new(w, h), b.id)
+                v.describe_image("Photo of ${p.when}")
+            } else {
+                let empty = v.style(ui.Style { bg: .Some(rgb(0x08070a)) })
+                v.rect("i", ui.Box { style: empty, w: fixed(w), h: fixed(h) })
+            }
+        }
+        gap(mut v, "g", 14.0)
+        v.row("foot", ui.Box { h: .Hug, gap: 12.0, align: .Center }) { mut v =>
+            blade(mut v, "yes", "Export", Msg.ExportOne, true)
+            plain(mut v, "newer", "‹", Msg.StepPhoto { on: false })
+            v.describe_label("Newer photo")
+            plain(mut v, "older", "›", Msg.StepPhoto { on: true })
+            v.describe_label("Older photo")
+            para(mut v, "n", "${p.when}, ${p.w} × ${p.h}", 13.0, DIM)
+            link(mut v, "no", "Close", 14.0, Msg.ClosePhoto)
+        }
+        gap(mut v, "g2", 8.0)
+        para(mut v, "said", if s.shown_said.len() > 0 { s.shown_said.clone() } else { " " }, 14.0, WHITE)
+        v.describe_live_polite()
+    }
+}

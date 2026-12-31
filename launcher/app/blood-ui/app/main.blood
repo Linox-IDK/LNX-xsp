@@ -1,0 +1,195 @@
+namespace launcher_ui
+
+// The window's program: its loop on this thread, three workers beside it.
+
+@derive(Copy, Eq) pub enum Wins { Main }
+
+const FIRST_SIZE: ui.Size = ui.Size { w: 1240.0, h: 760.0 }
+const LEAST_SIZE: ui.Size = ui.Size { w: 980.0, h: 620.0 }
+
+// Which worker does a job. A question of Windows' own or a program that is waited for must not
+// hold up saving and starting, and a move of the cache must not hold up either.
+fn lane(j: Job) -> u64 {
+    match j {
+        .CacheGo { root, to, kind, remove } => if kind == "2" { 2 } else { 0 }
+        .UpdateGo { root, release } => 2
+        .WideGet { root } => 2
+        .ReportSend { root, report } => 2
+        .ChoosePackage => 1
+        .ChooseGame { root, program } => 1
+        .CachePick { root, here } => 1
+        .Check { root } => 1
+        .Warnings { root, start } => 1
+        .Fix { root, what } => 1
+        .Nvidia { root } => 1
+        .NvidiaWrite { root, remove } => 1
+        .Photos { root } => 1
+        .Thumb { root, id, mark, most } => 1
+        .PhotoOut { root, photos } => 1
+        .ReportMake { root, words } => 1
+        .ReportSave { root, report } => 1
+        .Export { root } => 1
+        .ImportPick { root } => 1
+        .UpdateCheck { root } => 1
+        .PcInfo { root, launch, reason } => 1
+        .Copies { root } => 1
+        .Art => 1
+        _ => 0
+    }
+}
+
+// What the last turn left to do on this thread.
+fn after(mut r: ui.app.Runner<Wins, Msg>, mut s: State, mut told_head: str) needs { ui.WindowHost, Win } {
+    if s.slash && s.slash_from == 0 { s.slash_from = r.now_ns() }
+    if s.copy.len() > 0 {
+        let _ = Win.copy(bytes(s.copy).view_of())
+        s.copy = ""
+    }
+    let up = std.mem.take(mut s.out)
+    for u in up { put_up(mut r, mut s, u) }
+    if s.wheel.is_none() && s.pad.len() > 0 {
+        let points = wheel_points(360)
+        let id: Option<ui.ImageId> = .None
+        let _ = r.with_window(.Main, { mut sh => id = .Some(sh.upload_image(points.view_of(), 360, 360)) })
+        s.wheel = id
+        r.invalidate_all()
+    }
+    let Option.Some(ix) = r.find_slot(.Main) else { return }
+    let Option.Some(lw) = r.take_slot(ix) else { return }
+    let again = false
+    // The parts of the head that are pressed, for Windows: the rest of it moves the window.
+    let head = ui.key("root").child("page").child("head")
+    let rects: Vec<f32> = []
+    for id in [head.child("back"), head.child("tabs"), head.child("finder")] {
+        if lw.session.scene.rect_of(id) is .Some(q) { for n in [q.x, q.y, q.w, q.h] { rects.push(n) } }
+    }
+    let shape = "${rects.len()}"
+    for n in rects { std.text.push_f64(mut shape, n.to_f64(), 0u8) }
+    if asking(s) || s.open.len() > 0 {
+        // Under a question or an open list the whole head takes clicks, so that they reach what is over it.
+        shape = "all"
+        rects = [0.0, 0.0, 100000.0, HEAD]
+    }
+    if shape != told_head && Win.head(HEAD, rects.view_of()) == 1 { told_head = shape }
+    if s.open.len() > 0 {
+        let now = lw.session.scene.rect_of(s.open_id)
+        if now is .Some(q) {
+            if s.open_at is .Some(o) { again = o.x != q.x || o.y != q.y || o.w != q.w || o.h != q.h } else { again = true }
+        }
+        s.open_at = now
+    }
+    if s.log_end {
+        let id = ui.key("root").child("page").child("main:help").child("sheet").child("in").child("split").child("pane:Last run").child("pre").child("log")
+        if lw.session.scene.scroll_range_of(id) is .Some(q) {
+            let t = lw.session.scene.now_ns
+            let _ = lw.session.scene.eph.scroll_by(id, q.most, q.most, t)
+            s.log_end = false
+            again = true
+        }
+    }
+    r.restore_slot(ix, move lw)
+    if again { r.invalidate_all() }
+}
+
+fn put_up(mut r: ui.app.Runner<Wins, Msg>, mut s: State, u: Upload) needs { ui.WindowHost } {
+    let id: Option<ui.ImageId> = .None
+    let _ = r.with_window(.Main, { mut sh => id = .Some(sh.upload_image(u.rgba.view_of(), u.w, u.h)) })
+    let .Some(it) = id else { return }
+    let p = Picture { mark: u.mark.clone(), id: it, w: u.w, h: u.h }
+    match u.kind {
+        0 => s.art = .Some(p)
+        1 => s.thumbs.push(p)
+        _ => {
+            if s.big is .Some(old) {
+                let gone = old.id
+                let _ = r.with_window(.Main, { mut sh => sh.release_image(gone) })
+            }
+            s.big = .Some(p)
+        }
+    }
+    r.invalidate_all()
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks, ui.WindowHost, Win } {
+        if Win.single() == 1 { return 0 }
+        let quick = std.sync.Channel.new<Job>(0)
+        let slow = std.sync.Channel.new<Job>(0)
+        let long = std.sync.Channel.new<Job>(0)
+        let done = std.sync.Channel.new<Done>(0)
+        let stop = std.sync.Channel.new<u64>(0)
+        scope {
+            let a = fork { worker(quick, done, stop) }
+            let b = fork { worker(slow, done, stop) }
+            let c = fork { worker(long, done, stop) }
+            let r = ui.app.Runner.open<Wins, Msg>()
+            r.font(HEAVY, "SegoeUIBlack-Italic", 0u8)
+            r.font(KANJI, "Yu Gothic", 3u8)
+            r.font(TITLE, "SegoeUIBlack", 0u8)
+            // The name's own face, where the PC has it.
+            for dir in [Launcher.path_join(env_var("SystemRoot"), "Fonts"), Launcher.path_join(env_var("LOCALAPPDATA"), "Microsoft\\Windows\\Fonts")] {
+                let own = Launcher.path_join(dir, "BodoniModa-VariableFont_opsz,wght.ttf")
+                if Launcher.is_file(own) { r.font(TITLE, own, 3u8) }
+            }
+            r.font(19u8, "SegoeUIBlack", 0u8)
+            let s = State { first_page: argument("--page") }
+            let px = Win.screen()
+            s.screen_w = px / 4294967296
+            s.screen_h = px % 4294967296
+            s.jobs.push(Job.Load { root: find_root() })
+            s.jobs.push(Job.Art)
+            let seen = false
+            let told_head: str = ""
+            while r.next(mut s, { s, mut sh =>
+                sh.window_with(.Main, "LNX-xsp", ui.app.WindowSpec {
+                    kind: .Standard { initial_size: FIRST_SIZE, min: .Some(LEAST_SIZE), toolbar: .Unified { sidebar_w: 0.0 } }, theme: .Dark, capacity: 8192,
+                })
+                sh.on_close(Msg.Close)
+                sh.every("poll", std.time.millis(if s.updating || s.moving { 400 } else { 2000 }), Msg.Poll)
+                if s.catching.len() > 0 { sh.every("key", std.time.millis(60), Msg.None) }
+                if s.slash { sh.frame() }
+            }, { _id, s, mut v => draw(s, mut v) }, { mut s, move msg, mut cmds => on(mut s, move msg, mut cmds) }) {
+                if !seen && r.is_open(.Main) {
+                    seen = true
+                    Win.window(r.window_handle(.Main))
+                }
+                loop {
+                    let got = done.try_recv()
+                    if move got is .Ok(d) { let _ = r.send(mut s, .Main, Msg.Took { of: move d }, { mut s, move msg, mut cmds => on(mut s, move msg, mut cmds) }) } else { break }
+                }
+                for _n in 0..Win.backs() { let _ = r.send(mut s, .Main, Msg.Back, { mut s, move msg, mut cmds => on(mut s, move msg, mut cmds) }) }
+                let code = Win.caught()
+                if code != 0 && s.catching.len() > 0 { let _ = r.send(mut s, .Main, Msg.Caught { code: code }, { mut s, move msg, mut cmds => on(mut s, move msg, mut cmds) }) }
+                Win.catch_key(if s.catching.len() > 0 { 1 } else { 0 })
+                after(mut r, mut s, mut told_head)
+                if s.stop {
+                    s.stop = false
+                    let _ = stop.try_send(1)
+                }
+                let all = std.mem.take(mut s.jobs)
+                for j in all {
+                    let _ = match lane(j) {
+                        0 => quick.try_send(j.clone())
+                        1 => slow.try_send(j.clone())
+                        _ => long.try_send(j.clone())
+                    }
+                }
+            }
+            r.close()
+            let _ = quick.try_send(Job.Stop)
+            let _ = slow.try_send(Job.Stop)
+            let _ = long.try_send(Job.Stop)
+            // What is being written is finished; a dialog or a lookup still open goes with the window.
+            a.join_ok()
+            Win.exit()
+            b.join_ok()
+            c.join_ok()
+        }
+        std.sync.Channel.release(move quick)
+        std.sync.Channel.release(move slow)
+        std.sync.Channel.release(move long)
+        std.sync.Channel.release(move done)
+        std.sync.Channel.release(move stop)
+    }
+    0
+}

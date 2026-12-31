@@ -1,0 +1,733 @@
+namespace launcher_ui
+
+// The settings: their places and pages, presets, keys, switches, the light
+// bar, the mod menu, and what is searched for.
+
+// The control of a setting, as its values ask for it.
+fn control(s: State, mut v: ui.View<Msg>, r: Row, off: bool) {
+    let on = !off && r.locked.len() == 0
+    let value = value_of(s, r)
+    if r.number {
+        let st = field_style(mut v)
+        let key = r.key.clone()
+        if on {
+            v.field("f", "Default", if value == "default" { "" } else { value }, ui.FieldSpec { w: fixed(176.0), h: fixed(34.0), style: st }, { move text => Msg.Number { key: key.clone(), value: text } })
+            v.describe_label(r.label)
+        } else {
+            v.text_box("f", value, fixed(176.0), fixed(34.0), st)
+        }
+        return
+    }
+    let items: Vec<str> = []
+    if r.has_def { items.push("default") }
+    for c in r.choices { items.push(c.clone()) }
+    if items.len() > 40 {
+        // Steps of a scale: a slider, and a way back to the default.
+        let at: u64 = 0
+        let found = false
+        for want in [value.clone(), r.def.clone(), "100%"] {
+            if found { continue }
+            for i in 0..r.choices.len() {
+                if r.choices[i] == want {
+                    at = i
+                    found = true
+                }
+            }
+        }
+        v.row("scale", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+            words(mut v, "v", nice(value), 14.0, BODY, SILVER)
+            scale(mut v, "s", r.label, at, r.choices.len() - 1, on, { i => Msg.Set { key: r.key.clone(), value: r.choices[i].clone() } })
+            if on { link(mut v, "d", "Default", 14.0, Msg.Set { key: r.key.clone(), value: "default" }) }
+        }
+        return
+    }
+    let all: Vec<Choice> = []
+    let now: Option<u64> = Option.None
+    let chars: u64 = 0
+    for i in 0..items.len() {
+        chars += items[i].len()
+        if items[i] == value { now = .Some(i) }
+        all.push(Choice { label: nice(items[i]), msg: Msg.Set { key: r.key.clone(), value: items[i].clone() } })
+    }
+    if items.len() <= 4 && chars < 34 { seg(mut v, "seg", r.label, all, now, on) } else { drop_down(s, mut v, "d", "row:${r.key}", r.label, nice(value), 176.0, on) }
+}
+
+// What a setting does, in two lines; all of it while the pointer is on the row.
+fn about_text(mut v: ui.View<Msg>, text: str, width: f32, all: bool) {
+    let shown = text.clone()
+    if !all {
+        let f = font(13.0, BODY)
+        let whole = v.measure_text(text, f)
+        let room = width * 2.0 - 64.0
+        if whole > room {
+            let end = (text.len().to_f32() * room / whole).to_u64()
+            while end > 0 && !(text.is_char_boundary(end) && text.byte(end) == ' ') { end -= 1 }
+            shown = "${text[0..end]}…"
+        }
+    }
+    let st = v.style(ui.Style { color: .Some(rgb(DIM)), font: ui.Font { face: BODY, size_pt: 13.0, explicit_face: true, line_height: 19.0 } })
+    v.text_box("about", shown, .Fill, .Hug, st)
+}
+
+// A row of a page: what it is on the left, its control on the right, red at its edge once changed.
+fn row_box(mut v: ui.View<Msg>, ix: u64, changed: bool, left: |mut ui.View<Msg>, bool| -> (), right: |mut ui.View<Msg>| -> ()) {
+    v.col_ix(ix, ui.Box {}) { mut v =>
+        let hot = v.hover_within(v.scope_id())
+        let st = v.style(ui.Style { bg: .Some(if changed { tint(BRIGHT, 0.05) } else { ui.Color.clear() }) })
+        v.stack("r", ui.Box { style: st }) { mut v =>
+            v.row("in", ui.Box { h: .Hug, gap: 20.0, pad: pads(17.0, 11.0, 12.0, 12.0) }) { mut v =>
+                v.on_input_masked(ui.InputMask.of(.Move)) { move _e => ui.Reply<Msg>.Pass }
+                v.col("left", ui.Box { gap: 2.0 }) { mut v => left(mut v, hot) }
+                v.col("ctl", ui.Box { w: .Hug, gap: 5.0, align: .End }) { mut v => right(mut v) }
+            }
+            if changed {
+                let mark = v.style(ui.Style { bg: .Some(rgb(BRIGHT)) })
+                v.rect("m", ui.Box { style: mark, w: fixed(3.0), h: .Fill })
+            }
+        }
+        line(mut v, "line", 1.0, RULE)
+    }
+}
+
+fn setting_row(s: State, mut v: ui.View<Msg>, ix: u64, r: Row, whose: bool, width: f32) {
+    if r.key == "ds_lightbar" {
+        pad_row(s, mut v, ix)
+        return
+    }
+    let changed = has(s.pending, r.key)
+    // What its control leaves of the row.
+    let own = std.num.min<f32>(v.measure_text("Default: ${r.def}", font(12.0, BODY)), 230.0)
+    let text = width - 49.0 - (if !r.number && r.choices.len() > 40 { 296.0 } else { std.num.max<f32>(176.0, own) })
+    row_box(mut v, ix, changed, { mut v, hot =>
+        words(mut v, "name", r.label, 14.0, HALF, WHITE)
+        about_text(mut v, r.about.replace(" Takes effect at the next start.", ""), text, hot)
+        if whose {
+            let c = s.at.cats[r.cat].clone()
+            quiet_link(mut v, "whose", "${c.place} › ${c.name}", Msg.Go { page: c.name.clone() })
+        }
+        if r.locked.len() > 0 { para(mut v, "locked", r.locked, 13.0, BRIGHT) }
+        if r.unknown.len() > 0 && !changed { para(mut v, "unknown", "The file says \"${r.unknown}\", which is not a value it takes. In use instead: ${r.value}.", 13.0, BRIGHT) }
+    }, { mut v =>
+        control(s, mut v, r, false)
+        if r.has_def && r.locked.len() == 0 {
+            let st = v.style(ui.Style { color: .Some(rgb(DIM)), font: font(12.0, BODY), text_align: .Some(.Right) })
+            v.col("def", ui.Box { w: .Hug, max_w: 230.0 }) { mut v => v.text("t", "Default: ${r.def}", st) }
+        }
+    })
+}
+
+fn switch_row(s: State, mut v: ui.View<Msg>, ix: u64, sw: Switch, width: f32) {
+    let now = switch_now(s, sw)
+    let value = now ?? sw.value.clone()
+    let on = now.is_some()
+    row_box(mut v, ix, flip_of(s, sw.name).is_some(), { mut v, hot =>
+        words(mut v, "name", sw.name, 14.0, HALF, WHITE)
+        if sw.note.len() > 0 { about_text(mut v, sw.note, width, hot) }
+    }, { mut v =>
+        let put_on = if sw.on || value.len() > 0 { if sw.on { sw.value.clone() } else { value.clone() } } else { "1" }
+        seg(mut v, "seg", sw.name, [Choice { label: "Off", msg: Msg.FlipTo { name: sw.name.clone(), on: false, value: "" } }, Choice { label: "On", msg: Msg.FlipTo { name: sw.name.clone(), on: true, value: put_on } }], .Some(if on { 1u64 } else { 0u64 }), true)
+        let st = field_style(mut v)
+        if on {
+            v.field("f", "Value", value, ui.FieldSpec { w: fixed(176.0), h: fixed(34.0), style: st }, { move text => Msg.FlipTo { name: sw.name.clone(), on: true, value: text } })
+            v.describe_label("${sw.name} value")
+        } else {
+            v.text_box("off", value, fixed(176.0), fixed(34.0), st)
+            v.describe(ui.DISABLED, "")
+        }
+    })
+}
+
+// ---- The light bar of a DualShock 4 or DualSense ----
+
+const WHEEL: f32 = 180.0
+
+fn pad_row(s: State, mut v: ui.View<Msg>, ix: u64) {
+    row_box(mut v, ix, flip_of(s, PAD_LINE).is_some(), { mut v, _hot =>
+        words(mut v, "name", "PlayStation light bar", 14.0, HALF, WHITE)
+        para(mut v, "about", "The colour of a DualShock 4 or DualSense. The police lights take over during a chase, then your colour comes back.", 13.0, DIM)
+    }, { mut v =>
+        if !s.pad_known {
+            words(mut v, "look", "Looking for a controller", 12.0, BODY, DIM)
+        } else if s.pad.len() == 0 {
+            words(mut v, "none", "No PlayStation controller detected", 13.0, BODY, BRIGHT)
+            words(mut v, "how", "Connect a DualShock 4 or DualSense to pick a colour.", 12.0, BODY, DIM)
+        } else {
+            colour_wheel(s, mut v)
+            words(mut v, "is", "${s.pad} connected", 12.0, BODY, DIM)
+        }
+    })
+}
+
+fn colour_wheel(s: State, mut v: ui.View<Msg>) {
+    let now = pad_colour(s)
+    v.col("wheel", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+        v.stack("disc", ui.Box { w: fixed(WHEEL), h: fixed(WHEEL) }) { mut v =>
+            if s.wheel is .Some(id) { v.image("i", ui.Size.new(WHEEL, WHEEL), id) }
+            let angle = s.hue * 6.2831853
+            let r = WHEEL * 0.5
+            let x = r + std.f32.cos(angle) * s.sat * (r - 6.0)
+            let y = r + std.f32.sin(angle) * s.sat * (r - 6.0)
+            if now != "off" {
+                v.canvas_static("dot", ui.Size.new(WHEEL, WHEEL)) { mut c =>
+                    c.arc(pt(x, y), 6.0, 0.0, 6.2831853, ui.canvas.StrokeStyle { width: 3.5, ink: rgb(0) })
+                    c.arc(pt(x, y), 6.0, 0.0, 6.2831853, ui.canvas.StrokeStyle { width: 1.6, ink: rgb(0xffffff) })
+                }
+            }
+            let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), pad: ui.Insets.zero() })
+            v.button_box("b", "", .Fill, .Fill, st, Msg.None)
+            v.describe_label("Colour wheel")
+            v.on_drag({ ev => if ev.kind is .Cancel { Option<Msg>.None } else { .Some(Msg.WheelTo { x: (ev.x - ev.rect.x) / ev.rect.w * 2.0 - 1.0, y: (ev.y - ev.rect.y) / ev.rect.h * 2.0 - 1.0 }) } })
+            v.on_key(.Left, ui.Mods {}, wheel_at(s.hue - 0.02, s.sat))
+            v.on_key(.Right, ui.Mods {}, wheel_at(s.hue + 0.02, s.sat))
+            v.on_key(.Up, ui.Mods {}, wheel_at(s.hue, s.sat + 0.05))
+            v.on_key(.Down, ui.Mods {}, wheel_at(s.hue, s.sat - 0.05))
+        }
+        v.row("bright", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            words(mut v, "t", "Brightness", 14.0, BODY, SILVER)
+            let at = std.num.clamp<f32>(std.f32.round(s.val * 100.0) - 10.0, 0.0, 90.0).to_u64()
+            scale(mut v, "s", "Brightness", at, 90, true, { i => Msg.Bright { value: (i + 10).to_f32() / 100.0 } })
+        }
+        v.row("now", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            let fill = if now == "off" { ui.Color.clear() } else { rgb(colour_number(now).to_u32()) }
+            let st = v.style(ui.Style { bg: .Some(fill), border_w: 1.0, border: .Some(rgb(LINE)), radius: 13.0 })
+            v.rect("c", ui.Box { style: st, w: fixed(26.0), h: fixed(26.0) })
+            words(mut v, "t", if now == "off" { "Left alone" } else { "#${std.text.upper(now)}" }, 12.0, BODY, DIM)
+        }
+        seg(mut v, "two", "Light bar", [Choice { label: "Magenta", msg: Msg.PadColour { value: MAGENTA } }, Choice { label: "Off", msg: Msg.PadColour { value: "off" } }], if now == MAGENTA { .Some(0u64) } else if now == "off" { .Some(1u64) } else { Option<u64>.None }, true)
+    }
+}
+
+// A place on the wheel, as the pointer would give it.
+fn wheel_at(hue: f32, sat: f32) -> Msg {
+    let far = std.num.clamp<f32>(sat, 0.0, 1.0)
+    Msg.WheelTo { x: std.f32.cos(hue * 6.2831853) * far, y: std.f32.sin(hue * 6.2831853) * far }
+}
+
+// The disc of all colours, brightest: its points for the graphics card.
+fn wheel_points(size: u64) -> Vec<u8> {
+    let out = std.Vec.zeroed_u8(size * size * 4)
+    let r = size.to_f32() / 2.0
+    for y in 0..size {
+        for x in 0..size {
+            let dx = x.to_f32() + 0.5 - r
+            let dy = y.to_f32() + 0.5 - r
+            let far = std.f32.hypot(dx, dy) / r
+            let edge = std.num.clamp<f32>((1.0 - far) * r, 0.0, 1.0)
+            if edge <= 0.0 { continue }
+            let turn = std.f32.atan2(dy, dx) / 6.2831853
+            if turn < 0.0 { turn += 1.0 }
+            let at = (y * size + x) * 4
+            let sat = std.num.min<f32>(far, 1.0)
+            out[at] = (hsv(turn, sat, 1.0, 5.0) * edge).to_u8()
+            out[at + 1] = (hsv(turn, sat, 1.0, 3.0) * edge).to_u8()
+            out[at + 2] = (hsv(turn, sat, 1.0, 1.0) * edge).to_u8()
+            out[at + 3] = (255.0 * edge).to_u8()
+        }
+    }
+    out
+}
+
+// ---- The sheet, and its pages ----
+
+pub struct Room { pub sheet: f32, pub inner: f32, pub pane: f32, pub rail: f32, pub gap: f32, pub slant: f32 }
+
+// The widths of a page: all of it, without its edges, and beside the rail.
+fn room_of(size: ui.Size, broad: bool) -> Room {
+    let narrow = size.w <= 1120.0
+    let sheet = if broad { size.w } else { std.f32.round(size.w * (if narrow { 0.88 } else { 0.8 })) }
+    let inner = sheet - 28.0 - (if broad { 40.0 } else { size.w * 0.1 })
+    let rail: f32 = if narrow { 180.0 } else { 210.0 }
+    let gap: f32 = if narrow { 18.0 } else { 24.0 }
+    Room { sheet, inner, pane: inner - rail - gap, rail, gap, slant: size.w * 0.09 }
+}
+
+// One slanted sheet, the picture left in sight beside it.
+fn sheet(mut v: ui.View<Msg>, broad: bool, body: |mut ui.View<Msg>| -> ()) {
+    let size = v.vp()
+    let r = room_of(size, broad)
+    let h = size.h - 52.0
+    v.stack("sheet", ui.Box { w: .Fill, h: .Fill, pad: pads(0.0, 6.0, 0.0, 0.0) }) { mut v =>
+        v.canvas_static("back", ui.Size.new(r.sheet, h)) { mut c =>
+            let ink = tint(0x0d0b10, 0.933)
+            if broad {
+                four(mut c, pt(0.0, 0.0), pt(r.sheet, 0.0), pt(r.sheet, h), pt(0.0, h), ink, ink)
+            } else {
+                four(mut c, pt(0.0, 0.0), pt(r.sheet - 3.0, 0.0), pt(r.sheet - 3.0 - r.slant, h), pt(0.0, h), ink, ink)
+                four(mut c, pt(r.sheet - 3.0, 0.0), pt(r.sheet, 0.0), pt(r.sheet - r.slant, h), pt(r.sheet - r.slant - 3.0, h), rgb(RED), rgb(RED))
+            }
+        }
+        v.decorative()
+        v.col("in", ui.Box { w: fixed(28.0 + r.inner), h: .Fill, pad: pads(28.0, 14.0, 0.0, 0.0) }) { mut v => body(mut v) }
+    }
+}
+
+fn rail_button(mut v: ui.View<Msg>, ix: u64, name: str, about: str, n: u64, here: bool, low: bool) {
+    let up: f32 = if low { 6.0 } else { 8.0 }
+    v.stack_ix(ix, ui.Box { pad: pads(0.0, 0.0, 0.0, if low { 2.0 } else { 4.0 }) }) { mut v =>
+        let id = v.scope_id().child("b")
+        let hot = v.is_hovered(id)
+        let st = if here {
+            v.style(ui.Style { gradient: .Some(ui.Gradient { from: tint(RED, 0.55), to: tint(RED, 0.0), vertical: false }) })
+        } else {
+            v.style(ui.Style { bg: .Some(if hot { tint(0xffffff, 0.04) } else { ui.Color.clear() }) })
+        }
+        v.stack("in", ui.Box { style: st }) { mut v =>
+            v.col("text", ui.Box { pad: pads(18.0, up, 10.0, up + 1.0) }) { mut v =>
+                v.row("top", ui.Box { h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+                    words(mut v, "n", name, 15.0, if here { HALF } else { BODY }, if here || hot { 0xffffff } else { SILVER })
+                    if n > 0 { words(mut v, "c", "$n", 12.0, HALF, if here { 0xffffff } else { BRIGHT }) }
+                }
+                if about.len() > 0 {
+                    let small = v.style(ui.Style { color: .Some(rgb(if here { SILVER } else { DIM })), font: ui.Font { face: BODY, size_pt: 12.0, explicit_face: true, line_height: 17.0 } })
+                    v.text_box("a", about, .Fill, .Hug, small)
+                }
+            }
+            if here {
+                let mark = v.style(ui.Style { bg: .Some(rgb(RED)) })
+                v.rect("m", ui.Box { style: mark, w: fixed(4.0), h: .Fill })
+            }
+            let over = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), pad: ui.Insets.zero() })
+        }
+        v.decorative()
+        let over = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), pad: ui.Insets.zero() })
+        v.button_box("b", "", .Fill, .Fill, over, Msg.Go { page: name.clone() })
+        v.describe_label(name)
+        v.describe(if here { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+    }
+}
+
+fn settings_page(s: State, mut v: ui.View<Msg>) {
+    let all = doors(s)
+    let at = door_of(all, s.page) ?? 0
+    let place = all[at].place.clone()
+    let size = v.vp()
+    let broad = s.page == PRESETS
+    let r = room_of(size, broad)
+    let narrow = size.w <= 1120.0
+    sheet(mut v, broad) { mut v =>
+        v.row("places", ui.Box { h: .Hug, gap: 2.0, pad: pads(0.0, 0.0, 0.0, 14.0) }) { mut v =>
+            for p in 0..place_count() {
+                let f = Table.places()[p].split("\t")
+                let changed = all.any({ d => d.place == f[0] && d.n > 0 })
+                slanted_tab(mut v, "p$p", f[1], f[0], f[0] == place, changed, 34.0, 0.0, std.num.clamp<f32>(size.w * 0.0135, 10.0, 20.0), narrow, Msg.Go { page: door_into(s, all, f[0]) })
+            }
+        }
+        if s.at.blocked.len() > 0 {
+            para(mut v, "blocked", dotted(s.at.blocked), 15.0, BRIGHT)
+            gap(mut v, "g", 8.0)
+        }
+        v.row("split", ui.Box { h: .Fill, gap: r.gap }) { mut v =>
+            v.scroll("rail:$place", ui.Box { w: fixed(r.rail), h: .Fill, pad: pads(0.0, 0.0, 0.0, 80.0) }) { mut v =>
+                for i in 0..all.len() {
+                    if all[i].place == place { rail_button(mut v, i, all[i].name, all[i].about, all[i].n, i == at, size.h <= 700.0) }
+                }
+            }
+            v.col("pane:${s.page}", ui.Box { w: .Fill, h: .Fill, style: fade(mut v) }) { mut v =>
+                h1(mut v, s.page)
+                if broad {
+                    presets_page(s, mut v, r.pane, size.h - 52.0 - 14.0 - 48.0 - 50.0)
+                } else if s.page == KEYS {
+                    keys_page(s, mut v, r.pane)
+                } else if s.page == SWITCHES {
+                    switches_page(s, mut v, r.pane)
+                } else {
+                    rows_page(s, mut v, r.pane, s.page == MOST)
+                }
+            }
+        }
+    }
+}
+
+fn rows_page(s: State, mut v: ui.View<Msg>, width: f32, most: bool) {
+    v.scroll("rows", ui.Box { h: .Fill, pad: pads(0.0, 0.0, 0.0, 80.0) }) { mut v =>
+        if most {
+            for key in Table.most_used() { if row_at(s, key) is .Some(i) { setting_row(s, mut v, i, s.at.rows[i], true, width) } }
+        } else {
+            for i in 0..s.at.rows.len() { if s.at.cats[s.at.rows[i].cat].name == s.page { setting_row(s, mut v, i, s.at.rows[i], false, width) } }
+        }
+    }
+}
+
+fn switches_page(s: State, mut v: ui.View<Msg>, width: f32) {
+    v.scroll("rows", ui.Box { h: .Fill, pad: pads(0.0, 0.0, 0.0, 80.0) }) { mut v =>
+        v.col("lead", ui.Box { pad: pads(14.0, 0.0, 0.0, 8.0), max_w: 560.0 }) { mut v => para(mut v, "t", "The lines of bin\\extra-env.txt. Off keeps the line in the file with # in front. Some change the shaders, which then build again.", 14.0, DIM) }
+        for i in 0..s.at.switches.len() { switch_row(s, mut v, i, s.at.switches[i], width - 230.0) }
+    }
+}
+
+// ---- Presets: closed blades, the chosen one open ----
+
+fn shown_preset(s: State) -> u64 { if s.preset < s.at.presets.len() { s.preset } else { s.at.suggested } }
+
+fn presets_page(s: State, mut v: ui.View<Msg>, width: f32, height: f32) {
+    let card = if s.at.card.len() > 0 { s.at.card.clone() } else { "card" }
+    para_in(mut v, "lead", "Made for your $card. A preset fills in the settings it lists. Nothing is written until you save, and each one can still be changed on its own.", 14.0, DIM, 640.0)
+    let narrow = width < 760.0
+    let shut: f32 = if narrow { 40.0 } else { 62.0 }
+    let gaps: f32 = if narrow { 4.0 } else { 8.0 }
+    let h = std.num.clamp<f32>(height - 100.0, 380.0, 560.0)
+    let lean = h * (if narrow { 0.035 } else { 0.0875 })
+    let open_w = width - lean - (shut + gaps) * 5.0 - 6.0
+    gap(mut v, "g", 14.0)
+    v.scroll("rack", ui.Box { h: .Fill, pad: pads(0.0, 0.0, 0.0, 26.0) }) { mut v =>
+        v.row("cards", ui.Box { h: fixed(h), gap: gaps, pad: pads(lean * 0.5, 0.0, 0.0, 0.0) }) { mut v =>
+            for i in 0..s.at.presets.len() {
+                let p = s.at.presets[i].clone()
+                let used = preset_used(s, p)
+                let word = if used { "In use" } else if i == s.at.suggested { "Suggested" } else { "" }
+                if i == shown_preset(s) { open_card(s, mut v, i, p, word, used, open_w, h, lean) } else { shut_card(mut v, i, p, word, shut, h, lean) }
+            }
+        }
+    }
+}
+
+// The slanted frame of a card: its corners go beyond its box by half the lean.
+fn card_frame(mut c: ui.canvas.Ctx, w: f32, h: f32, lean: f32, edge: f32, rim: ui.Color, top: ui.Color, under: ui.Color) {
+    let l = lean * 0.5
+    let a = pt(l, 0.0)
+    let b = pt(w + l, 0.0)
+    let d = pt(w - l, h)
+    let e = pt(0.0 - l, h)
+    four(mut c, a, b, d, e, top, under)
+    let st = ui.canvas.StrokeStyle { width: edge, ink: rim }
+    c.line(a, b, st)
+    c.line(b, d, st)
+    c.line(d, e, st)
+    c.line(e, a, st)
+}
+
+fn shut_card(mut v: ui.View<Msg>, ix: u64, p: Preset, word: str, w: f32, h: f32, lean: f32) {
+    v.stack_ix(ix, ui.Box { w: fixed(w), h: fixed(h) }) { mut v =>
+        let id = v.scope_id().child("b")
+        let hot = v.is_hovered(id)
+        v.canvas_static("f", ui.Size.new(w, h)) { mut c => card_frame(mut c, w, h, lean, 1.0, if hot { rgb(SILVER) } else { tint(SILVER, 0.33) }, tint(0x0d0b10, 0.92), tint(0x0d0b10, 0.92)) }
+        v.decorative()
+        v.col("in", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 14.0 }) { mut v =>
+            let k = v.style(ui.Style { font: ui.Font { face: KANJI, size_pt: if w < 50.0 { 22.0 } else { 30.0 }, explicit_face: true }, color: .Some(rgb(if hot { SILVER } else { DIM })) })
+            v.text("k", p.kanji, k)
+            // Text cannot be turned on its side in this window, so the name goes down the card letter by letter.
+            v.col("down", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+                let f = ui.Font { face: HEAVY, size_pt: 11.0, explicit_face: true, line_height: 14.0 }
+                let st = v.style(ui.Style { font: f, color: .Some(rgb(if hot { SILVER } else { DIM })), text_align: .Some(.Center) })
+                let name = std.text.upper(p.name)
+                for i in 0..name.len() { if name.is_char_boundary(i) && name.is_char_boundary(i + 1) { v.item_styled(i, name[i..i + 1], st) } }
+            }
+            if word.len() > 0 {
+                let e = v.style(ui.Style { font: ui.Font { face: BODY, size_pt: if w < 50.0 { 9.0 } else { 11.0 }, explicit_face: true }, color: .Some(rgb(BRIGHT)) })
+                v.text("w", word, e)
+            }
+        }
+        v.decorative()
+        let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), pad: ui.Insets.zero() })
+        v.button_box("b", "", .Fill, .Fill, st, Msg.ShowPreset { ix: ix })
+        v.describe_label(if word.len() > 0 { "${p.name}, $word" } else { p.name.clone() })
+    }
+}
+
+fn preset_line(mut v: ui.View<Msg>, ix: u64, name: str, was: str, now: str, w: f32) {
+    v.row_ix(ix, ui.Box { w: fixed(w), h: .Hug, gap: 10.0 }) { mut v =>
+        v.col("n", ui.Box { w: fixed(std.num.min<f32>(w * 0.45, 128.0)), h: .Hug }) { mut v => para(mut v, "t", name, 13.0, DIM) }
+        v.row("v", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+            if was != now {
+                // What it is now, struck through.
+                let f = font(13.0, BODY)
+                let long = std.f32.ceil(v.measure_text(nice(was), f))
+                v.stack("old", ui.Box { w: fixed(long), h: .Hug }) { mut v =>
+                    words(mut v, "t", nice(was), 13.0, BODY, DIM)
+                    v.canvas_static("s", ui.Size.new(long, 20.0)) { mut c => c.line(pt(0.0, 10.0), pt(long, 10.0), ui.canvas.StrokeStyle { width: 1.0, ink: rgb(DIM) }) }
+                    v.decorative()
+                }
+            }
+            words(mut v, "new", nice(now), 13.0, if was != now { HALF } else { BODY }, if was != now { 0xffffff } else { SILVER })
+        }
+    }
+}
+
+fn open_card(s: State, mut v: ui.View<Msg>, ix: u64, p: Preset, word: str, used: bool, w: f32, h: f32, lean: f32) {
+    let side = lean * 0.5 + 14.0
+    let inner = w - side * 2.0 - 10.0
+    v.stack_ix(ix, ui.Box { w: fixed(w), h: fixed(h) }) { mut v =>
+        v.canvas_static("f", ui.Size.new(w, h)) { mut c => card_frame(mut c, w, h, lean, 3.0, rgb(BRIGHT), rgb(0x2c0d16), rgb(0x0d0b10)) }
+        v.decorative()
+        v.col("in", ui.Box { w: .Fill, h: .Fill, pad: pads(side + 5.0, 16.0, side + 5.0, 16.0) }) { mut v =>
+            v.scroll("body", ui.Box { h: .Fill }) { mut v =>
+                v.row("head", ui.Box { h: .Hug, gap: 18.0, align: .Center }) { mut v =>
+                    let k = v.style(ui.Style { font: ui.Font { face: KANJI, size_pt: 44.0, explicit_face: true }, color: .Some(rgb(0xffffff)) })
+                    if w > 420.0 { v.text("k", p.kanji, k) }
+                    v.col("t", ui.Box {}) { mut v =>
+                        let st = v.style(ui.Style { color: .Some(rgb(WHITE)), font: ui.Font { face: HEAVY, size_pt: 26.0, explicit_face: true, letter_spacing: 1.3 } })
+                        v.text("n", std.text.upper(p.name), st)
+                        if word.len() > 0 { words(mut v, "w", if word == "Suggested" { "Suggested for this card" } else { word }, 12.0, BODY, BRIGHT) }
+                    }
+                }
+                gap(mut v, "g0", 10.0)
+                para(mut v, "about", p.about, 14.0, SILVER)
+                gap(mut v, "g1", 12.0)
+                let names: Vec<str> = []
+                let was: Vec<str> = []
+                let now: Vec<str> = []
+                let box = preset_console(p)
+                if box.len() > 0 {
+                    names.push("Console")
+                    was.push(if s.at.launch.series_s { "Series S" } else { "Series X" })
+                    now.push("Series $box")
+                }
+                for k in 0..p.values.len() {
+                    if p.values[k].len() == 0 { continue }
+                    if row_at(s, PRESET_KEYS[k]) is .Some(i) {
+                        names.push(s.at.rows[i].label.clone())
+                        was.push(value_of(s, s.at.rows[i]))
+                        now.push(p.values[k].clone())
+                    }
+                }
+                let two = inner >= 520.0
+                let col = if two { (inner - 14.0) * 0.5 } else { inner }
+                v.col("list", ui.Box { gap: 4.0 }) { mut v =>
+                    if two {
+                        for r in 0..(names.len() + 1) / 2 {
+                            v.row_ix(r, ui.Box { h: .Hug, gap: 14.0 }) { mut v =>
+                                preset_line(mut v, 0, names[r * 2], was[r * 2], now[r * 2], col)
+                                if r * 2 + 1 < names.len() { preset_line(mut v, 1, names[r * 2 + 1], was[r * 2 + 1], now[r * 2 + 1], col) }
+                            }
+                        }
+                    } else {
+                        for r in 0..names.len() { preset_line(mut v, r, names[r], was[r], now[r], col) }
+                    }
+                }
+            }
+            gap(mut v, "g2", 10.0)
+            blade(mut v, "use", if used { "In use" } else { "Use ${p.name}" }, Msg.UsePreset { ix: ix }, !used && !s.status.running)
+        }
+    }
+}
+
+// ---- Keys ----
+
+fn key_row(s: State, mut v: ui.View<Msg>, ix: u64, act: KeyAct) {
+    let keys = key_list(keys_of(s, act))
+    let twice: Vec<str> = []
+    if act.name != "Handbrake" {
+        for o in s.at.keys {
+            if o.name == act.name || o.name == "Handbrake" { continue }
+            let theirs = key_list(keys_of(s, o))
+            if theirs.any({ k => keys.contains(k) }) { twice.push(o.label.clone()) }
+        }
+    }
+    row_box(mut v, ix, has(s.bound, act.name), { mut v, _hot =>
+        words(mut v, "name", act.label, 14.0, HALF, WHITE)
+        if keys.len() == 0 && act.name != "Handbrake" && !act.name.starts_with("Look") { para(mut v, "none", "No key", 13.0, BRIGHT) }
+        if twice.len() > 0 { para(mut v, "twice", "The same key is on: ${std.text.join(twice, "; ")}", 13.0, BRIGHT) }
+    }, { mut v =>
+        v.row("keys", ui.Box { w: .Hug, h: .Hug, gap: 8.0 }) { mut v =>
+            for k in 0..keys.len() {
+                let rest: Vec<str> = []
+                for o in keys { if o != keys[k] { rest.push(o.clone()) } }
+                let st = v.style(ui.Style { bg: .Some(rgb(INK)), border_w: 1.0, border: .Some(rgb(LINE)), pad: pads(12.0, 4.0, 4.0, 4.0) })
+                v.row_ix(k, ui.Box { w: .Hug, h: .Hug, align: .Center, style: st }) { mut v =>
+                    words(mut v, "k", keys[k], 14.0, BODY, WHITE)
+                    let x = v.style(clear_style(16.0, BODY, MUTED, BRIGHT, ui.Insets.xy(8.0, 0.0)))
+                    v.button_box("x", "×", .Hug, .Hug, x, Msg.Bind { name: act.name.clone(), value: std.text.join(rest, ", ") })
+                    v.describe_label("Remove ${keys[k]} from ${act.label}")
+                }
+            }
+            let add = v.style(ui.Style {
+                color: .Some(rgb(DIM)), hover_color: .Some(rgb(0xffffff)), font: font(14.0, BODY), pad: ui.Insets.xy(14.0, 4.0),
+                bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), border_w: 1.0, border: .Some(rgb(MUTED)), hover_border: .Some(rgb(BRIGHT)),
+            })
+            v.button_box("add", "Add", .Hug, .Hug, add, Msg.Catch { name: act.name.clone() })
+            v.describe_label("Add a key to ${act.label}")
+        }
+    })
+}
+
+fn tune_row(s: State, mut v: ui.View<Msg>, ix: u64, tune: Tune, width: f32) {
+    let now = of(s.bound, tune.name) ?? tune.value.clone()
+    row_box(mut v, ix, has(s.bound, tune.name), { mut v, hot =>
+        words(mut v, "name", tune.label, 14.0, HALF, WHITE)
+        about_text(mut v, tune.about, width, hot)
+    }, { mut v =>
+        if tune.flag {
+            seg(mut v, "seg", tune.label, [Choice { label: "Off", msg: Msg.Bind { name: tune.name.clone(), value: "0" } }, Choice { label: "On", msg: Msg.Bind { name: tune.name.clone(), value: "1" } }], .Some(if now == "1" { 1u64 } else { 0u64 }), true)
+        } else {
+            let st = field_style(mut v)
+            v.field("f", tune.label, now, ui.FieldSpec { w: fixed(176.0), h: fixed(34.0), style: st }, { move text => Msg.Bind { name: tune.name.clone(), value: text } })
+        }
+    })
+}
+
+fn keys_page(s: State, mut v: ui.View<Msg>, width: f32) {
+    para_in(mut v, "lead", "For mouse and keyboard. F9 and F10 open the panels over the game, F2 frees the mouse, F6 is first person.", 14.0, DIM, 640.0)
+    if row_at(s, "keyboard") is .Some(i) {
+        if value_of(s, s.at.rows[i]) == "off" { flow(mut v, "off", width, [t("Mouse and keyboard are off. "), a("Turn them on", Msg.Set { key: "keyboard", value: "on" })], 15.0, BRIGHT) }
+    }
+    v.row("tools", ui.Box { h: .Hug, gap: 10.0, pad: pads(0.0, 14.0, 0.0, 10.0) }) { mut v =>
+        plain(mut v, "usual", "Back to the usual keys", Msg.UsualKeys)
+        plain(mut v, "file", "Open the file", Msg.Open { what: "keys" })
+    }
+    v.scroll("rows", ui.Box { h: .Fill, pad: pads(0.0, 0.0, 0.0, 80.0) }) { mut v =>
+        h2(mut v, "mouse", "Mouse")
+        for i in 0..s.at.tunes.len() { tune_row(s, mut v, 1000 + i, s.at.tunes[i], width - 230.0) }
+        let groups: Vec<str> = []
+        for k in s.at.keys { if !groups.contains(k.group) { groups.push(k.group.clone()) } }
+        for g in 0..groups.len() {
+            h2(mut v, "g$g", groups[g])
+            for i in 0..s.at.keys.len() { if s.at.keys[i].group == groups[g] { key_row(s, mut v, i, s.at.keys[i]) } }
+        }
+    }
+}
+
+// ---- The mod menu ----
+
+fn mod_now(s: State, f: Feature) -> str { of(s.modded, f.preset) ?? f.value.clone() }
+
+fn mod_row(s: State, mut v: ui.View<Msg>, ix: u64, f: Feature, width: f32) {
+    row_box(mut v, ix, f.preset.len() > 0 && has(s.modded, f.preset), { mut v, hot =>
+        words(mut v, "name", f.name, 14.0, HALF, WHITE)
+        about_text(mut v, f.about, width, hot)
+    }, { mut v =>
+        let now = mod_now(s, f)
+        if f.preset.len() == 0 {
+            words(mut v, "in", "In the menu", 12.0, BODY, DIM)
+        } else if f.values.len() > 0 {
+            let shown = of(f.values, now) ?? now.clone()
+            drop_down(s, mut v, "d", "mod:${f.preset}", f.name, shown, 176.0, true)
+        } else {
+            seg(mut v, "seg", f.name, [Choice { label: "Off", msg: Msg.Mod { name: f.preset.clone(), value: "" } }, Choice { label: "On", msg: Msg.Mod { name: f.preset.clone(), value: "on" } }], .Some(if now == "on" { 1u64 } else { 0u64 }), true)
+        }
+    })
+}
+
+fn mods_page(s: State, mut v: ui.View<Msg>) {
+    let r = room_of(v.vp(), false)
+    sheet(mut v, false) { mut v =>
+        h1(mut v, if s.at.mods_there { "Acheron" } else { "Acheron Mod menu missing" })
+        v.scroll("rows", ui.Box { h: .Fill, pad: pads(0.0, 0.0, 0.0, 80.0) }) { mut v =>
+            if !s.at.mods_there {
+                para_in(mut v, "p1", "The mod menu is not part of this package. The game runs the same without it.", 14.0, SILVER, 560.0)
+                gap(mut v, "g1", 12.0)
+                para_in(mut v, "p2", "If you have it, put Acheron.dll and Acheron.json into bin\\mods, a folder beside the game's program.", 14.0, SILVER, 560.0)
+            } else {
+                if s.at.mods_problem.len() > 0 { para(mut v, "bad", dotted(s.at.mods_problem), 15.0, BRIGHT) }
+                let key = if s.at.mods_key.len() > 0 { s.at.mods_key.clone() } else { "F4" }
+                para_in(mut v, "lead", "For single player. $key opens it in the game. What you choose here is on from the start; everything can be changed in the menu.", 14.0, DIM, 640.0)
+                let last: str = ""
+                for i in 0..s.at.features.len() {
+                    if i == 0 || s.at.features[i].group != last { h2(mut v, "g$i", s.at.features[i].group) }
+                    last = s.at.features[i].group.clone()
+                    mod_row(s, mut v, i, s.at.features[i], r.inner - 230.0)
+                }
+            }
+            v.row("tools", ui.Box { h: .Hug, gap: 10.0, align: .Center, pad: pads(0.0, 16.0, 0.0, 10.0) }) { mut v =>
+                plain(mut v, "again", "Look again", Msg.Reload)
+                plain(mut v, "dir", "Open the folder", Msg.Open { what: "mods" })
+                if s.at.mods_version.len() > 0 { words(mut v, "ver", "Version ${s.at.mods_version}", 12.0, BODY, DIM) }
+            }
+        }
+    }
+}
+
+// ---- What is searched for ----
+
+fn hits(words: Vec<str>, text: str) -> bool {
+    let low = std.text.lower(text)
+    !words.any({ w => !low.contains(w) })
+}
+
+fn results_page(s: State, mut v: ui.View<Msg>) {
+    let words_: Vec<str> = []
+    for w in std.text.lower(s.find).split(" ") { if w.len() > 0 { words_.push(w.clone()) } }
+    let r = room_of(v.vp(), false)
+    let text = r.inner - 280.0
+    sheet(mut v, false) { mut v =>
+        h1(mut v, "Found")
+        v.scroll("rows", ui.Box { h: .Fill, pad: pads(0.0, 0.0, 0.0, 80.0) }) { mut v =>
+            let any = false
+            let names: Vec<str> = []
+            for d in doors(s) { if hits(words_, d.name) { names.push(d.name.clone()) } }
+            for i in 0..TOOLS.len() { if hits(words_, "${TOOLS[i]} ${TOOL_WORDS[i]}") { names.push(TOOLS[i].clone()) } }
+            if hits(words_, "Mods acheron menu god mode money weapons weather wanted cheat trainer") { names.push(MODS.clone()) }
+            if names.len() > 0 {
+                any = true
+                door_buttons(mut v, names, r.inner)
+            }
+            // Names first, then where only the explanation has the words.
+            let told: Vec<u64> = []
+            for c in 0..s.at.cats.len() {
+                let head = false
+                for i in 0..s.at.rows.len() {
+                    let w = s.at.rows[i].clone()
+                    if w.cat != c { continue }
+                    if hits(words_, "${w.label} ${w.key.replace("_", " ")} ${s.at.cats[c].name}") {
+                        if !head {
+                            v.col_at("h", c, ui.Box { pad: pads(0.0, 22.0, 0.0, 8.0) }) { mut v => link(mut v, "l", "${s.at.cats[c].place} › ${s.at.cats[c].name}", 14.0, Msg.Go { page: s.at.cats[c].name.clone() }) }
+                            head = true
+                            any = true
+                        }
+                        setting_row(s, mut v, i, w, false, r.inner)
+                    } else if hits(words_, "${w.label} ${w.about}") {
+                        told.push(i)
+                    }
+                }
+            }
+            let head = false
+            for i in 0..s.at.keys.len() {
+                if !hits(words_, s.at.keys[i].label) { continue }
+                if !head {
+                    head = true
+                    any = true
+                    v.col("hk", ui.Box { pad: pads(0.0, 22.0, 0.0, 8.0) }) { mut v => link(mut v, "l", "Controls › $KEYS", 14.0, Msg.Go { page: KEYS }) }
+                }
+                key_row(s, mut v, 2000 + i, s.at.keys[i])
+            }
+            head = false
+            for i in 0..s.at.switches.len() {
+                if !hits(words_, "${s.at.switches[i].name} ${s.at.switches[i].note}") { continue }
+                if !head {
+                    head = true
+                    any = true
+                    v.col("hs", ui.Box { pad: pads(0.0, 22.0, 0.0, 8.0) }) { mut v => link(mut v, "l", "Fixes › $SWITCHES", 14.0, Msg.Go { page: SWITCHES }) }
+                }
+                switch_row(s, mut v, 3000 + i, s.at.switches[i], text)
+            }
+            head = false
+            for i in 0..s.at.features.len() {
+                if !hits(words_, "${s.at.features[i].name} ${s.at.features[i].about} mod menu") { continue }
+                if !head {
+                    head = true
+                    any = true
+                    v.col("hm", ui.Box { pad: pads(0.0, 22.0, 0.0, 8.0) }) { mut v => link(mut v, "l", "Mods", 14.0, Msg.Go { page: MODS }) }
+                }
+                mod_row(s, mut v, 4000 + i, s.at.features[i], text)
+            }
+            if told.len() > 0 {
+                any = true
+                h2(mut v, "told", "Named in the explanation")
+                for i in told { setting_row(s, mut v, 5000 + i, s.at.rows[i], true, r.inner) }
+            }
+            if !any { para(mut v, "none", "Nothing matches. Try one word, such as shadow or DLSS.", 14.0, DIM) }
+        }
+    }
+}
+
+// Buttons to pages, in as many lines as they need.
+fn door_buttons(mut v: ui.View<Msg>, names: Vec<str>, width: f32) {
+    let lines: Vec<Vec<u64>> = [[]]
+    let used: f32 = 0.0
+    for i in 0..names.len() {
+        let w = v.measure_text(names[i], font(14.0, BODY)) + 44.0
+        if used + w > width && used > 0.0 {
+            lines.push([])
+            used = 0.0
+        }
+        used += w
+        let last = lines.len() - 1
+        lines[last].push(i)
+    }
+    v.col("doors", ui.Box { gap: 10.0, pad: pads(0.0, 6.0, 0.0, 6.0) }) { mut v =>
+        for l in 0..lines.len() {
+            v.row_ix(l, ui.Box { h: .Hug, gap: 10.0 }) { mut v =>
+                for i in lines[l] { plain(mut v, "d$i", names[i], Msg.Go { page: names[i].clone() }) }
+            }
+        }
+    }
+}

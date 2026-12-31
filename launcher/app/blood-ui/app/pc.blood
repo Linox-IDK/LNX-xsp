@@ -1,0 +1,358 @@
+namespace launcher_ui
+
+// The PC itself: checks, warnings, the NVIDIA setting, what is copied for
+// help, and reports. As check.rs, warn.rs, nvidia.rs, pcinfo.rs and report.rs.
+
+const NT: str = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion"
+const CPU: str = "HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0"
+const PREFERENCES: str = "Software\\Microsoft\\DirectX\\UserGpuPreferences"
+const REPORT_MOST: u64 = 8388608
+
+struct Marked { files: Vec<str> = [], unread: u64 = 0 }
+
+fn look_for_marks(dir: str, mut found: Marked) needs { std.sys.Fs, Win } {
+    for name in Launcher.names_in(dir) {
+        let path = Launcher.path_join(dir, name)
+        let kind = Launcher.kind_of(path)
+        if kind == 2 {
+            look_for_marks(path, mut found)
+        } else if kind == 1 {
+            let mark = Win.mark(bytes(path).view_of(), 0)
+            if mark == 1 { found.files.push(path) } else if mark == 2 { found.unread += 1 }
+        } else if kind == 0 {
+            found.unread += 1
+        }
+    }
+}
+
+// The programs Windows is not told to start on the strong card.
+fn weak(i: Install) -> Vec<str> needs { std.sys.Fs, Win } {
+    let out: Vec<str> = []
+    let programs: Vec<str> = [program(i)]
+    let game = look_at_game(game_dir(i))
+    if game.exe.len() > 0 { programs.push(game.exe.clone()) }
+    for p in programs {
+        let there: u64 = 0
+        let b = std.Vec.zeroed_u8(1024)
+        let n = Win.registry(1, bytes(PREFERENCES).view_of(), bytes(p).view_of(), mut there, mut b.view_of_mut())
+        if !given(b, n).contains("GpuPreference=2") { out.push(p.clone()) }
+    }
+    out
+}
+
+// Whether Resizable BAR is off: 0 not known, 1 off, 2 on.
+fn rebar() -> u64 needs { Win } {
+    let smi = run_quiet(system("nvidia-smi.exe"), ["-q", "-d", "MEMORY"], "", "", 65536)
+    if smi.code == UNKNOWN { return 0 }
+    match Launcher.small_bar(smi.said) {
+        "1" => 1,
+        "0" => 2,
+        _ => 0,
+    }
+}
+
+fn check(i: Install) -> Vec<Found> needs { std.sys.Fs, Win } {
+    let missing: Vec<str> = []
+    let own = Launcher.file_name_of(program(i))
+    for f in [own, "SDL3.dll", "D3D12\\D3D12Core.dll"] { if !Launcher.is_file(Launcher.path_join(i.bin, f)) { missing.push(f.clone()) } }
+    let marks = Marked {}
+    look_for_marks(i.bin, mut marks)
+    let marked = Launcher.fields(Launcher.marked_files(marks.files.len(), marks.unread))
+    let all = drivers()
+    let c = card()
+    let unclear = false
+    let _ = driver_of(all, c, mut unclear)
+    let build = machine(NT, "CurrentBuildNumber")
+    if build.len() == 0 { build = "0" }
+    let f: Vec<str> = [build, std.text.join(missing, ", "), marked[0].clone(), marked[1].clone(), marked[2].clone(), flag(unclear), c.name.clone(), driver_advice(all), "${weak(i).len()}", "${rebar()}"]
+    for d in all {
+        f.push(d.card.clone())
+        f.push(d.version.clone())
+    }
+    let out: Vec<Found> = []
+    for r in records(Launcher.findings(std.text.join(f, F))) {
+        let p = Launcher.fields(r)
+        out.push(Found { mark: Launcher.number_at(p, 0), fix: p[1].clone(), words: p[2].clone() })
+    }
+    out
+}
+
+fn warnings(i: Install) -> Vec<Warning> needs { std.sys.Fs, Win } {
+    let why: str = ""
+    let missing = i.why.len() == 0 && nvidia(i, mut why) == "missing"
+    let at = settings_file(i)
+    let settings = if at.len() > 0 { read_text(at) } else { Text {} }
+    let text = if settings.there { settings.text.clone() } else { Table.first_settings() }
+    let commit: u64 = 0
+    let ram = Win.memory(mut commit)
+    let c = card()
+    let all = drivers()
+    let unclear = false
+    let driver = driver_of(all, c, mut unclear)
+    let b = std.Vec.zeroed_u8(256)
+    let lacks = given(b, Win.processor_lacks(mut b.view_of_mut()))
+    let f: Vec<str> = [c.name.clone(), "${c.family}", "${c.vram}", "$ram", "$commit", flag(rebar() == 1), lacks, flag(missing), flag(Win.sticks() == 1)]
+    if driver is .Some(d) {
+        f.push("1")
+        f.push(all[d].version.clone())
+        f.push(flag(all[d].has_age))
+        f.push("${all[d].age}")
+    } else {
+        for x in ["0", "", "0", "0"] { f.push(x.clone()) }
+    }
+    f.push("${Launcher.frame_gen(text)}")
+    f.push("${Win.refresh()}")
+    f.push(flag(Launcher.dlss_frame_gen(text)))
+    let out: Vec<Warning> = []
+    for r in records(Launcher.warnings(std.text.join(f, F))) {
+        let p = Launcher.fields(r)
+        out.push(Warning { level: Launcher.number_at(p, 0), fix: p[1].clone(), words: p[2].clone() })
+    }
+    out
+}
+
+fn fix(i: Install, what: str) -> Option<Done> needs { std.sys.Fs, Win } {
+    if what == "memory" {
+        if leave(system("control.exe"), ["sysdm.cpl,,3"], "") { return said("fix", "In the window that opened: Performance Settings, Advanced, Virtual memory.") }
+        return failed("fix", "Windows' settings could not be opened")
+    }
+    if what == "card" {
+        for p in weak(i) {
+            let error = Win.registry_set(bytes(PREFERENCES).view_of(), bytes(p).view_of(), bytes("GpuPreference=2;").view_of())
+            if error != 0 { return failed("fix", "Windows did not take the setting (error $error)") }
+        }
+        return said("check", "Windows starts the game on the strong card now.")
+    }
+    let marks = Marked {}
+    look_for_marks(i.bin, mut marks)
+    for f in marks.files { if Win.mark(bytes(f).view_of(), 1) != 1 { return failed("fix", "$f: the mark could not be removed") } }
+    let words = "${marks.files.len()} files are no longer marked as downloaded."
+    if marks.unread > 0 { words = "$words ${marks.unread} could not be looked at." }
+    said("check", words)
+}
+
+// ---- The NVIDIA setting ----
+
+fn nvidia_script(i: Install) -> str { Launcher.path_join(i.bin, "nvidia-profile.ps1") }
+
+// none, set, missing or unknown, and what the script says.
+fn nvidia(i: Install, mut why: str) -> str needs { std.sys.Fs, Win } {
+    let script = nvidia_script(i)
+    if !Launcher.is_file(system("nvapi64.dll")) || !Launcher.is_file(script) { return "none" }
+    let ran = run_quiet(powershell(), ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, "-Status"], "", "", 65536)
+    why = Launcher.trim_all(ran.said)
+    match ran.code {
+        0 => "set",
+        1 => "missing",
+        _ => "unknown",
+    }
+}
+
+fn nvidia_write(i: Install, remove: bool) -> Option<Done> needs { std.sys.Fs, Win } {
+    let script = nvidia_script(i)
+    if !Launcher.is_file(script) { return failed("nvidia", "bin\\nvidia-profile.ps1 is missing: unpack the package again") }
+    let args = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"$script\"${if remove { " -Remove" } else { "" }}"
+    let code: u64 = 0
+    let how = Win.elevated(bytes(powershell()).view_of(), bytes(args).view_of(), mut code)
+    if how == 1 { return failed("nvidia", "nothing was changed: Windows' question was answered with No") }
+    if how == 2 { return failed("nvidia", "Windows did not say how it went") }
+    if code == 3 { return failed("nvidia", "the driver did not keep the setting. In the NVIDIA App, turn off automatic game optimization, then try again") }
+    if code != 0 { return failed("nvidia", "the driver setting could not be changed (error $code)") }
+    let _ = Launcher.write_file(Launcher.path_join(i.home, "nvidia-asked.txt"), bytes("answered: ${if remove { "no" } else { "yes" }}\r\n").view_of(), true)
+    let why: str = ""
+    let state = nvidia(i, mut why)
+    .Some(Done.NvidiaDone { state: state, why: why, remove: remove })
+}
+
+// ---- What is copied for help ----
+
+fn known(n: u64) -> str { if n == UNKNOWN { "0" } else { "$n" } }
+
+fn pc_info(root: str, launch: Launch, reason: str) -> str needs { std.sys.Fs, Win } {
+    let i = open_install(root)
+    let commit: u64 = 0
+    let ram = Win.memory(mut commit)
+    let main = card()
+    let last = reason.clone()
+    if last.len() == 0 { last = explain(UNKNOWN, good_text(Launcher.log_tail(Launcher.path_join(log_dir(i), "play.log"), 1000000000, 1048576)), "").title }
+    let cache = cache_dir(i)
+    let game = game_dir(i)
+    let shaders = if cache.len() > 0 { Win.free(bytes(cache).view_of()) } else { UNKNOWN }
+    let drive = if game.len() > 0 { Win.free(bytes(game).view_of()) } else { UNKNOWN }
+    let f: Vec<str> = [Table.version(), machine(NT, "ProductName"), machine(NT, "CurrentBuildNumber"), machine(CPU, "ProcessorNameString"), "$ram", "$commit", flag(launch.series_s), launch.size.clone(),
+        flag(shaders != UNKNOWN), known(shaders), flag(drive != UNKNOWN), known(drive), flag(last.len() > 0), last]
+    for d in drivers() {
+        f.push(d.card.clone())
+        f.push(d.version.clone())
+        f.push(if d.card == main.name { "${main.vram}" } else { "0" })
+    }
+    Launcher.pc_text(std.text.join(f, F))
+}
+
+// ---- A report ----
+
+fn clean(text: str) -> str needs { Win } { Launcher.scrub_owned(scrub(text)) }
+
+fn words_of(text: str) -> str {
+    let out: Vec<str> = []
+    for w in text.replace("\n", " ").replace("\r", " ").replace("\t", " ").split(" ") { if w.len() > 0 { out.push(w.clone()) } }
+    std.text.join(out, " ")
+}
+
+fn events(log: str, query: str) -> Vec<str> needs { Win } {
+    let q = "/q:*[System[$query and TimeCreated[timediff(@SystemTime) <= 86400000]]]"
+    run_quiet(system("wevtutil.exe"), ["qe", log.clone(), q, "/f:text", "/c:20", "/rd:true"], "", "", 1048576).said.replace("\r\n", "\n").split("Event[")
+}
+
+fn system_text(i: Install) -> str needs { std.sys.Fs, Win } {
+    let commit: u64 = 0
+    let ram = Win.memory(mut commit)
+    let out = "Windows: ${machine(NT, "ProductName")} build ${machine(NT, "CurrentBuildNumber")}\nRAM: ${tenths(ram)} GB; commit limit ${tenths(commit)} GB\nCPU: ${Launcher.trim_all(machine(CPU, "ProcessorNameString"))}\n"
+    for d in drivers() { out.push("GPU: ${d.card}, driver ${d.version}\n") }
+    let exe = program(i)
+    let sum = Launcher.file_sha(exe)
+    if sum.len() > 16 { out.push("${Launcher.file_name_of(exe)}: ${size_of(exe)} bytes, sha256 ${sum[0..16].clone()}\n") }
+    let n: u64 = 0
+    for e in events("Application", "Provider[@Name='Application Error' or @Name='Windows Error Reporting']") {
+        if n >= 5 || !(e.contains("larp") || e.contains("lnx.exe") || e.contains("_master.exe")) { continue }
+        n += 1
+        let lines = e.split("\n")
+        let some: Vec<str> = []
+        for k in 1..lines.len() { if k <= 24 { some.push(lines[k].clone()) } }
+        out.push("\nCrash event:\n${std.text.join(some, "\n")}\n")
+    }
+    let power = events("System", "Provider[@Name='Microsoft-Windows-Kernel-Power'] and EventID=41")
+    for k in 1..power.len() {
+        if k > 3 { break }
+        let when: str = ""
+        for l in power[k].split("\n") {
+            let t = Launcher.trim_all(l)
+            if when.len() == 0 && t.starts_with("Date:") { when = Launcher.trim_all(t[5..t.len()].clone()) }
+        }
+        out.push("\nWindows restarted without a clean shutdown at $when\n")
+    }
+    out
+}
+
+// Copies what a report holds into its folder, without names; the last part of a large one.
+fn gather(i: Install, to: str, most: u64, mut names: Vec<str>) -> str needs { std.sys.Fs, Win } {
+    let logs = log_dir(i)
+    let files: Vec<Pair> = []
+    for n in ["play.log", "play.log.err", "play-before-restart.log", "mem-watch.csv"] { files.push(Pair { key: Launcher.path_join(logs, n), value: n.clone() }) }
+    files.push(Pair { key: Launcher.path_join(i.root, "options.ini"), value: "options.ini" })
+    for n in ["extra-env.txt", "bindings.ini"] { files.push(Pair { key: Launcher.path_join(i.bin, n), value: n.clone() }) }
+    files.push(Pair { key: Launcher.path_join(i.home, "play-profile.ini"), value: "play-profile.ini" })
+    for kind in ["previous", "crashes"] {
+        let short = if kind == "crashes" { "crash" } else { "previous" }
+        for n in records(Launcher.newest_logs(Launcher.path_join(logs, kind), 2)) { files.push(Pair { key: Launcher.path_join(logs, "$kind\\$n"), value: "$short-$n" }) }
+    }
+    let settings = settings_file(i)
+    if settings.len() > 0 { files.push(Pair { key: settings, value: "settings.ini" }) }
+    for f in files {
+        let size = size_of(f.key)
+        if size == 0 { continue }
+        let said = Launcher.log_tail(f.key, 1000000000, most)
+        if !said.starts_with("1") { return "could not read ${f.value}" }
+        let text = good_text(said)
+        if size > most { text = "${good_text(Launcher.log_head(f.key, 120))}\n[...]\n$text" }
+        let why = Launcher.write_file(Launcher.path_join(to, f.value), bytes(clean(text)).view_of(), false)
+        if why.len() > 0 { return "could not write ${f.value}: $why" }
+        names.push(f.value.clone())
+    }
+    ""
+}
+
+fn line_with(text: str, start: str) -> str {
+    for l in text.split("\n") { if l.starts_with(start) { return l.clone() } }
+    "not found"
+}
+
+fn report_make(i: Install, words: Vec<str>) -> Option<Done> needs { std.sys.Fs, Win } {
+    if words.len() == 3 {
+        let why = Launcher.lacking(words[0], 15, 80, "\"What happened\"")
+        if why.len() == 0 { why = Launcher.lacking(words[1], 8, 40, "\"Before it\"") }
+        if why.len() > 0 {
+            while why.ends_with(".") { why = why[0..why.len() - 1].clone() }
+            return failed("report", why)
+        }
+    }
+    let work = own_dir()
+    for n in Launcher.names_in(work) { if n.starts_with("report-") { let _ = Launcher.remove_all(Launcher.path_join(work, n)) } }
+    let stamp = stamp_now()
+    let r = Report { id: stamp.replace("-", ""), dir: Launcher.path_join(work, "report-$stamp") }
+    let why = Launcher.make_dirs(r.dir)
+    if why.len() > 0 { return failed("report", "could not make ${r.dir}: $why") }
+    let about = clean(system_text(i))
+    if words.len() == 3 {
+        let heads: Vec<str> = ["What happened", "Before it", "How often"]
+        for n in 0..3 {
+            let t = clean(words_of(words[n]))
+            if t.len() > 0 { r.text.push(Pair { key: heads[n].clone(), value: t }) }
+        }
+    }
+    r.text.push(Pair { key: "Card", value: line_with(about, "GPU:") })
+    r.text.push(Pair { key: "Program", value: line_with(about, "${Launcher.file_name_of(program(i))}:") })
+    let zip = "report-${r.id}.zip"
+    for most in [3145728u64, 1048576u64] {
+        let names: Vec<str> = []
+        why = gather(i, r.dir, most, mut names)
+        if why.len() > 0 { return failed("report", why) }
+        if !names.any({ n => n.ends_with(".log") }) {
+            let _ = Launcher.remove_all(r.dir)
+            return failed("report", "there are no logs yet: start the game once first")
+        }
+        why = Launcher.write_file(Launcher.path_join(r.dir, "system.txt"), bytes(about).view_of(), false)
+        if why.len() > 0 { return failed("report", why) }
+        names.push("system.txt")
+        let _ = Launcher.remove_file(Launcher.path_join(r.dir, zip))
+        let args: Vec<str> = ["-a", "-c", "-f", zip.clone()]
+        for n in names { args.push(n.clone()) }
+        let ran = run_quiet(system("tar.exe"), args, r.dir, "", 65536)
+        if ran.code != 0 { return failed("report", "could not make the zip: ${Launcher.trim_all(ran.said)}") }
+        r.files = names.clone()
+        r.bytes = size_of(Launcher.path_join(r.dir, zip))
+        if r.bytes <= REPORT_MOST { return .Some(Done.Report { of: r }) }
+    }
+    failed("report", "the logs are too large for one report: open the logs folder and hand on the part you need")
+}
+
+fn report_save(r: Report) -> Option<Done> needs { std.sys.Fs, Win } {
+    let name = "report-${r.id}.zip"
+    let desktop = Launcher.path_join(env_var("USERPROFILE"), "Desktop")
+    let to = pick_path(2, "Save the zip", if Launcher.is_dir(desktop) { desktop } else { "" }, name, "Zip", "zip")
+    if to.len() == 0 { return .None }
+    let _ = Launcher.remove_file(to)
+    let why = Launcher.copy_file(Launcher.path_join(r.dir, name), to)
+    if why.len() > 0 { return failed("report", "could not write $to: $why") }
+    show_file(to)
+    said("report", "Saved. Hand it on yourself.")
+}
+
+fn cut(text: str, most: u64) -> str {
+    if Launcher.chars_in(text) <= most { return text.clone() }
+    let end = std.num.min<u64>(most, text.len())
+    while !text.is_char_boundary(end) { end -= 1 }
+    "${text[0..end].clone()}…"
+}
+
+// Sends the report shown: after the last of two clicks, and by nothing else.
+fn report_send(i: Install, r: Report) -> Option<Done> needs { std.sys.Fs, Win } {
+    let address = report_address(i)
+    if address.len() == 0 { return failed("report", "this package has no address for reports: save the zip and hand it on yourself") }
+    let last = Launcher.path_join(i.home, "report-last.txt")
+    let sent = (time_of(last) / 1000000000).to_u64()
+    let now = Win.seconds()
+    if sent > 0 && now >= sent && now - sent < 300 { return failed("report", "a report was sent just now: wait ${(300 - (now - sent) + 59) / 60} more minutes") }
+    let fields: Vec<str> = []
+    for n in 1..r.text.len() { fields.push("{\"name\":${std.json.encode(r.text[n].key)},\"value\":${std.json.encode(cut(r.text[n].value, 1000))},\"inline\":false}") }
+    let what = if r.text.len() > 0 { cut(r.text[0].value, 3500) } else { "" }
+    let message = "{\"username\":\"Larp reports\",\"allowed_mentions\":{\"parse\":[]},\"embeds\":[{\"title\":\"Report ${r.id}\",\"description\":${std.json.encode(what)},\"color\":12985918,\"fields\":[${std.text.join(fields, ",")}]}]}"
+    let why = Launcher.write_file(Launcher.path_join(r.dir, "message.json"), bytes(message).view_of(), false)
+    if why.len() > 0 { return failed("report", why) }
+    // The address goes in by the standard input, so that no other program sees it.
+    let config = "url = \"$address\"\nform = \"payload_json=<message.json;type=application/json\"\nform = \"files[0]=@report-${r.id}.zip;type=application/zip\"\n"
+    let ran = run_quiet(system("curl.exe"), ["-q", "-sSf", "--max-time", "180", "-o", "NUL", "--config", "-"], r.dir, config, 65536)
+    if ran.code != 0 { return failed("report", "the report could not be sent: ${Launcher.trim_all(ran.said.replace(address, "the address"))}") }
+    let _ = Launcher.write_file(last, bytes(stamp_now()).view_of(), true)
+    .Some(Done.Sent { id: r.id.clone() })
+}

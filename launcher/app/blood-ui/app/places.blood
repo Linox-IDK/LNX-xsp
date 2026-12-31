@@ -1,0 +1,308 @@
+namespace launcher_ui
+
+// The window's pages by name, and what is chosen but not saved.
+
+pub const PLAY: str = "Play"
+pub const MOST: str = "Most used"
+pub const PRESETS: str = "Presets"
+pub const KEYS: str = "Keybinds"
+pub const SWITCHES: str = "Switches"
+pub const MODS: str = "Mods"
+const PAD_LINE: str = "LARP_DS_LIGHTBAR"
+const MAGENTA: str = "ff0090"
+
+pub const TOOLS: [str; 11] = ["Guide", "Check this PC", "NVIDIA setting", "Last run", "Restore a save", "Report a problem", "Files", "Shaders", "Share settings", "Ultrawide mod", "Photos"]
+// Words a tool is looked for by, besides its name.
+const TOOL_WORDS: [str; 11] = [
+    "help start first how", "crash closes gpu card resizable bar fix copy info specs discord", "driver profile heap crash reset", "log errors fps",
+    "backup copy lost progress undo saves", "bug issue send logs", "folder saves game package backup copies dlss fsr", "cache move compile build folder",
+    "export import friend", "21:9 32:9 wide", "pictures camera phone snapshot selfie gallery export jpg",
+]
+const TOOL_GROUPS: [str; 4] = ["Start here", "Something is wrong", "This package", "From the game"]
+
+// The first tool of each group.
+fn group_start(g: u64) -> u64 {
+    match g {
+        0 => 0,
+        1 => 1,
+        2 => 6,
+        3 => 10,
+        _ => 11,
+    }
+}
+
+const SIZES: [str; 14] = ["3840x2160", "7680x2160", "5120x2160", "5120x1440", "3440x1440", "2560x1080", "3840x2400", "2880x1800", "2560x1600", "2560x1440", "1920x1200", "1920x1080", "1664x936", "1280x720"]
+
+// A page of the settings: its place, name, what it is about, and how much of it is changed.
+pub struct Door { pub place: str, pub name: str, pub about: str, pub n: u64 = 0 }
+
+fn tool_ix(name: str) -> u64 {
+    for i in 0..TOOLS.len() { if TOOLS[i] == name { return i } }
+    99
+}
+
+fn is_tool(name: str) -> bool { tool_ix(name) < 99 }
+
+// play, mods, help or settings.
+fn tab_of(page: str) -> str {
+    if page == PLAY { return "play" }
+    if page == MODS { return "mods" }
+    if is_tool(page) { "help" } else { "settings" }
+}
+
+fn place_name(at: u64) -> str { Table.places()[at].split("\t")[0].clone() }
+fn place_count() -> u64 { Table.places().len() }
+
+fn changed_in(s: State, cat: u64) -> u64 {
+    let n: u64 = 0
+    for r in s.at.rows { if r.cat == cat && has(s.pending, r.key) { n += 1 } }
+    n
+}
+
+// The pages of the settings, place by place, as in the menu over the game.
+fn doors(s: State) -> Vec<Door> {
+    let all: Vec<Door> = []
+    for p in 0..place_count() {
+        let place = place_name(p)
+        if p == 0 {
+            all.push(Door { place: place.clone(), name: MOST, about: "What most players change. Each one is in its own category too." })
+            all.push(Door { place: place.clone(), name: PRESETS, about: "A whole set, made for your card" })
+        }
+        for c in 0..s.at.cats.len() {
+            if s.at.cats[c].place != place || !s.at.rows.any({ r => r.cat == c }) { continue }
+            all.push(Door { place: place.clone(), name: s.at.cats[c].name.clone(), about: s.at.cats[c].about.clone(), n: changed_in(s, c) })
+            if s.at.cats[c].name == "Controls" { all.push(Door { place: place.clone(), name: KEYS, about: "Keyboard and mouse", n: s.bound.len() }) }
+        }
+        if place == "Fixes" { all.push(Door { place: place.clone(), name: SWITCHES, about: "Fixes and tests read at each start", n: s.flips.len() }) }
+    }
+    all
+}
+
+fn door_of(all: Vec<Door>, name: str) -> Option<u64> {
+    for i in 0..all.len() { if all[i].name == name { return .Some(i) } }
+    .None
+}
+
+// The page a place is opened at: the one it was left at, else its first.
+fn door_into(s: State, all: Vec<Door>, place: str) -> str {
+    if of(s.left, place) is .Some(p) { return p }
+    for d in all { if d.place == place { return d.name.clone() } }
+    MOST
+}
+
+// All pages in one row: which way the blade goes from one to another.
+fn order(s: State, page: str) -> u64 {
+    match tab_of(page) {
+        "play" => 0,
+        "settings" => 100 + (door_of(doors(s), page) ?? 0),
+        "mods" => 200,
+        _ => 300 + tool_ix(page),
+    }
+}
+
+// The page `--page` names, in short or in full.
+fn first_page(s: State, given: str) -> str {
+    let name = match given {
+        "" => PLAY,
+        "play" => PLAY,
+        "settings" => MOST,
+        "mods" => MODS,
+        "help" => "Guide",
+        "presets" => PRESETS,
+        "keys" => KEYS,
+        "tools" => "Check this PC",
+        "log" => "Last run",
+        "files" => "Files",
+        "shaders" => "Shaders",
+        "report" => "Report a problem",
+        "photos" => "Photos",
+        _ => given.clone(),
+    }
+    if name == PLAY || name == MODS || is_tool(name) || door_of(doors(s), name) is .Some(_) { name } else { PLAY }
+}
+
+// ---- What is chosen ----
+
+fn has(list: Vec<Pair>, key: str) -> bool { list.any({ p => p.key == key }) }
+
+fn of(list: Vec<Pair>, key: str) -> Option<str> {
+    for p in list { if p.key == key { return .Some(p.value.clone()) } }
+    .None
+}
+
+fn drop_key(mut list: Vec<Pair>, key: str) { list.retain({ p => p.key != key }) }
+
+// Sets a value, or takes it out where it is what the file says already.
+fn put(mut list: Vec<Pair>, key: str, value: str, is: str) {
+    if value == is { drop_key(mut list, key) } else { put_pair(mut list, key, value) }
+}
+
+fn changes(s: State) -> u64 { s.pending.len() + s.flips.len() + s.bound.len() + s.modded.len() }
+
+fn drop_changes(mut s: State) {
+    s.pending = []
+    s.flips = []
+    s.bound = []
+    s.modded = []
+}
+
+fn row_at(s: State, key: str) -> Option<u64> {
+    for i in 0..s.at.rows.len() { if s.at.rows[i].key == key { return .Some(i) } }
+    .None
+}
+
+fn value_of(s: State, r: Row) -> str { of(s.pending, r.key) ?? r.value.clone() }
+
+fn set_row(mut s: State, key: str, value: str) {
+    let .Some(i) = row_at(s, key) else { return }
+    if value == s.at.rows[i].value && s.at.rows[i].unknown.len() == 0 { drop_key(mut s.pending, key) } else { put_pair(mut s.pending, key, value) }
+}
+
+fn keys_of(s: State, act: KeyAct) -> str { of(s.bound, act.name) ?? act.keys.clone() }
+
+fn key_list(keys: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for k in keys.split(", ") { if k.len() > 0 { out.push(k.clone()) } }
+    out
+}
+
+// What a preset sets the consoles to: "" leaves it, else S or X.
+fn preset_console(p: Preset) -> str {
+    match p.series_s {
+        1 => "S",
+        0 => "X",
+        _ => "",
+    }
+}
+
+fn preset_used(s: State, p: Preset) -> bool {
+    let box = preset_console(p)
+    if box.len() > 0 && (box == "S") != s.at.launch.series_s { return false }
+    for k in 0..p.values.len() {
+        if p.values[k].len() == 0 { continue }
+        if row_at(s, PRESET_KEYS[k]) is .Some(i) { if value_of(s, s.at.rows[i]) != p.values[k] { return false } }
+    }
+    true
+}
+
+fn switch_of(s: State, name: str) -> Option<u64> {
+    for i in 0..s.at.switches.len() { if s.at.switches[i].name == name { return .Some(i) } }
+    .None
+}
+
+fn flip_of(s: State, name: str) -> Option<u64> {
+    for i in 0..s.flips.len() { if s.flips[i].name == name { return .Some(i) } }
+    .None
+}
+
+// A switch as it is chosen: its value, or .None for off.
+fn switch_now(s: State, sw: Switch) -> Option<str> {
+    if flip_of(s, sw.name) is .Some(i) { return if s.flips[i].on { .Some(s.flips[i].value.clone()) } else { .None } }
+    if sw.on { .Some(sw.value.clone()) } else { .None }
+}
+
+fn put_flip(mut s: State, name: str, on: bool, value: str) {
+    let same = false
+    if switch_of(s, name) is .Some(i) { same = s.at.switches[i].on == on && (!on || s.at.switches[i].value == value) }
+    s.flips.retain({ f => f.name != name })
+    if !same { s.flips.push(Flip { name: name.clone(), on: on, value: if on { value.clone() } else { "" } }) }
+}
+
+// ---- The light bar of a controller ----
+
+fn hex_byte(v: f32) -> str {
+    let n = std.num.clamp<f32>(std.f32.round(v), 0.0, 255.0).to_u64()
+    let digits = "0123456789abcdef"
+    "${digits[n / 16..n / 16 + 1]}${digits[n % 16..n % 16 + 1]}"
+}
+
+fn hsv(h: f32, s: f32, v: f32, n: f32) -> f32 {
+    let k = n + h * 6.0
+    while k >= 6.0 { k -= 6.0 }
+    let lower = std.num.min<f32>(k, 4.0 - k)
+    255.0 * v * (1.0 - s * std.num.clamp<f32>(lower, 0.0, 1.0))
+}
+
+fn colour_words(h: f32, s: f32, v: f32) -> str { "${hex_byte(hsv(h, s, v, 5.0))}${hex_byte(hsv(h, s, v, 3.0))}${hex_byte(hsv(h, s, v, 1.0))}" }
+
+// The number of a colour written as rrggbb.
+fn colour_number(text: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..text.len() {
+        let c = std.text.lower(text).byte(i)
+        n = n * 16 + (if c >= 'a' && c <= 'f' { c.to_u64() - 87 } else if c >= '0' && c <= '9' { c.to_u64() - 48 } else { 0 })
+    }
+    n
+}
+
+struct Hsv { h: f32, s: f32, v: f32 }
+
+fn to_hsv(text: str) -> Hsv {
+    let n = colour_number(text)
+    let r = (n / 65536 % 256).to_f32() / 255.0
+    let g = (n / 256 % 256).to_f32() / 255.0
+    let b = (n % 256).to_f32() / 255.0
+    let high = std.num.max<f32>(r, std.num.max<f32>(g, b))
+    let d = high - std.num.min<f32>(r, std.num.min<f32>(g, b))
+    let h = if d == 0.0 { 0.0 } else if high == r { (g - b) / d } else if high == g { 2.0 + (b - r) / d } else { 4.0 + (r - g) / d }
+    let turn = h / 6.0
+    if turn < 0.0 { turn += 1.0 }
+    Hsv { h: turn, s: if high > 0.0 { d / high } else { 0.0 }, v: high }
+}
+
+// What the light bar is set to: rrggbb, or "off" for left alone.
+fn pad_colour(s: State) -> str {
+    if flip_of(s, PAD_LINE) is .Some(i) { return if s.flips[i].on { s.flips[i].value.clone() } else { MAGENTA } }
+    if row_at(s, "ds_lightbar") is .Some(r) {
+        match s.at.rows[r].value {
+            "magenta" => return MAGENTA
+            "blue" => return "0040ff"
+            "red" => return "ff0000"
+            "green" => return "00ff40"
+            "white" => return "ffffff"
+            "off" => return "off"
+            _ => {}
+        }
+    }
+    if switch_of(s, PAD_LINE) is .Some(i) { if s.at.switches[i].on { return s.at.switches[i].value.clone() } }
+    MAGENTA
+}
+
+// The colour is a line of extra-env.txt; the game's own option goes back to default, or it would win.
+fn pick_pad_colour(mut s: State, value: str) {
+    let line: str = MAGENTA
+    if switch_of(s, PAD_LINE) is .Some(i) { if s.at.switches[i].on { line = s.at.switches[i].value.clone() } }
+    let row = row_at(s, "ds_lightbar")
+    let own = if row is .Some(r) { s.at.rows[r].value.clone() } else { "default" }
+    s.flips.retain({ f => f.name != PAD_LINE })
+    let changed = value != line || own != "default"
+    if changed { s.flips.push(Flip { name: PAD_LINE, on: true, value: value.clone() }) }
+    if row.is_some() { set_row(mut s, "ds_lightbar", if changed { "default" } else { own }) }
+    s.jobs.push(light_job(s, value))
+}
+
+fn light_job(s: State, value: str) -> Job { Job.Light { root: s.at.root.clone(), on: value != "off", rgb: if value == "off" { 0 } else { colour_number(value) } } }
+
+// The key names of `Launcher`, by Windows' numbers; what has none is written as its number.
+fn caught_name(code: u64) -> str {
+    let mouse: Vec<str> = ["Mouse3", "Mouse4", "Mouse5", "WheelUp", "WheelDown"]
+    if code == 1 { return "Mouse1" }
+    if code == 2 { return "Mouse2" }
+    if code >= 0x103 && code <= 0x107 { return mouse[code - 0x103].clone() }
+    if (code >= 48 && code <= 57) || (code >= 65 && code <= 90) {
+        let out: str = ""
+        std.text.push_scalar(mut out, code.to_u32())
+        return out
+    }
+    for n in CODES { if n.split(" ")[1] == "$code" { return n.split(" ")[0].clone() } }
+    let digits = "0123456789ABCDEF"
+    "0x${digits[code / 16 % 16..code / 16 % 16 + 1]}${digits[code % 16..code % 16 + 1]}"
+}
+
+const CODES: [str; 63] = [
+    "Backspace 8", "Tab 9", "Enter 13", "Shift 16", "Ctrl 17", "Alt 18", "CapsLock 20", "Esc 27", "Space 32", "PageUp 33", "PageDown 34", "End 35",
+    "Home 36", "Left 37", "Up 38", "Right 39", "Down 40", "Insert 45", "Delete 46", "Numpad0 96", "Numpad1 97", "Numpad2 98", "Numpad3 99", "Numpad4 100",
+    "Numpad5 101", "Numpad6 102", "Numpad7 103", "Numpad8 104", "Numpad9 105", "Multiply 106", "Add 107", "Subtract 109", "Decimal 110", "Divide 111", "F1 112", "F2 113",
+    "F3 114", "F4 115", "F5 116", "F6 117", "F7 118", "F8 119", "F9 120", "F10 121", "F11 122", "F12 123", "Semicolon 186", "Equals 187",
+    "Comma 188", "Minus 189", "Period 190", "Slash 191", "Tilde 192", "LBracket 219", "Backslash 220", "RBracket 221", "Quote 222", "LShift 160", "RShift 161", "LCtrl 162", "RCtrl 163", "LAlt 164", "RAlt 165",
+]

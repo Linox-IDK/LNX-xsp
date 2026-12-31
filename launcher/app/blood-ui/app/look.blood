@@ -1,0 +1,398 @@
+namespace launcher_ui
+
+// The launcher's look: near-black and silver, and red only for what is chosen
+// or acts. The numbers are those of ../ui/style.css.
+
+const INK: u32 = 0x0b0a0e
+const LINE: u32 = 0x2a2630
+const RED: u32 = 0xc6263e
+const BRIGHT: u32 = 0xff3350
+const SILVER: u32 = 0xd8d5dc
+const WHITE: u32 = 0xf2eef4
+const DIM: u32 = 0xa8a1ae
+const MUTED: u32 = 0x7d7683
+const RULE: u32 = 0x1d1a22
+
+// Typefaces beside the window's own: 16 on.
+pub const HEAVY: u8 = 16u8
+pub const KANJI: u8 = 17u8
+pub const TITLE: u8 = 18u8
+const BODY: u8 = ui.FACE_REGULAR
+const HALF: u8 = ui.FACE_SEMIBOLD
+const BOLD: u8 = ui.FACE_BOLD
+
+fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
+
+// A colour seen through, as strong as it is in a web page. This window mixes light, a page mixes
+// numbers: the same share gives a brighter red over black here, and a weaker shade over a picture.
+fn tint(hex: u32, a: f32) -> ui.Color {
+    if a <= 0.0 { return ui.Color.from_rgb(hex, 0.0) }
+    if a >= 1.0 { return rgb(hex) }
+    let c = (std.num.max<u32>(hex / 65536, std.num.max<u32>(hex / 256 % 256, hex % 256))).to_f32() / 255.0
+    if c < 0.14 { return ui.Color.from_rgb(hex, 1.0 - std.f32.pow(1.0 - a, 2.2)) }
+    let under: f32 = 0.0431
+    let far = std.f32.pow(under + (c - under) * a, 2.2) - std.f32.pow(under, 2.2)
+    ui.Color.from_rgb(hex, far / (std.f32.pow(c, 2.2) - std.f32.pow(under, 2.2)))
+}
+fn pt(x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(x, y) }
+fn fixed(n: f32) -> ui.Sizing { ui.Sizing.Fixed { pt: n } }
+fn pads(left: f32, top: f32, right: f32, bottom: f32) -> ui.Insets { ui.Insets { left, top, right, bottom } }
+
+fn font(size: f32, face: u8) -> ui.Font {
+    ui.Font { face, size_pt: size, explicit_face: true, line_height: std.f32.round(size * 1.5) }
+}
+
+fn ink_style(mut v: ui.View<Msg>, size: f32, face: u8, hex: u32) -> ui.StyleId {
+    v.style(ui.Style { color: .Some(rgb(hex)), font: font(size, face) })
+}
+
+// Text as wide as it is.
+fn words(mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8, hex: u32) {
+    let st = ink_style(mut v, size, face, hex)
+    v.text_box(key, text, .Hug, .Hug, st)
+}
+
+// Text that fills its place and goes on in the next line.
+fn para(mut v: ui.View<Msg>, key: str, text: str, size: f32, hex: u32) {
+    let st = ink_style(mut v, size, BODY, hex)
+    v.text_box(key, text, .Fill, .Hug, st)
+}
+
+fn para_in(mut v: ui.View<Msg>, key: str, text: str, size: f32, hex: u32, most: f32) {
+    v.col(key, ui.Box { max_w: most }) { mut v => para(mut v, "text", text, size, hex) }
+}
+
+fn gap(mut v: ui.View<Msg>, key: str, h: f32) { v.spacer(key, fixed(0.0), fixed(h)) }
+
+fn line(mut v: ui.View<Msg>, key: str, h: f32, hex: u32) {
+    let st = v.style(ui.Style { bg: .Some(rgb(hex)) })
+    v.rect(key, ui.Box { style: st, h: fixed(h) })
+}
+
+fn h1(mut v: ui.View<Msg>, text: str) {
+    v.col("h1", ui.Box { gap: 8.0, pad: pads(0.0, 0.0, 0.0, 8.0) }) { mut v =>
+        let st = v.style(ui.Style { color: .Some(rgb(WHITE)), font: ui.Font { face: HEAVY, size_pt: 26.0, explicit_face: true, letter_spacing: 1.3 } })
+        v.text("t", std.text.upper(text), st)
+        v.describe_heading()
+        line(mut v, "u", 2.0, RED)
+    }
+}
+
+fn h2(mut v: ui.View<Msg>, key: str, text: str) {
+    v.col(key, ui.Box { pad: pads(0.0, 22.0, 0.0, 8.0) }) { mut v =>
+        words(mut v, "t", text, 14.0, HALF, WHITE)
+        v.describe_heading()
+    }
+}
+
+// Straight lines around a slanted shape: corners top left, top right, bottom right, bottom left.
+fn four(mut c: ui.canvas.Ctx, a: ui.canvas.Pt, b: ui.canvas.Pt, d: ui.canvas.Pt, e: ui.canvas.Pt, top: ui.Color, under: ui.Color) {
+    c.tri(a, b, d, top, top, under, 0u32)
+    c.tri(a, d, e, top, under, under, 0u32)
+    // The same again, cut the other way: it hides the hairline where the two halves meet.
+    if top.a >= 1.0 && under.a >= 1.0 {
+        c.tri(a, b, e, top, top, under, 0u32)
+        c.tri(b, d, e, top, under, under, 0u32)
+    }
+}
+
+fn clear_style(size: f32, face: u8, hex: u32, hover: u32, pad: ui.Insets) -> ui.Style {
+    ui.Style {
+        color: .Some(rgb(hex)), hover_color: .Some(rgb(hover)), font: font(size, face), pad: pad,
+        bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), text_align: .Some(.Left),
+    }
+}
+
+// The red slanted button: what a page is there for.
+fn blade(mut v: ui.View<Msg>, key: str, label: str, msg: Msg, on: bool) {
+    let f = font(14.0, BOLD)
+    let w = std.f32.ceil(v.measure_text(label, f)) + 66.0
+    let h: f32 = 39.0
+    v.stack(key, ui.Box { w: fixed(w), h: fixed(h) }) { mut v =>
+        let id = v.scope_id().child("b")
+        let fill = rgb(if !on { LINE } else if v.is_hovered(id) { 0xdc2f49 } else { RED })
+        v.canvas_static("s", ui.Size.new(w, h)) { mut c => four(mut c, pt(8.0, 0.0), pt(w, 0.0), pt(w - 20.0, h), pt(0.0, h), fill, fill) }
+        v.decorative()
+        if on {
+            let st = v.style(clear_style(14.0, BOLD, 0xffffff, 0xffffff, pads(26.0, 9.0, 20.0, 9.0)))
+            v.button_box("b", label, .Fill, .Fill, st, msg.clone())
+        } else {
+            let st = v.style(clear_style(14.0, BOLD, DIM, DIM, pads(26.0, 9.0, 20.0, 9.0)))
+            v.text_box("b", label, .Fill, .Fill, st)
+            v.describe(ui.DISABLED, "")
+        }
+    }
+}
+
+fn plain(mut v: ui.View<Msg>, key: str, label: str, msg: Msg) {
+    let st = v.style(ui.Style {
+        color: .Some(rgb(SILVER)), hover_color: .Some(rgb(0xffffff)), font: font(14.0, BODY), pad: ui.Insets.xy(16.0, 8.0),
+        bg: .Some(rgb(INK)), hover_bg: .Some(rgb(INK)), pressed_bg: .Some(rgb(0x16131a)), border_w: 1.0, border: .Some(rgb(LINE)), hover_border: .Some(rgb(SILVER)),
+    })
+    v.button_box(key, label, .Hug, .Hug, st, msg.clone())
+}
+
+// Text that leads somewhere: underlined in red.
+fn link(mut v: ui.View<Msg>, key: str, label: str, size: f32, msg: Msg) {
+    let f = font(size, BODY)
+    let w = std.f32.ceil(v.measure_text(label, f)) + 1.0
+    v.col(key, ui.Box { w: fixed(w), h: .Hug }) { mut v =>
+        let id = v.scope_id().child("b")
+        let on = v.is_hovered(id)
+        let st = v.style(clear_style(size, BODY, SILVER, 0xffffff, ui.Insets.zero()))
+        v.button_box("b", label, .Fill, .Hug, st, msg.clone())
+        line(mut v, "u", 1.0, if on { BRIGHT } else { RED })
+    }
+}
+
+// One that only says where something is.
+fn quiet_link(mut v: ui.View<Msg>, key: str, label: str, msg: Msg) {
+    let w = std.f32.ceil(v.measure_text(label, font(12.0, BODY))) + 1.0
+    v.col(key, ui.Box { w: fixed(w), h: .Hug }) { mut v =>
+        let on = v.is_hovered(v.scope_id().child("b"))
+        let st = v.style(clear_style(12.0, BODY, DIM, SILVER, ui.Insets.zero()))
+        v.button_box("b", label, .Fill, .Hug, st, msg.clone())
+        line(mut v, "u", 1.0, if on { MUTED } else { 0x3a3442 })
+    }
+}
+
+pub struct Part { pub text: str, pub go: Option<Msg> = Option.None, pub strong: bool = false }
+
+fn t(text: str) -> Part { Part { text: text.clone() } }
+fn b(text: str) -> Part { Part { text: text.clone(), strong: true } }
+fn a(text: str, msg: Msg) -> Part { Part { text: text.clone(), go: .Some(msg.clone()) } }
+fn to(text: str, page: str) -> Part { a(text, Msg.Go { page: page.clone() }) }
+
+struct Piece { part: u64, text: str }
+
+// Text with links in it, over as many lines as it takes at this width.
+fn flow(mut v: ui.View<Msg>, key: str, width: f32, parts: Vec<Part>, size: f32, hex: u32) {
+    let lines: Vec<Vec<Piece>> = [[]]
+    let used: f32 = 0.0
+    for p in 0..parts.len() {
+        let f = font(size, if parts[p].strong { HALF } else { BODY })
+        let text = parts[p].text.clone()
+        let at: u64 = 0
+        while at < text.len() {
+            let end = at
+            while end < text.len() && text.byte(end) != ' ' { end += 1 }
+            let word_end = end
+            while end < text.len() && text.byte(end) == ' ' { end += 1 }
+            let bare = v.measure_text(text[at..word_end], f)
+            if used + bare > width && used > 0.0 {
+                lines.push([])
+                used = 0.0
+            }
+            used += v.measure_text(text[at..end], f)
+            let last = lines.len() - 1
+            let n = lines[last].len()
+            if n > 0 && lines[last][n - 1].part == p {
+                lines[last][n - 1].text.push(text[at..end].clone())
+            } else {
+                lines[last].push(Piece { part: p, text: text[at..end].clone() })
+            }
+            at = end
+        }
+    }
+    v.col(key, ui.Box {}) { mut v =>
+        for i in 0..lines.len() {
+            v.row_ix(i, ui.Box { h: fixed(std.f32.round(size * 1.5)) }) { mut v =>
+                for k in 0..lines[i].len() {
+                    let of = lines[i][k].part
+                    let name = "p$k"
+                    if parts[of].go is .Some(m) {
+                        let bare = Launcher.trim_all(lines[i][k].text)
+                        link(mut v, name, bare, size, m)
+                        if bare.len() < lines[i][k].text.len() { words(mut v, "s$k", " ", size, BODY, hex) }
+                    } else {
+                        words(mut v, name, lines[i][k].text, size, if parts[of].strong { HALF } else { BODY }, if parts[of].strong { WHITE } else { hex })
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub struct Choice { pub label: str, pub msg: Msg }
+
+// A few choices side by side, one pressed.
+fn seg(mut v: ui.View<Msg>, key: str, label: str, all: Vec<Choice>, now: Option<u64>, on: bool) {
+    let frame = v.style(ui.Style { bg: .Some(rgb(INK)), border_w: 1.0, border: .Some(rgb(LINE)), pad: ui.Insets.all(1.0), opacity: if on { 1.0 } else { 0.55 } })
+    v.row(key, ui.Box { w: .Hug, h: .Hug, style: frame }) { mut v =>
+        v.describe_label(label)
+        for i in 0..all.len() {
+            let is = now is .Some(n) && n == i
+            let st = v.style(ui.Style {
+                color: .Some(rgb(if is { 0xffffff } else { DIM })), hover_color: .Some(rgb(if on || is { 0xffffff } else { DIM })), font: font(14.0, BODY), pad: ui.Insets.xy(13.0, 5.0),
+                bg: .Some(if is { rgb(RED) } else { ui.Color.clear() }), hover_bg: .Some(if is { rgb(RED) } else { ui.Color.clear() }), pressed_bg: .Some(rgb(RED)),
+            })
+            if on {
+                v.button_box("c$i", all[i].label, .Hug, .Hug, st, all[i].msg.clone())
+                v.describe(if is { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+            } else {
+                v.text_box("c$i", all[i].label, .Hug, .Hug, st)
+                v.describe(ui.DISABLED, "")
+            }
+        }
+    }
+}
+
+// A cut of red at the right end of what opens a list.
+fn cut_mark(mut c: ui.canvas.Ctx, x: f32, y: f32) {
+    let ink = rgb(RED)
+    four(mut c, pt(x + 9.0, y), pt(x + 11.6, y), pt(x + 5.0, y + 14.0), pt(x + 2.4, y + 14.0), ink, ink)
+}
+
+// What opens a list; the list itself is drawn over the window (`menu` in main.blood).
+fn drop_down(s: State, mut v: ui.View<Msg>, key: str, of: str, label: str, now: str, w: f32, on: bool) {
+    let f = font(14.0, BODY)
+    let need = std.f32.ceil(v.measure_text(now, f)) + 46.0
+    let wide = std.num.max<f32>(w, need)
+    let h: f32 = 34.0
+    v.stack(key, ui.Box { w: fixed(wide), h: fixed(h) }) { mut v =>
+        let id = v.scope_id().child("b")
+        let st = v.style(ui.Style {
+            color: .Some(rgb(SILVER)), hover_color: .Some(rgb(SILVER)), font: f, pad: pads(12.0, 6.0, 32.0, 6.0), text_align: .Some(.Left), opacity: if on { 1.0 } else { 0.55 },
+            bg: .Some(rgb(INK)), hover_bg: .Some(rgb(INK)), pressed_bg: .Some(rgb(INK)), border_w: 1.0, border: .Some(rgb(if s.open == of { BRIGHT } else { LINE })), hover_border: .Some(rgb(MUTED)),
+        })
+        if on {
+            v.button_box("b", now, .Fill, .Fill, st, Msg.Toggle { of: of.clone(), id: id })
+            v.describe_label("$label: $now")
+            v.describe(if s.open == of { ui.EXPANDED } else { 0u8 }, "")
+        } else {
+            v.text_box("b", now, .Fill, .Fill, st)
+            v.describe(ui.DISABLED, "")
+        }
+        v.canvas_static("m", ui.Size.new(wide, h)) { mut c => cut_mark(mut c, wide - 24.0, 10.0) }
+        v.decorative()
+    }
+}
+
+fn field_style(mut v: ui.View<Msg>) -> ui.StyleId {
+    v.style(ui.Style {
+        color: .Some(rgb(WHITE)), font: ui.Font { face: BODY, size_pt: 14.0, explicit_face: true }, pad: ui.Insets.xy(12.0, 6.0), caret_ink: .Some(rgb(WHITE)),
+        bg: .Some(rgb(INK)), hover_bg: .Some(rgb(INK)), pressed_bg: .Some(rgb(INK)), border_w: 1.0, border: .Some(rgb(LINE)), hover_border: .Some(rgb(MUTED)), pressed_border: .Some(rgb(BRIGHT)),
+    })
+}
+
+// A scale to be dragged, or stepped with the arrow keys: `at` of `most`.
+fn scale(mut v: ui.View<Msg>, key: str, label: str, at: u64, most: u64, on: bool, send: |u64| -> Msg) {
+    let w: f32 = 176.0
+    let h: f32 = 24.0
+    let part = if most == 0 { 0.0 } else { at.to_f32() / most.to_f32() }
+    let x = 8.0 + part * (w - 16.0)
+    v.stack(key, ui.Box { w: fixed(w), h: fixed(h) }) { mut v =>
+        v.canvas_static("s", ui.Size.new(w, h)) { mut c =>
+            c.line(pt(2.0, 12.0), pt(w - 2.0, 12.0), ui.canvas.StrokeStyle { width: 4.0, ink: rgb(0x3a3442) })
+            c.line(pt(2.0, 12.0), pt(x, 12.0), ui.canvas.StrokeStyle { width: 4.0, ink: rgb(if on { RED } else { MUTED }) })
+            c.line(pt(x - 0.5, 12.0), pt(x + 0.5, 12.0), ui.canvas.StrokeStyle { width: 15.0, ink: rgb(if on { RED } else { MUTED }), caps: 1u32 })
+        }
+        v.decorative()
+        if on {
+            let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), pad: ui.Insets.zero() })
+            let up = if at < most { at + 1 } else { at }
+            let down = if at > 0 { at - 1 } else { 0 }
+            v.button_box("b", "", .Fill, .Fill, st, send(at))
+            v.describe_label(label)
+            v.describe_range(at.to_f32(), 0.0, most.to_f32(), true, true)
+            v.on_drag({ ev =>
+                if ev.kind is .Cancel || ev.rect.w <= 16.0 {
+                    Option<Msg>.None
+                } else {
+                    let p = std.num.clamp<f32>((ev.x - ev.rect.x - 8.0) / (ev.rect.w - 16.0), 0.0, 1.0)
+                    let n = std.f32.round(p * most.to_f32()).to_u64()
+                    if n == at { Option<Msg>.None } else { .Some(send(n)) }
+                }
+            })
+            v.on_key(.Left, ui.Mods {}, send(down))
+            v.on_key(.Down, ui.Mods {}, send(down))
+            v.on_key(.Right, ui.Mods {}, send(up))
+            v.on_key(.Up, ui.Mods {}, send(up))
+            v.on_key(.Home, ui.Mods {}, send(0))
+            v.on_key(.End, ui.Mods {}, send(most))
+        }
+    }
+}
+
+// A place that can be gone to: slanted, and red where one is.
+fn slanted_tab(mut v: ui.View<Msg>, key: str, kanji: str, label: str, here: bool, mark: bool, h: f32, inset: f32, side: f32, small: bool, msg: Msg) {
+    let f = font(14.0, HALF)
+    let k = ui.Font { face: KANJI, size_pt: 13.0, explicit_face: true }
+    let kw = if small { 0.0 } else { std.f32.ceil(v.measure_text(kanji, k)) + 8.0 }
+    let lw = std.f32.ceil(v.measure_text(label, f)) + 1.0
+    let w = side * 2.0 + kw + lw + (if mark { 18.0 } else { 0.0 })
+    v.stack(key, ui.Box { w: fixed(w), h: fixed(h) }) { mut v =>
+        let id = v.scope_id().child("b")
+        let hot = v.is_hovered(id)
+        let lean = (h - inset * 2.0) * 0.134
+        if here || hot {
+            let fill = if here { rgb(RED) } else { tint(0xffffff, 0.06) }
+            v.canvas_static("s", ui.Size.new(w, h)) { mut c =>
+                four(mut c, pt(2.0 + lean, inset), pt(w - 2.0 + lean, inset), pt(w - 2.0 - lean, h - inset), pt(2.0 - lean, h - inset), fill, fill)
+            }
+            v.decorative()
+        }
+        v.row("in", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: pads(side, 0.0, 0.0, 0.0) }) { mut v =>
+            if !small {
+                let ks = v.style(ui.Style { font: k, color: .Some(rgb(if here { 0xffffff } else { MUTED })) })
+                v.text_box("k", kanji, fixed(kw), .Hug, ks)
+                v.decorative()
+            }
+            words(mut v, "t", label, 14.0, HALF, if here || hot { 0xffffff } else { SILVER })
+            if mark {
+                let ink = rgb(if here { 0xffffff } else { BRIGHT })
+                v.canvas_static("d", ui.Size.new(18.0, 12.0)) { mut c => diamond(mut c, 12.0, 6.0, 5.0, ink) }
+            }
+        }
+        v.decorative()
+        let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), pad: ui.Insets.zero() })
+        v.button_box("b", "", .Fill, .Fill, st, msg.clone())
+        v.describe_label(label)
+        v.describe(if here { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+    }
+}
+
+fn diamond(mut c: ui.canvas.Ctx, x: f32, y: f32, r: f32, ink: ui.Color) {
+    c.tri_solid(pt(x - r, y), pt(x, y - r), pt(x + r, y), ink, 0u32)
+    c.tri_solid(pt(x - r, y), pt(x + r, y), pt(x, y + r), ink, 0u32)
+}
+
+fn capital(text: str) -> str {
+    if text.len() == 0 || !std.text.is_ascii_alpha(text.byte(0)) { return text.clone() }
+    "${std.text.upper(text[0..1])}${text[1..text.len()]}"
+}
+
+// The names of values as they are written elsewhere.
+fn nice(value: str) -> str {
+    match value {
+        "dlss" => "DLSS",
+        "fsr" => "FSR",
+        "dlss-rr" => "DLSS-RR",
+        "mvfg" => "MVFG",
+        "xess" => "XeSS",
+        _ => {
+            let two_letters = value.len() > 1 && value.byte(0) >= 'a' && value.byte(0) <= 'z' && value.byte(1) >= 'a' && value.byte(1) <= 'z'
+            if two_letters { capital(value) } else { value.clone() }
+        }
+    }
+}
+
+fn thousands(n: u64) -> str {
+    if n < 1000 { return "$n" }
+    let z = "${1000 + n % 1000}"
+    "${thousands(n / 1000)},${z[1..4]}"
+}
+
+fn many(n: u64, one: str) -> str { if n == 1 { "1 $one" } else { "${thousands(n)} ${one}s" } }
+
+fn size_words(n: u64) -> str {
+    if n < 1048576 { return "${std.num.max<u64>(1, (n + 512) / 1024)} KB" }
+    let out: str = ""
+    std.text.push_f64(mut out, n.to_f64() / 1048576.0, 1u8)
+    "$out MB"
+}
+
+fn times(size: str) -> str { size.replace("x", " × ") }
+
+// A page that comes in.
+fn fade(mut v: ui.View<Msg>) -> ui.StyleId { v.style(ui.Style { fade_enter: true }) }

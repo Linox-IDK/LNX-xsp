@@ -1,0 +1,666 @@
+namespace launcher_ui
+
+// The workers: everything that reads, writes or waits, away from the window's
+// thread. What each job does, and the words it refuses with, are main.rs's.
+
+const LATEST: str = "https://api.github.com/repos/Linox-IDK/LNX-xsp/releases/latest"
+const WIDE_URL: str = "https://github.com/outcome/VI-Ultrawide/releases/download/v0.1.6/dxgi.dll"
+const NO_LOG: str = "no log yet: the first start writes it"
+const NO_GAME_YET: str = "choose the game's folder first: its settings are kept by the game's ID"
+// What a move of the cache leaves free on the drive.
+const SPARE: u64 = 536870912
+const GIB: u64 = 1073741824
+
+pub fn worker(jobs: std.sync.Channel<Job>, done: std.sync.Channel<Done>, stop: std.sync.Channel<u64>) needs { std.sys.Fs, std.sys.Process, Win } {
+    loop {
+        let job = jobs.recv() catch { _ => break }
+        if job is .Stop { break }
+        if work(move job, done, stop) is .Some(d) { let _ = done.try_send(move d) }
+        Win.wake()
+    }
+}
+
+fn failed(of: str, why: str) -> Option<Done> { .Some(Done.Failed { why: why.clone(), of: of.clone() }) }
+fn said(of: str, words: str) -> Option<Done> { .Some(Done.Said { words: words.clone(), of: of.clone() }) }
+
+fn work(move job: Job, done: std.sync.Channel<Done>, stop: std.sync.Channel<u64>) -> Option<Done> needs { std.sys.Fs, std.sys.Process, Win } {
+    match move job {
+        .Stop => .None
+        .Load { root } => .Some(Done.Loaded { of: load(root) })
+        .Art => art()
+        .Save { root, changes, flips, keys, mods, then } => {
+            let made = false
+            let why = write(open_install(root), changes, flips, keys, mods, mut made)
+            if why.len() > 0 { failed("save", why) } else { .Some(Done.Saved { made: made, then: then }) }
+        }
+        .SetLaunch { root, line } => {
+            let i = open_install(root)
+            let why = Launcher.write_file(Launcher.path_join(i.home, "last-choice.txt"), bytes("$line\r\n").view_of(), true)
+            if why.len() > 0 { failed("launch", why) } else { .None }
+        }
+        .Status { root, handle } => .Some(Done.Status { of: status(open_install(root), handle) })
+        .Play { root, launch, how } => play(open_install(root), launch, how)
+        .Log { root, which, code, said } => .Some(read_log(open_install(root), which, code, said))
+        .CopyLog { root, which } => copy_log(open_install(root), which)
+        .CleanLog { root, which } => clean_log(open_install(root), which)
+        .Open { root, what } => {
+            let why = open_place(open_install(root), what)
+            if why.len() > 0 { failed("open", why) } else { .None }
+        }
+        .Page { what } => {
+            let _ = Win.browse(bytes(address_of(what)).view_of())
+            .None
+        }
+        .Outlook { root } => {
+            let o = outlook(open_install(root))
+            .Some(Done.Outlook { state: o.state, why: o.why.clone(), switches: o.switches.clone() })
+        }
+        .Pad => .Some(Done.Pad { name: pad() })
+        .Light { root, on, rgb } => {
+            Win.light(bytes(Launcher.path_join(root, "bin\\SDL3.dll")).view_of(), if on { 1 } else { 0 }, rgb)
+            .None
+        }
+        .Check { root } => .Some(Done.Check { all: check(open_install(root)) })
+        .Warnings { root, start } => .Some(Done.Warnings { all: warnings(open_install(root)), start: start })
+        .Fix { root, what } => fix(open_install(root), what)
+        .Nvidia { root } => {
+            let why: str = ""
+            let state = nvidia(open_install(root), mut why)
+            .Some(Done.Nvidia { state: state, why: why })
+        }
+        .NvidiaWrite { root, remove } => nvidia_write(open_install(root), remove)
+        .ChoosePackage => choose_package()
+        .ChooseGame { root, program } => choose_game(open_install(root), program)
+        .SetGame { root, dir } => set_game(open_install(root), dir)
+        .CachePick { root, here } => cache_pick(open_install(root), here)
+        .CacheGo { root, to, kind, remove } => {
+            let good = false
+            let words = cache_go(open_install(root), to, kind, remove, done, stop, mut good)
+            .Some(Done.Moved { good: good, words: words })
+        }
+        .UpdateCheck { root } => update_check(open_install(root))
+        .UpdateSize { root } => .Some(Done.UpdateSize { bytes: size_of(Launcher.path_join(root, "update-download\\package.zip")) })
+        .UpdateGo { root, release } => {
+            let why = update_go(open_install(root), release)
+            if why.len() > 0 { failed("update", why) } else { .Some(Done.Updated) }
+        }
+        .Restart { root } => {
+            let exe = Launcher.path_join(root, "LNX-xsp.exe")
+            if Win.leave(bytes(quoted_arg(exe)).view_of(), bytes(root).view_of(), 1) == 1 { said("restart", "") } else { failed("restart", "could not start the new launcher. Start LNX-xsp.exe yourself") }
+        }
+        .PcInfo { root, launch, reason } => .Some(Done.Copy { text: pc_info(root, launch, reason), words: "PC info copied. Paste it where you ask for help." })
+        .WideGet { root } => {
+            let i = open_install(root)
+            let why = Launcher.mod_fetch(system("curl.exe"), i.bin, WIDE_URL, "=https", WIDE_SUM)
+            if why.len() > 0 { failed("wide", why) } else { .Some(Done.Wide) }
+        }
+        .Export { root } => export(open_install(root))
+        .ImportPick { root } => import_pick(open_install(root))
+        .ImportGo { root, file } => {
+            let new = Import {}
+            let why = read_import(file, mut new)
+            if why.len() > 0 { return failed("import", why) }
+            let made = false
+            why = write(open_install(root), new.settings, [], new.keys, [], mut made)
+            if why.len() > 0 { failed("import", why) } else { .Some(Done.Imported) }
+        }
+        .Copies { root } => .Some(Done.Copies { all: copies(open_install(root)) })
+        .Restore { root, name } => restore(open_install(root), name)
+        .Photos { root } => photo_list(open_install(root))
+        .Thumb { root, id, mark, most } => thumb(open_install(root), id, mark, most)
+        .PhotoOut { root, photos } => photo_out(open_install(root), photos)
+        .ReportMake { root, words } => report_make(open_install(root), words)
+        .ReportSave { root, report } => report_save(report)
+        .ReportSend { root, report } => report_send(open_install(root), report)
+    }
+}
+
+fn running(i: Install) -> bool needs { Win } { Win.running(bytes(i.bin).view_of()) == 1 }
+
+fn art() -> Option<Done> needs { std.sys.Fs, Win } {
+    let dir = Launcher.path_join(Launcher.parent_of(exe_path()), "launcher-art")
+    for name in ["wallpaper.jpg", "wallpaper.png", "wallpaper.webp"] {
+        let file = std.sys.Fs.read(Launcher.path_join(dir, name)) catch { _ => continue }
+        let p = picture(file.view_of(), 2560, 1600, false)
+        if p.w > 0 { return .Some(Done.Art { rgba: p.points.clone(), w: p.w, h: p.h }) }
+    }
+    .None
+}
+
+// ---- Saving ----
+
+fn write(i: Install, changes: Vec<Pair>, flips: Vec<Flip>, keys: Vec<Pair>, mods: Vec<Pair>, mut made: bool) -> str needs { std.sys.Fs, Win } {
+    if i.why.len() > 0 { return i.why.clone() }
+    if running(i) { return "the game is running and keeps its own copy of the settings: close it, then save" }
+    let at = settings_file(i)
+    let settings = if at.len() > 0 { read_text(at) } else { Text {} }
+    let options_at = Launcher.path_join(i.root, "options.ini")
+    let env_at = Launcher.path_join(i.bin, "extra-env.txt")
+    let options = read_text(options_at)
+    let env = read_text(env_at)
+    for t in [settings.why.clone(), options.why.clone(), env.why.clone()] { if t.len() > 0 { return t.clone() } }
+    let change: Vec<str> = []
+    for c in changes {
+        change.push(c.key.clone())
+        change.push(c.value.clone())
+    }
+    let flip: Vec<str> = []
+    for f in flips {
+        flip.push(f.name.clone())
+        flip.push(flag(f.on))
+        flip.push(f.value.clone())
+    }
+    let new = Launcher.fields(Launcher.apply(settings.text, options.text, env.text, Table.first_settings(), std.text.join(change, F), std.text.join(flip, F), i.script, packed_start(), packed_table()))
+    if new.len() < 4 || new[0] != "ok" { return if new.len() > 1 { new[1].clone() } else { "the settings could not be changed" } }
+    let out: str = ""
+    if new[1] != settings.text {
+        let why = settings_blocked(i)
+        if why.len() > 0 { return why }
+        if at.len() == 0 { return NO_GAME_YET }
+        out.push(to_write(at, settings, new[1]))
+    }
+    if new[2] != options.text { out.push(to_write(options_at, options, new[2])) }
+    if new[3] != env.text { out.push(to_write(env_at, env, new[3])) }
+    if keys.len() > 0 {
+        let keys_at = Launcher.path_join(i.bin, "bindings.ini")
+        let file = read_text(keys_at)
+        if file.why.len() > 0 { return file.why.clone() }
+        if !file.there || file.text.len() == 0 { file = Text { crlf: true, text: shipped(3).replace("\r\n", "\n") } }
+        let all: Vec<str> = []
+        for k in keys {
+            all.push(k.key.clone())
+            all.push(k.value.clone())
+        }
+        let f = Launcher.fields(Launcher.set_bindings(file.text, std.text.join(all, F)))
+        if f[0] != "ok" { return f[1].clone() }
+        out.push(to_write(keys_at, file, f[1]))
+    }
+    if mods.len() > 0 {
+        let mods_at = Launcher.path_join(i.bin, "mods\\Acheron.ini")
+        let file = read_text(mods_at)
+        if file.why.len() > 0 { return file.why.clone() }
+        let menu = Loaded {}
+        look_at_mods(i, mut menu)
+        let all: Vec<str> = []
+        for m in mods {
+            if !mod_takes(menu.features, m) { return "the mod menu has no ${m.key} = ${m.value}" }
+            all.push(m.key.clone())
+            all.push(m.value.clone())
+        }
+        out.push(to_write(mods_at, file, Launcher.set_mod_lines(file.text, std.text.join(all, F))))
+    }
+    commit(i, out, mut made)
+}
+
+fn mod_takes(all: Vec<Feature>, m: Pair) -> bool {
+    for f in all {
+        if f.preset != m.key { continue }
+        if m.value.len() == 0 || (f.values.len() == 0 && m.value == "on") { return true }
+        for v in f.values { if v.key == m.value { return true } }
+        return false
+    }
+    false
+}
+
+fn commit(i: Install, files: str, mut made: bool) -> str needs { std.sys.Fs, Win } {
+    if files.len() == 0 { return "" }
+    let f = Launcher.fields(Launcher.commit(Launcher.path_join(i.home, "launcher-backups"), stamp_now(), files))
+    if f[0] != "ok" { return f[1].clone() }
+    made = f.len() > 1 && f[1].len() > 0
+    ""
+}
+
+// ---- Starting, and how it goes ----
+
+fn play(i: Install, launch: Launch, how: u64) -> Option<Done> needs { std.sys.Fs, Win } {
+    Win.light(bytes("").view_of(), 0, 0)
+    let game = look_at_game(game_dir(i))
+    if game.why.len() > 0 { return failed("play", game.why) }
+    if cache_dir(i).len() == 0 { return failed("play", "choose where the shader cache goes first") }
+    let f = Launcher.fields(Launcher.arguments(Launcher.path_join(i.bin, "launch.ps1"), launch.series_s, launch.size, launch.wide, launch.intro, how, i.safe))
+    if f[0] != "ok" { return failed("play", f[1]) }
+    if running(i) { return failed("play", "the game is running already") }
+    let wide = Launcher.mod_swap(i.bin, launch.wide && how != 1, WIDE_SUM)
+    if wide.len() > 0 { return failed("play", wide) }
+    let _ = Launcher.make_dirs(own_dir())
+    let args: Vec<str> = []
+    for k in 1..f.len() { args.push(f[k].clone()) }
+    let handle = Win.start(bytes(line_of(powershell(), args)).view_of(), bytes(i.root).view_of(), bytes(Launcher.path_join(own_dir(), "last-start.txt")).view_of())
+    if handle == 0 { return failed("play", "could not start PowerShell") }
+    .Some(Done.Started { handle: handle })
+}
+
+// The text of an answer that starts with "1", or nothing.
+fn good_text(said: str) -> str {
+    if said.starts_with("1") { said[1..said.len()].clone() } else { "" }
+}
+
+fn number_or(text: str, mut there: bool) -> u64 {
+    let ok = true
+    let n = std.text.parse_u64(text) catch {
+        _ => {
+            ok = false
+            0
+        }
+    }
+    there = ok
+    n
+}
+
+fn status(i: Install, handle: u64) -> Status needs { std.sys.Fs, Win } {
+    let s = Status {}
+    if handle != 0 {
+        let code: u64 = 0
+        if Win.ended(handle, mut code) == 1 {
+            s.ended = true
+            s.code = code
+            let words = good_text(Launcher.log_tail(Launcher.path_join(own_dir(), "last-start.txt"), 14, 16384))
+            let end = good_text(Launcher.log_tail(Launcher.path_join(log_dir(i), "play.log"), 400, 262144))
+            s.reason = explain(code, end, words)
+            s.said = scrub(words)
+        } else {
+            s.running = true
+        }
+    }
+    if running(i) {
+        s.running = true
+        let tail = good_text(Launcher.log_tail(live(Launcher.path_join(log_dir(i), "play.log")), 4000, 524288))
+        s.left = number_or(Launcher.pipelines_left(tail), mut s.has_left)
+        let known = false
+        s.minutes = number_or(Launcher.minutes_left(tail), mut known)
+    }
+    s
+}
+
+fn explain(code: u64, log: str, words: str) -> Reason {
+    let f = Launcher.fields(Launcher.explain(code, log, words))
+    if f.len() < 3 { return Reason {} }
+    Reason { title: f[0].clone(), todo: f[1].clone(), fix: f[2].clone() }
+}
+
+// ---- Logs ----
+
+// The file of a log's name in the list: play.log, previous/x.log or crashes/x.log.
+fn log_file(i: Install, which: str) -> str needs { std.sys.Fs } {
+    let parts = which.split("/")
+    let name = parts[parts.len() - 1].clone()
+    if !name.ends_with(".log") || name.contains("\\") || name.contains(":") || name.contains("..") { return "" }
+    if parts.len() == 1 { return live(Launcher.path_join(log_dir(i), name)) }
+    if parts.len() == 2 && (parts[0] == "previous" || parts[0] == "crashes") { return Launcher.path_join(log_dir(i), "${parts[0]}\\$name") }
+    ""
+}
+
+fn read_log(i: Install, asked: str, code: u64, words: str) -> Done needs { std.sys.Fs, Win } {
+    let names: Vec<str> = ["play.log"]
+    for kind in ["previous", "crashes"] {
+        for n in records(Launcher.newest_logs(Launcher.path_join(log_dir(i), kind), 10)) { names.push("$kind/$n") }
+    }
+    let which = if names.contains(asked) { asked.clone() } else { "play.log" }
+    let file = log_file(i, which)
+    let facts: Vec<Fact> = []
+    let whole = Launcher.log_tail(file, 1000000000, 67108864)
+    let text = good_text(whole)
+    if text.len() == 0 { return Done.Log { which: which, names: names, facts: facts, text: "No log yet: the first start writes it." } }
+    for r in records(Launcher.summary(text)) {
+        let f = Launcher.fields(r)
+        facts.push(Fact { what: f[0].clone(), how: f[1].clone(), bad: f[2] == "1" })
+    }
+    let number = Launcher.code_of_log(which)
+    if number == UNKNOWN && which == "play.log" { number = code }
+    let lines = text.split("\n")
+    let end = std.text.join(last_of(lines, 400), "\n")
+    let why = explain(number, end, if which == "play.log" { words } else { "" })
+    if why.title.len() > 0 { facts.insert(0, Fact { what: "What happened", how: "${why.title} ${why.todo}", bad: true }) catch { _ => {} } }
+    Done.Log { which: which, names: names, facts: facts, text: scrub(std.text.join(last_of(lines, 600), "\n")) }
+}
+
+fn last_of(lines: Vec<str>, most: u64) -> Vec<str> {
+    let from: u64 = if lines.len() > most { lines.len() - most } else { 0 }
+    let out: Vec<str> = []
+    for n in from..lines.len() { out.push(lines[n].clone()) }
+    out
+}
+
+fn copy_log(i: Install, which: str) -> Option<Done> needs { std.sys.Fs, Win } {
+    let file = log_file(i, which)
+    let said = Launcher.log_tail(file, 3000, 2097152)
+    if !said.starts_with("1") { return failed("log", NO_LOG) }
+    let text = good_text(said)
+    if size_of(file) > text.len() { text = "${good_text(Launcher.log_head(file, 120))}\n[...]\n$text" }
+    .Some(Done.Copy { text: scrub(text), words: "Log copied, without names: its start and its last 3,000 lines." })
+}
+
+fn clean_log(i: Install, which: str) -> Option<Done> needs { std.sys.Fs, Win } {
+    let all = std.sys.Fs.read(log_file(i, which)) catch { _ => return failed("log", NO_LOG) }
+    let to = Launcher.path_join(log_dir(i), "play-clean.log")
+    let why = Launcher.write_file(to, bytes(scrub(std.text.from_utf8_lossy(all.view_of()))).view_of(), false)
+    if why.len() > 0 { return failed("log", why) }
+    show_file(to)
+    said("log", "Whole log saved as play-clean.log, without names.")
+}
+
+fn show_file(file: str) needs { Win } {
+    let _ = Win.leave(bytes("explorer.exe /select,\"$file\"").view_of(), bytes("").view_of(), 0)
+}
+
+// ---- Opening ----
+
+fn open_place(i: Install, what: str) -> str needs { std.sys.Fs, Win } {
+    let settings = settings_file(i)
+    let mods = Launcher.path_join(i.bin, "mods")
+    let path = match what {
+        "package" => i.root.clone(),
+        "game" => game_dir(i),
+        "cache" => cache_dir(i),
+        "saves" => if settings.len() > 0 { Launcher.parent_of(settings) } else { "" },
+        "backups" => Launcher.path_join(i.home, "save-backups"),
+        "logs" => log_dir(i),
+        "copies" => Launcher.path_join(i.home, "launcher-backups"),
+        "options" => Launcher.path_join(i.root, "options.ini"),
+        "keys" => Launcher.path_join(i.bin, "bindings.ini"),
+        "wide" => Launcher.path_join(i.bin, "uw-options.ini"),
+        "mods" => if Launcher.is_dir(mods) { mods.clone() } else { i.bin.clone() },
+        _ => if what.starts_with(own_dir()) { what.clone() } else { "" },
+    }
+    if path.len() == 0 || Launcher.kind_of(path) == 0 { return "it is not there yet" }
+    let program = if Launcher.is_dir(path) { "explorer.exe" } else { "notepad.exe" }
+    if leave(program, [path], "") { "" } else { "it could not be opened" }
+}
+
+fn address_of(what: str) -> str {
+    match what {
+        "driver" => "https://www.nvidia.com/en-us/drivers/",
+        "wide" => "https://github.com/outcome/VI-Ultrawide",
+        "releases" => "https://github.com/Linox-IDK/LNX-xsp/releases",
+        "issues" => "https://github.com/Linox-IDK/LNX-xsp/issues",
+        "kofi" => "https://ko-fi.com/lnxidk",
+        _ => "https://linox-idk.github.io/LNX-xsp/",
+    }
+}
+
+fn pad() -> str needs { Win } {
+    for n in 0..256 {
+        let d = Win.device(n)
+        if d == 0 { break }
+        let name = Launcher.pad_name(d / 4294967296, d % 4294967296)
+        if name.len() > 0 { return name }
+    }
+    ""
+}
+
+// ---- Folders ----
+
+fn choose_package() -> Option<Done> needs { std.sys.Fs, Win } {
+    let dir = pick_path(0, "The package's folder (the one with the bin folder in it)", "", "", "", "")
+    if dir.len() == 0 { return .None }
+    let i = open_install(dir)
+    if i.why.len() > 0 { return failed("package", i.why) }
+    let _ = Launcher.write_file(Launcher.path_join(own_dir(), "root.txt"), bytes(dir).view_of(), true)
+    .Some(Done.Package { root: dir })
+}
+
+fn choose_game(i: Install, by_program: bool) -> Option<Done> needs { std.sys.Fs, Win } {
+    if running(i) { return failed("game", "the game is running: close it first") }
+    let now = game_dir(i)
+    if !Launcher.is_dir(now) { now = "" }
+    let dir: str = ""
+    if by_program {
+        let file = pick_path(1, "The game's program", now, "", "Programs", "exe")
+        if file.len() > 0 { dir = Launcher.parent_of(file) }
+    } else {
+        dir = pick_path(0, "The game's folder (the one with MicrosoftGame.config)", now, "", "", "")
+    }
+    if dir.len() == 0 { return .None }
+    set_game(i, dir)
+}
+
+fn set_game(i: Install, dir: str) -> Option<Done> needs { std.sys.Fs, Win } {
+    let game = look_at_game(dir)
+    if game.why.len() > 0 { return failed("game", game.why) }
+    let made = false
+    // With a byte order mark: PowerShell reads a file without one as ANSI.
+    let why = commit(i, to_write(Launcher.path_join(i.root, "game-dir.txt"), Text { bom: true, crlf: true }, "$dir\n"), mut made)
+    if why.len() > 0 { failed("game", why) } else { said("reload", "") }
+}
+
+// ---- The shader cache ----
+
+fn plan(i: Install, picked: str) -> Vec<str> needs { std.sys.Fs } {
+    Launcher.fields(Launcher.cache_plan(i.root, i.home, data_dir(i), game_dir(i), cache_dir(i), picked))
+}
+
+fn cache_pick(i: Install, here: bool) -> Option<Done> needs { std.sys.Fs, Win } {
+    if running(i) { return failed("cache", "the game is running: close it first") }
+    let picked = if here { i.root.clone() } else { pick_path(0, "Folder for the shader cache (it grows to several GB)", "", "", "", "") }
+    if picked.len() == 0 { return failed("cache", "") }
+    let f = plan(i, picked)
+    if f[0] != "ok" { return failed("cache", f[1]) }
+    let o = Offer { kind: f[1].clone(), from: f[2].clone(), to: f[3].clone(), removable: f[4] == "1", built: f[5] == "1" }
+    let free = Win.free(bytes(o.to).view_of())
+    if free != UNKNOWN { o.free = gb_words(free) }
+    if o.kind == "2" {
+        for r in records(Launcher.cache_list(o.from)) {
+            let e = Launcher.fields(r)
+            if e[0] == "f" {
+                o.files += 1
+                o.bytes += Launcher.number_at(e, 2)
+            }
+        }
+    }
+    .Some(Done.Offer { of: o })
+}
+
+fn gb_words(n: u64) -> str {
+    let out: str = ""
+    std.text.push_f64(mut out, n.to_f64() / 1073741824.0, if n < 10 * GIB { 1u8 } else { 0u8 })
+    "$out GB"
+}
+
+fn cache_go(i: Install, to: str, kind: str, remove: bool, done: std.sync.Channel<Done>, stop: std.sync.Channel<u64>, mut good: bool) -> str needs { std.sys.Fs, Win } {
+    if running(i) { return "the game is running: close it first" }
+    while stop.try_recv() is .Ok(_) {}
+    let p = plan(i, to)
+    if p[0] != "ok" { return p[1].clone() }
+    if p[3] != to || p[1] != kind { return "the folder has changed since: pick it again" }
+    let from = p[2].clone()
+    if Launcher.unfinished(to) {
+        let why = Launcher.remove_all(to)
+        if why.len() > 0 { return "could not clear the unfinished copy in $to: $why" }
+    }
+    if kind != "2" {
+        let why = Launcher.cache_choose(i.root, to, i.pick)
+        if why.len() > 0 { return why }
+        good = true
+        return if kind == "1" { "The cache in that folder is in use now. The old one was left where it is." } else { "The shader cache goes there." }
+    }
+    let list = Launcher.cache_list(from)
+    let head = Launcher.fields(list)
+    if head[0].starts_with("no") { return if head.len() > 1 { head[1].clone() } else { "the cache could not be read" } }
+    let files: Vec<Vec<str>> = []
+    let names: Vec<str> = []
+    let total: u64 = 0
+    for r in records(list) {
+        let e = Launcher.fields(r)
+        if e[0] == "f" {
+            total += Launcher.number_at(e, 2)
+            files.push(e)
+        } else if e[0] == "d" {
+            names.push(e[1].clone())
+        }
+    }
+    let dirs = std.text.join(names, R)
+    let free = Win.free(bytes(to).view_of())
+    if free != UNKNOWN && free < total + SPARE { return "not enough room: the cache is ${tenths(total)} GB, and the drive has ${tenths(free)} GB free" }
+    let made: Vec<str> = []
+    let why = Launcher.copy_begin(to, dirs)
+    let copied: u64 = 0
+    if why.len() == 0 {
+        for e in files {
+            if stop.try_recv() is .Ok(_) {
+                why = "stopped: the cache is where it was"
+                break
+            }
+            let c = Launcher.fields(Launcher.copy_one(from, to, e[1]))
+            if c[0] != "ok" {
+                if c[1] == "1" { made.push(e[1].clone()) }
+                why = c[2].clone()
+                break
+            }
+            made.push(e[1].clone())
+            copied += Launcher.number_at(e, 2)
+            let _ = done.try_send(Done.Moving { step: 1, done: copied, total: total })
+            Win.wake()
+        }
+        if why.len() == 0 { why = Launcher.copy_end(to) }
+    }
+    if why.len() > 0 {
+        Launcher.copy_undo(to, std.text.join(made, R), dirs)
+        return why
+    }
+    // The old one is untouched until here, and stays if the new one cannot be named.
+    why = Launcher.cache_choose(i.root, to, i.pick)
+    if why.len() > 0 { return why }
+    good = true
+    if !remove || p[4] != "1" { return "Copied and checked. The old folder was left where it is." }
+    let _ = done.try_send(Done.Moving { step: 2, done: total, total: total })
+    Win.wake()
+    let left: u64 = 0
+    for e in files { if !Launcher.clear_one(from, e[1], Launcher.number_at(e, 2), e[3]) { left += 1 } }
+    Launcher.clear_dirs(from, dirs)
+    if left == 0 { "Moved: every file was copied and checked, then the old ones were removed." } else { "Copied and checked. $left of the old files could not be removed, or had changed: they are still in $from" }
+}
+
+fn tenths(n: u64) -> str {
+    let out: str = ""
+    std.text.push_f64(mut out, n.to_f64() / 1073741824.0, 1u8)
+    out
+}
+
+// ---- Updates ----
+
+fn update_check(i: Install) -> Option<Done> needs { std.sys.Fs, std.sys.Process, Win } {
+    if env_var("LARP_NO_UPDATE_CHECK") == "1" { return .None }
+    for line in read_text(Launcher.path_join(i.bin, "extra-env.txt")).text.split("\n") {
+        if Launcher.trim_all(line) == "LARP_NO_UPDATE_CHECK=1" { return .None }
+    }
+    let f = Launcher.fields(Launcher.latest_release(system("curl.exe"), LATEST))
+    if f.len() < 5 || f[0] != "ok" || !Launcher.is_newer(f[1], Table.version()) { return .None }
+    .Some(Done.Newer { of: Release { version: f[1].clone(), url: f[2].clone(), sum: f[3].clone(), size: Launcher.number_at(f, 4) } })
+}
+
+fn update_go(i: Install, r: Release) -> str needs { std.sys.Fs, std.sys.Process, Win } {
+    if running(i) { return "the game is running: close it first" }
+    let dir = Launcher.path_join(i.root, "update-download")
+    let why = Launcher.update_fetch(system("curl.exe"), system("tar.exe"), i.root, r.url, r.sum, "=https")
+    if why.len() == 0 {
+        // Only the last update's old files are kept, and only these go back if this one stops.
+        let backup = Launcher.path_join(i.root, "update-backup")
+        let _ = Launcher.remove_all(backup)
+        let edited: Vec<str> = ["options.ini", shipped(0), "bin/extra-env.txt", shipped(1), "bin/bindings.ini", shipped(2)]
+        why = Launcher.update_apply(Launcher.path_join(dir, "LNX-xsp-${r.version}-windows-x64"), i.root, backup, std.text.join(edited, F))
+    }
+    let _ = Launcher.remove_all(dir)
+    why
+}
+
+// ---- Settings as a file ----
+
+struct Import { settings: Vec<Pair> = [], keys: Vec<Pair> = [], skipped: Vec<str> = [] }
+
+fn export(i: Install) -> Option<Done> needs { std.sys.Fs, Win } {
+    let at = settings_file(i)
+    let settings = read_text(at)
+    if settings.why.len() > 0 { return failed("export", settings.why) }
+    if at.len() == 0 || Launcher.trim_all(settings.text).len() == 0 { return failed("export", "no settings yet: start the game once first") }
+    let keys = read_text(Launcher.path_join(i.bin, "bindings.ini"))
+    let text = Launcher.export_settings(settings.text, keys.text)
+    let file = pick_path(2, "Save the settings to share", "", "larp-settings-export.ini", "Settings", "ini")
+    if file.len() == 0 { return .None }
+    let why = Launcher.write_file(file, bytes(text.replace("\n", "\r\n")).view_of(), false)
+    if why.len() > 0 { return failed("export", "could not write $file: $why") }
+    show_file(file)
+    said("export", "Saved as ${Launcher.file_name_of(file)}.")
+}
+
+fn put_pair(mut list: Vec<Pair>, key: str, value: str) {
+    list.retain({ p => p.key != key })
+    list.push(Pair { key: key.clone(), value: value.clone() })
+}
+
+fn read_import(file: str, mut new: Import) -> str needs { std.sys.Fs } {
+    if size_of(file) > 1048576 { return "that is not a settings file (too big)" }
+    let t = read_text(file)
+    if t.why.len() > 0 { return t.why.clone() }
+    parse_import(t.text, mut new)
+}
+
+// A file `Launcher.export_settings` made: what the game takes of it, and what not.
+fn parse_import(text: str, mut new: Import) -> str {
+    let table: Vec<Launcher.Setting> = []
+    for r in records(packed_table()) { table.push(Launcher.setting_of(r)) }
+    let section: str = ""
+    let ours = false
+    for raw in text.split("\n") {
+        let line = Launcher.trim_all(raw)
+        if line.len() > 1 && line.starts_with("[") && line.ends_with("]") {
+            section = std.text.ascii_lower_str(Launcher.trim_all(line[1..line.len() - 1].clone()))
+            continue
+        }
+        let .Some(p) = Launcher.pair(line) else { continue }
+        let key = p[0].clone()
+        let value = p[1].clone()
+        if section == "larp-settings" {
+            if key == "format" { ours = value == "larp-settings" }
+        } else if section == "settings" && !Launcher.excluded(key) {
+            let good = false
+            for s in table { if s.key == key && Launcher.pick(s, value).is_some() { good = true } }
+            if good { put_pair(mut new.settings, key, value) } else { new.skipped.push("$key = $value") }
+        } else if section == "bindings" {
+            if Launcher.fields(Launcher.check_binding(key, value))[0] == "ok" { put_pair(mut new.keys, key, value) } else { new.skipped.push("$key = $value") }
+        }
+    }
+    if ours { "" } else { "that is not a settings file made by this launcher" }
+}
+
+fn import_pick(i: Install) -> Option<Done> needs { std.sys.Fs, Win } {
+    let file = pick_path(1, "Settings file to use", "", "", "Settings", "ini")
+    if file.len() == 0 { return .None }
+    let new = Import {}
+    let why = read_import(file, mut new)
+    if why.len() > 0 { return failed("import", why) }
+    let now = load(i.root)
+    let changes: Vec<Change> = []
+    for c in new.settings {
+        for r in now.rows { if r.key == c.key && r.value != c.value { changes.push(Change { name: r.label.clone(), old: r.value.clone(), now: c.value.clone() }) } }
+    }
+    for c in new.keys {
+        let f = Launcher.fields(Launcher.check_binding(c.key, c.value))
+        for a in now.keys { if a.name == f[1] && a.keys != f[2] { changes.push(Change { name: a.label.clone(), old: a.keys.clone(), now: f[2].clone() }) } }
+        for t in now.tunes { if t.name == f[1] && t.value != f[2] { changes.push(Change { name: t.label.clone(), old: t.value.clone(), now: f[2].clone() }) } }
+    }
+    .Some(Done.Import { file: file, changes: changes, skipped: new.skipped.clone() })
+}
+
+// ---- Saves ----
+
+fn copies(i: Install) -> Vec<Copy> needs { std.sys.Fs, Win } {
+    let out: Vec<Copy> = []
+    for r in records(Launcher.saves_list(i.home)) {
+        let f = Launcher.fields(r)
+        let changed = if f[4].len() > 0 { Launcher.number_at(f, 4) } else { 0 }
+        let stamp = Launcher.backup_stamp(f[0]).replace("-", "")
+        out.push(Copy {
+            name: f[0].clone(), before_restore: f[1] == "1", files: Launcher.number_at(f, 2), bytes: Launcher.number_at(f, 3), changed: changed,
+            made: when_words(std.text.parse_u64(stamp) catch { _ => 0 }), last: if changed > 0 { when_words(Win.local(changed)) } else { "" },
+        })
+    }
+    out
+}
+
+fn restore(i: Install, name: str) -> Option<Done> needs { std.sys.Fs, Win } {
+    if running(i) { return failed("restore", "the game is running: close it first") }
+    let settings = settings_file(i)
+    if settings.len() == 0 { return failed("restore", "choose the game's folder first") }
+    let why = Launcher.saves_restore(i.home, Launcher.parent_of(settings), name, stamp_now())
+    if why.len() > 0 { failed("restore", why) } else { said("restore", "Saves restored.") }
+}

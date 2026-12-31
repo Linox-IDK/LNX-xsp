@@ -1,0 +1,380 @@
+namespace launcher_ui
+
+// What the window knows, what can happen in it, and what is asked of its workers.
+
+pub struct Pair { pub key: str, pub value: str }
+
+pub struct Row {
+    pub key: str
+    pub label: str
+    pub about: str
+    pub value: str
+    pub choices: Vec<str>
+    pub has_def: bool
+    pub def: str
+    pub number: bool
+    pub locked: str
+    pub unknown: str
+    pub cat: u64
+    pub rank: u64
+}
+
+pub struct Cat { pub name: str, pub place: str, pub about: str }
+// A line of extra-env.txt.
+pub struct Switch { pub name: str, pub value: str, pub on: bool, pub note: str }
+pub struct Flip { pub name: str, pub on: bool, pub value: str }
+pub struct KeyAct { pub name: str, pub label: str, pub group: str, pub keys: str }
+pub struct Tune { pub name: str, pub label: str, pub about: str, pub value: str, pub flag: bool }
+pub struct Runtime { pub kind: str, pub name: str, pub file: str, pub there: bool, pub version: str, pub unused: str }
+pub struct Feature { pub group: str, pub name: str, pub about: str, pub preset: str, pub values: Vec<Pair>, pub value: str }
+pub struct Preset { pub name: str, pub about: str, pub kanji: str, pub series_s: u64, pub values: Vec<str> }
+
+pub struct Launch { pub series_s: bool = true, pub size: str = "1920x1080", pub wide: bool = false, pub intro: bool = false }
+
+// Everything read from the package, the game's folder and the PC. `root` is
+// empty with no package chosen yet, and nothing else means anything then.
+pub struct Loaded {
+    pub root: str = ""
+    pub home: str = ""
+    pub credit: str = ""
+    pub game: str = ""
+    pub game_problem: str = ""
+    pub cache: str = ""
+    pub blocked: str = ""
+    pub problem: str = ""
+    pub safe: bool = false
+    pub card: str = ""
+    pub family: u64 = 6
+    pub vram: u64 = 0
+    pub runtimes: Vec<Runtime> = []
+    pub last_start: Vec<str> = []
+    pub launch: Launch = Launch {}
+    // 0 to be built, 1 maybe, 2 ready
+    pub shaders: u64 = 0
+    pub rows: Vec<Row> = []
+    pub cats: Vec<Cat> = []
+    pub switches: Vec<Switch> = []
+    pub keys: Vec<KeyAct> = []
+    pub tunes: Vec<Tune> = []
+    pub first_keys: Vec<KeyAct> = []
+    pub first_tunes: Vec<Tune> = []
+    pub presets: Vec<Preset> = []
+    pub suggested: u64 = 0
+    pub wide_there: bool = false
+    pub wide_other: bool = false
+    pub mods_there: bool = false
+    pub mods_problem: str = ""
+    pub mods_version: str = ""
+    pub mods_key: str = ""
+    pub features: Vec<Feature> = []
+    pub can_send: bool = false
+    pub driver: str = ""
+    pub zipped: bool = false
+}
+
+pub struct Found { pub mark: u64, pub fix: str, pub words: str }
+pub struct Warning { pub level: u64, pub fix: str, pub words: str }
+pub struct Fact { pub what: str, pub how: str, pub bad: bool }
+pub struct Copy { pub name: str, pub before_restore: bool, pub files: u64, pub bytes: u64, pub changed: u64, pub made: str, pub last: str }
+pub struct Photo { pub id: str, pub mark: str, pub taken: u64, pub when: str, pub file: str, pub w: u64, pub h: u64 }
+pub struct Change { pub name: str, pub old: str, pub now: str }
+pub struct Reason { pub title: str = "", pub todo: str = "", pub fix: str = "" }
+
+pub struct Status {
+    pub running: bool = false
+    pub has_left: bool = false
+    pub left: u64 = 0
+    pub minutes: u64 = 0
+    // The last start made from here: how it ended and what was said.
+    pub ended: bool = false
+    pub code: u64 = 0
+    pub said: str = ""
+    pub reason: Reason = Reason {}
+}
+
+pub struct Offer { pub kind: str = "", pub to: str = "", pub from: str = "", pub removable: bool = false, pub built: bool = false, pub free: str = "", pub files: u64 = 0, pub bytes: u64 = 0 }
+pub struct Release { pub version: str = "", pub url: str = "", pub sum: str = "", pub size: u64 = 0 }
+pub struct Report { pub id: str = "", pub dir: str = "", pub files: Vec<str> = [], pub bytes: u64 = 0, pub text: Vec<Pair> = [] }
+
+// What a worker is asked. `root` is the package's folder.
+pub enum Job {
+    Stop
+    Load { root: str }
+    Art
+    Save { root: str, changes: Vec<Pair>, flips: Vec<Flip>, keys: Vec<Pair>, mods: Vec<Pair>, then: u64 }
+    SetLaunch { root: str, line: str }
+    Status { root: str, handle: u64 }
+    Play { root: str, launch: Launch, how: u64 }
+    Log { root: str, which: str, code: u64, said: str }
+    CopyLog { root: str, which: str }
+    CleanLog { root: str, which: str }
+    Open { root: str, what: str }
+    Page { what: str }
+    Outlook { root: str }
+    Pad
+    Light { root: str, on: bool, rgb: u64 }
+    Check { root: str }
+    Warnings { root: str, start: bool }
+    Fix { root: str, what: str }
+    Nvidia { root: str }
+    NvidiaWrite { root: str, remove: bool }
+    ChoosePackage
+    ChooseGame { root: str, program: bool }
+    SetGame { root: str, dir: str }
+    CachePick { root: str, here: bool }
+    CacheGo { root: str, to: str, kind: str, remove: bool }
+    UpdateCheck { root: str }
+    UpdateSize { root: str }
+    UpdateGo { root: str, release: Release }
+    Restart { root: str }
+    PcInfo { root: str, launch: Launch, reason: str }
+    WideGet { root: str }
+    Export { root: str }
+    ImportPick { root: str }
+    ImportGo { root: str, file: str }
+    Copies { root: str }
+    Restore { root: str, name: str }
+    Photos { root: str }
+    Thumb { root: str, id: str, mark: str, most: u64 }
+    PhotoOut { root: str, photos: Vec<Pair> }
+    ReportMake { root: str, words: Vec<str> }
+    ReportSave { root: str, report: Report }
+    ReportSend { root: str, report: Report }
+}
+
+// What a worker answers.
+pub enum Done {
+    // Refused, or went wrong: said in red.
+    Failed { why: str, of: str }
+    // Done, with something to say, or nothing.
+    Said { words: str, of: str }
+    Loaded { of: Loaded }
+    Art { rgba: Vec<u8>, w: u64, h: u64 }
+    Saved { made: bool, then: u64 }
+    Started { handle: u64 }
+    Status { of: Status }
+    Log { which: str, names: Vec<str>, facts: Vec<Fact>, text: str }
+    Copy { text: str, words: str }
+    Outlook { state: u64, why: str, switches: Vec<str> }
+    Pad { name: str }
+    Check { all: Vec<Found> }
+    Warnings { all: Vec<Warning>, start: bool }
+    Nvidia { state: str, why: str }
+    NvidiaDone { state: str, why: str, remove: bool }
+    Package { root: str }
+    Offer { of: Offer }
+    // A move goes on: 1 copying, 2 removing.
+    Moving { step: u64, done: u64, total: u64 }
+    Moved { good: bool, words: str }
+    Newer { of: Release }
+    UpdateSize { bytes: u64 }
+    Updated
+    Wide
+    Import { file: str, changes: Vec<Change>, skipped: Vec<str> }
+    Imported
+    Copies { all: Vec<Copy> }
+    Photos { all: Vec<Photo>, broken: u64, why: str }
+    Thumb { mark: str, big: bool, rgba: Vec<u8>, w: u64, h: u64 }
+    Report { of: Report }
+    Sent { id: str }
+}
+
+pub enum Msg {
+    None
+    Poll
+    Look
+    Go { page: str }
+    Back
+    Find { text: str }
+    FocusFind
+    Close
+    Save
+    Undo
+    Toggle { of: str, id: ui.Id }
+    // Up or down in the list that is open.
+    Step { down: bool }
+    Shut
+    Caught { code: u64 }
+    Took { of: Done }
+    ToastEnd { n: u64 }
+    SlashEnd { n: u64 }
+    WheelTo { x: f32, y: f32 }
+    Set { key: str, value: str }
+    Number { key: str, value: str }
+    FlipTo { name: str, on: bool, value: str }
+    Bind { name: str, value: str }
+    Mod { name: str, value: str }
+    ShowPreset { ix: u64 }
+    UsePreset { ix: u64 }
+    Catch { name: str }
+    UsualKeys
+    Size { size: str }
+    Series { s: bool }
+    Intro { keep: bool }
+    Wide { on: bool }
+    Start { how: u64 }
+    PlayNow
+    CancelStart
+    ChooseGame { program: bool }
+    ChoosePackage
+    Cache { here: bool }
+    CachePick { here: bool }
+    CacheGo { remove: bool }
+    StopMove
+    Open { what: str }
+    Page { what: str }
+    CopyInfo
+    Update
+    UpdateGo
+    Refresh
+    Reload
+    Fix { what: str }
+    FixNow { what: str }
+    Nvidia { remove: bool }
+    NvidiaNow { remove: bool }
+    WideGet
+    WideNow
+    Export
+    ImportPick
+    ImportGo
+    Restore { ix: u64 }
+    RestoreNow { name: str }
+    LogPick { name: str }
+    LogBad { only: bool }
+    LogCopy
+    LogClean
+    Words { which: u64, text: str }
+    Often { ix: u64 }
+    MakeReport { words: bool }
+    SaveReport
+    SendReport
+    SendNow
+    DropReport
+    PickPhoto { mark: str }
+    PickAll
+    ShowPhoto { ix: u64 }
+    StepPhoto { on: bool }
+    ExportPhotos
+    ExportOne
+    ClosePhoto
+    Bright { value: f32 }
+    PadColour { value: str }
+    Dismiss
+}
+
+// A question in the window's middle. `no` is what Cancel, Escape and a click beside it do.
+pub struct Question {
+    pub title: str = ""
+    pub body: Vec<str> = []
+    pub sums: Vec<Pair> = []
+    pub warns: Vec<Warning> = []
+    pub tail: str = ""
+    pub yes: str = ""
+    pub yes_msg: Msg = Msg.Dismiss
+    pub other: str = ""
+    pub other_msg: Msg = Msg.Dismiss
+    pub no: str = "Cancel"
+    pub no_msg: Msg = Msg.Dismiss
+}
+
+// A picture that is on the graphics card.
+pub struct Picture { pub mark: str, pub id: ui.ImageId, pub w: u64, pub h: u64 }
+
+// Points on their way to the graphics card; the window's loop puts them there.
+pub struct Upload { pub kind: u64, pub mark: str, pub rgba: Vec<u8>, pub w: u64, pub h: u64 }
+
+pub struct State {
+    pub loaded: bool = false
+    pub at: Loaded = Loaded {}
+    pub first_page: str = ""
+    // The page open, by its name; what is searched for stands in its place.
+    pub page: str = "Play"
+    pub find: str = ""
+    pub been: Vec<str> = []
+    // The page each place of the settings, and each tab, was left at.
+    pub left: Vec<Pair> = []
+    // The list that is open, by its row.
+    pub open: str = ""
+    pub open_id: ui.Id = ui.NO_KEY
+    pub open_at: Option<ui.Rect> = Option.None
+    pub open_ix: u64 = 0
+    pub preset: u64 = 99
+    pub pending: Vec<Pair> = []
+    pub flips: Vec<Flip> = []
+    pub bound: Vec<Pair> = []
+    pub modded: Vec<Pair> = []
+    pub status: Status = Status {}
+    pub handle: u64 = 0
+    pub most: u64 = 0
+    pub starting: bool = false
+    pub how: u64 = 0
+    // The start goes on when the folder of the shader cache is chosen.
+    pub start_after: bool = false
+    pub ask: Option<Question> = Option.None
+    pub catching: str = ""
+    pub toast: str = ""
+    pub toast_bad: bool = false
+    pub toast_n: u64 = 0
+    pub newer: Release = Release {}
+    pub updating: bool = false
+    pub update_done: bool = false
+    pub update_bytes: u64 = 0
+    pub moving: bool = false
+    pub move_step: u64 = 0
+    pub move_done: u64 = 0
+    pub move_total: u64 = 0
+    pub offer: Offer = Offer {}
+    pub cache_here: bool = false
+    pub import_file: str = ""
+    // What the tools found; `busy` names what is being looked up.
+    pub busy: Vec<str> = []
+    pub check: Option<Vec<Found>> = Option.None
+    pub warns: Vec<Warning> = []
+    pub nvidia: str = ""
+    pub nvidia_why: str = ""
+    pub outlook: u64 = 9
+    pub outlook_why: str = ""
+    pub outlook_switches: Vec<str> = []
+    pub copies: Option<Vec<Copy>> = Option.None
+    pub log_name: str = "play.log"
+    pub log_names: Vec<str> = []
+    pub log_facts: Vec<Fact> = []
+    pub log_text: Option<Vec<str>> = Option.None
+    pub log_bad: bool = false
+    pub words: str = ""
+    pub doing: str = ""
+    pub often: u64 = 0
+    pub report: Option<Report> = Option.None
+    pub report_busy: bool = false
+    pub photos: Option<Vec<Photo>> = Option.None
+    pub photo_why: str = ""
+    pub photo_broken: u64 = 0
+    pub picked: Vec<str> = []
+    pub shown: Option<u64> = Option.None
+    pub shown_said: str = ""
+    pub thumbs: Vec<Picture> = []
+    pub asked: Vec<str> = []
+    pub big: Option<Picture> = Option.None
+    pub art: Option<Picture> = Option.None
+    pub wheel: Option<ui.ImageId> = Option.None
+    pub out: Vec<Upload> = []
+    pub pad: str = ""
+    pub pad_known: bool = false
+    pub hue: f32 = 0.0
+    pub sat: f32 = 1.0
+    pub val: f32 = 1.0
+    pub screen_w: u64 = 0
+    pub screen_h: u64 = 0
+    // What the loop does next: jobs for the workers, text for the clipboard, a blade across the window.
+    pub jobs: Vec<Job> = []
+    pub copy: str = ""
+    pub slash: bool = false
+    pub slash_forward: bool = true
+    pub slash_from: u64 = 0
+    pub slash_n: u64 = 0
+    pub stop: bool = false
+    pub status_out: bool = false
+    // A log just read is shown from its end.
+    pub log_end: bool = false
+    pub quit: bool = false
+}

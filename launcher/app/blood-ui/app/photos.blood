@@ -1,0 +1,233 @@
+namespace launcher_ui
+
+// The photos taken with the phone in the game, as photos.rs reads them: a JPEG
+// inside each file of the game's storage folder.
+
+const PHOTO_MOST: u64 = 67108864
+
+fn photo_dir(i: Install) -> str needs { std.sys.Fs } {
+    let settings = settings_file(i)
+    if settings.len() == 0 { "" } else { Launcher.path_join(Launcher.parent_of(settings), "storage") }
+}
+
+// Where the JPEG of a photo's file is; both 0 if there is none.
+struct Span { from: u64 = 0, to: u64 = 0 }
+
+fn jpeg_in(all: Vec<u8>) -> Span {
+    let n = all.len()
+    let at: u64 = 0
+    while at + 3 <= n {
+        if all[at] == 255u8 && all[at + 1] == 216u8 && all[at + 2] == 255u8 {
+            let len = Launcher.jpeg_length(all.view_range(at, n))
+            if len > 0 && len < n { return Span { from: at, to: at + len } }
+        }
+        at += 1
+    }
+    Span {}
+}
+
+fn read_photo(path: str) -> Vec<u8> needs { std.sys.Fs } {
+    if size_of(path) > PHOTO_MOST { return [] }
+    std.sys.Fs.read(path) catch { _ => [] }
+}
+
+// The seconds after `"creat":` behind the picture.
+fn created(all: Vec<u8>, from: u64) -> u64 {
+    let key = bytes("\"creat\":")
+    let at = from
+    while at + key.len() < all.len() {
+        let same = true
+        for k in 0..key.len() {
+            if all[at + k] != key[k] {
+                same = false
+                break
+            }
+        }
+        if same {
+            let n: u64 = 0
+            let i = at + key.len()
+            let digits: u64 = 0
+            while i < all.len() && digits < 11 && std.text.is_ascii_digit(all[i]) {
+                n = n * 10 + (all[i] - 48u8).to_u64()
+                i += 1
+                digits += 1
+            }
+            return if n > 1000000000 { n } else { 0 }
+        }
+        at += 1
+    }
+    0
+}
+
+struct Shot { photo: Photo, kind: str, grey: Points }
+
+fn look_at_photo(dir: str, id: str, kind: str, compare: bool) -> Option<Shot> needs { std.sys.Fs, Win } {
+    let path = Launcher.path_join(dir, id)
+    let all = read_photo(path)
+    let s = jpeg_in(all)
+    if s.to == 0 { return .None }
+    // Only two pictures of one shot are held against each other point by point.
+    let grey = picture(all.view_range(s.from, s.to), 0, 0, true)
+    if grey.w == 0 { return .None }
+    let w = grey.w
+    let h = grey.h
+    if !compare { grey = Points { w: w, h: h, points: [] } }
+    let hash = std.crypto.Sha256.new()
+    std.crypto.Sha256.update(mut hash, all.view_range(s.from, s.to))
+    let sum: [u8; 32] = std.crypto.Sha256.finish(mut hash)
+    let first: Vec<u8> = []
+    for n in 0..12 { first.push(sum[n]) }
+    let taken = created(all, s.to)
+    if taken == 0 { taken = (time_of(path) / 1000000000).to_u64() }
+    let local = Win.local(taken)
+    let day = local / 1000000
+    let file = "Photo ${day / 10000}-${two(day / 100 % 100)}-${two(day % 100)} ${two(local / 10000 % 100)}.${two(local / 100 % 100)}.${two(local % 100)}"
+    .Some(Shot { photo: Photo { id: id.clone(), mark: std.text.to_hex(first), taken: taken, when: when_words(local), file: file, w: w, h: h }, kind: kind.clone(), grey: grey })
+}
+
+// The part of the points from column `from` to `to` that differ from their neighbour.
+fn detail(g: Points, from: u64, to: u64) -> f64 {
+    let n: u64 = 0
+    for y in 0..g.h {
+        let line = y * g.w
+        for x in from + 1..to {
+            let a = g.points[line + x - 1].to_i64()
+            let b = g.points[line + x].to_i64()
+            if a - b > 4 || b - a > 4 { n += 1 }
+        }
+    }
+    n.to_f64() / (g.h * (to - from - 1)).to_f64()
+}
+
+// Whether the wide picture of a shot is only the square one with empty bars beside it.
+fn only_bars(wide: Points, square: Points) -> bool {
+    if wide.h != square.h || wide.w < square.w + 64 { return false }
+    let side = (wide.w - square.w) / 2
+    let apart: u64 = 0
+    for y in 0..square.h {
+        for x in 0..square.w {
+            let a = wide.points[y * wide.w + side + x].to_i64()
+            let b = square.points[y * square.w + x].to_i64()
+            apart += if a > b { (a - b).to_u64() } else { (b - a).to_u64() }
+        }
+    }
+    if apart > 8 * square.w * square.h { return false }
+    let left = detail(wide, 0, side - 8)
+    let right = detail(wide, side + square.w + 8, wide.w)
+    let bars = if left > right { left } else { right }
+    bars < 0.01 && detail(wide, side, side + square.w) > 10.0 * bars
+}
+
+fn photo_list(i: Install) -> Option<Done> needs { std.sys.Fs, Win } {
+    let dir = photo_dir(i)
+    if dir.len() == 0 { return .Some(Done.Photos { all: [], broken: 0, why: "choose the game's folder first: its photos are kept by the game's ID" }) }
+    // The files of one shot have one name but for the kind before it.
+    let shots: Vec<str> = []
+    let files: Vec<Vec<Pair>> = []
+    for name in Launcher.names_in(dir) {
+        let f = Launcher.fields(Launcher.photo_name(name))
+        if f.len() < 2 || !Launcher.is_file(Launcher.path_join(dir, name)) { continue }
+        let at = shots.index_of(f[1]) catch {
+            _ => {
+                shots.push(f[1].clone())
+                files.push([])
+                shots.len() - 1
+            }
+        }
+        files[at].push(Pair { key: name.clone(), value: f[0].clone() })
+    }
+    let all: Vec<Photo> = []
+    let broken: u64 = 0
+    for of in files {
+        let found: Vec<Shot> = []
+        for f in of { if look_at_photo(dir, f.key, f.value, of.len() > 1) is .Some(s) { found.push(s.clone()) } }
+        if found.len() == 0 {
+            broken += 1
+            continue
+        }
+        let wide = found.len()
+        let square = found.len()
+        for n in 0..found.len() {
+            if found[n].kind == "4" { wide = n }
+            if found[n].kind == "8" { square = n }
+        }
+        let worse = found.len()
+        if wide < found.len() && square < found.len() { worse = if only_bars(found[wide].grey, found[square].grey) { wide } else { square } }
+        for n in 0..found.len() {
+            let p = found[n].photo.clone()
+            if n != worse && !all.any({ o => o.mark == p.mark }) { all.push(move p) }
+        }
+    }
+    all.sort_by({ a, b => if a.taken != b.taken { b.taken.cmp(a.taken) } else { a.id.cmp(b.id) } })
+    .Some(Done.Photos { all: all, broken: broken, why: "" })
+}
+
+fn jpeg_of(dir: str, id: str, mut why: str) -> Vec<u8> needs { std.sys.Fs } {
+    if Launcher.photo_name(id).len() == 0 {
+        why = "there is no such photo"
+        return []
+    }
+    let all = read_photo(Launcher.path_join(dir, id))
+    if all.len() == 0 {
+        why = "this photo is not there any more: look again"
+        return []
+    }
+    let s = jpeg_in(all)
+    if s.to == 0 {
+        why = "this photo is damaged"
+        return []
+    }
+    let out: Vec<u8> = []
+    for b in all.view_range(s.from, s.to) { out.push(b) }
+    out
+}
+
+fn thumb(i: Install, id: str, mark: str, most: u64) -> Option<Done> needs { std.sys.Fs, Win } {
+    let why: str = ""
+    let jpeg = jpeg_of(photo_dir(i), id, mut why)
+    // One that cannot be read is answered too, without points: the next is asked for then.
+    if why.len() > 0 { return .Some(Done.Thumb { mark: mark.clone(), big: most > 600, rgba: [], w: 0, h: 0 }) }
+    let p = picture(jpeg.view_of(), most, most, false)
+    .Some(Done.Thumb { mark: mark.clone(), big: most > 600, rgba: p.points.clone(), w: p.w, h: p.h })
+}
+
+// Saves photos, each with a name for its file: one where the player says, more of them to a folder.
+fn photo_out(i: Install, photos: Vec<Pair>) -> Option<Done> needs { std.sys.Fs, Win } {
+    let dir = photo_dir(i)
+    let start = Launcher.path_join(env_var("USERPROFILE"), "Pictures")
+    if !Launcher.is_dir(start) { start = "" }
+    let why: str = ""
+    if photos.len() == 0 { return .None }
+    if photos.len() == 1 {
+        // Read first: a photo that is gone says so before a name is asked for.
+        let jpeg = jpeg_of(dir, photos[0].key, mut why)
+        if why.len() > 0 { return failed("photos", why) }
+        let to = pick_path(2, "Save the photo", start, "${Launcher.plain_name(photos[0].value)}.jpg", "JPEG picture", "jpg")
+        if to.len() == 0 { return .None }
+        if Launcher.within(Launcher.parent_of(to), data_dir(i)) { return failed("photos", "that is the game's own folder: choose another one") }
+        why = Launcher.write_file(to, jpeg.view_of(), false)
+        if why.len() > 0 { return failed("photos", "could not write $to: $why") }
+        show_file(to)
+        return said("photos", "Saved as ${Launcher.file_name_of(to)}.")
+    }
+    let to = pick_path(0, "Folder for ${photos.len()} photos", start, "", "", "")
+    if to.len() == 0 { return .None }
+    if Launcher.within(to, data_dir(i)) { return failed("photos", "that is the game's own folder: choose another one") }
+    let first: str = ""
+    for p in photos {
+        let jpeg = jpeg_of(dir, p.key, mut why)
+        if why.len() > 0 { return failed("photos", why) }
+        let name = Launcher.plain_name(p.value)
+        let path = Launcher.path_join(to, "$name.jpg")
+        let n: u64 = 1
+        while Launcher.kind_of(path) != 0 {
+            n += 1
+            path = Launcher.path_join(to, "$name ($n).jpg")
+        }
+        why = Launcher.write_file(path, jpeg.view_of(), false)
+        if why.len() > 0 { return failed("photos", "could not write $path: $why") }
+        if first.len() == 0 { first = path }
+    }
+    show_file(first)
+    said("photos", "${photos.len()} photos saved.")
+}

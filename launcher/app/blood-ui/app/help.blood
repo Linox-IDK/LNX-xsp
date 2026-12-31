@@ -1,0 +1,564 @@
+namespace launcher_ui
+
+// Help & tools: a guide, and what looks for a fault or does a job of its own.
+
+const NVIDIA: str = "The game needs one setting of the NVIDIA driver: the shader heap bit (0x001ABC0F = 0x40000000), for the game only. Without it the graphics card can reset and the game closes."
+
+fn says(mut v: ui.View<Msg>, key: str, text: str, width: f32) {
+    v.col(key, ui.Box { max_w: std.num.min<f32>(width, 560.0), pad: pads(0.0, 0.0, 0.0, 12.0) }) { mut v => para(mut v, "t", text, 14.0, SILVER) }
+}
+
+fn says_with(mut v: ui.View<Msg>, key: str, parts: Vec<Part>, width: f32) {
+    v.col(key, ui.Box { pad: pads(0.0, 0.0, 0.0, 12.0) }) { mut v => flow(mut v, "t", std.num.min<f32>(width, 560.0), parts, 14.0, SILVER) }
+}
+
+// A name and what belongs to it, as a line of a list.
+fn sum(mut v: ui.View<Msg>, key: str, name: str, width: f32, parts: Vec<Part>, bad: bool) {
+    v.row(key, ui.Box { h: .Hug, gap: 14.0, pad: pads(0.0, 0.0, 0.0, 4.0) }) { mut v =>
+        v.col("n", ui.Box { w: fixed(130.0), h: .Hug }) { mut v => para(mut v, "t", name, 13.0, DIM) }
+        v.col("w", ui.Box { w: .Fill, h: .Hug }) { mut v => flow(mut v, "f", std.num.min<f32>(width, 760.0) - 160.0, parts, 13.0, if bad { BRIGHT } else { SILVER }) }
+    }
+}
+
+struct Tool { label: str, msg: Msg, main: bool = false }
+fn tool(label: str, msg: Msg) -> Tool { Tool { label: label.clone(), msg: msg.clone() } }
+fn main_tool(label: str, msg: Msg) -> Tool { Tool { label: label.clone(), msg: msg.clone(), main: true } }
+
+// Buttons side by side, in as many lines as they need.
+fn tools(mut v: ui.View<Msg>, key: str, all: Vec<Tool>, width: f32) {
+    let lines: Vec<Vec<u64>> = [[]]
+    let used: f32 = 0.0
+    for i in 0..all.len() {
+        let w = v.measure_text(all[i].label, font(14.0, if all[i].main { BOLD } else { BODY })) + (if all[i].main { 76.0 } else { 44.0 })
+        if used + w > width && used > 0.0 {
+            lines.push([])
+            used = 0.0
+        }
+        used += w
+        let last = lines.len() - 1
+        lines[last].push(i)
+    }
+    v.col(key, ui.Box { gap: 10.0, pad: pads(0.0, 4.0, 0.0, 16.0) }) { mut v =>
+        for l in 0..lines.len() {
+            v.row_ix(l, ui.Box { h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                for i in lines[l] { if all[i].main { blade(mut v, "t$i", all[i].label, all[i].msg, true) } else { plain(mut v, "t$i", all[i].label, all[i].msg) } }
+            }
+        }
+    }
+}
+
+fn help_page(s: State, mut v: ui.View<Msg>) {
+    let size = v.vp()
+    let r = room_of(size, false)
+    sheet(mut v, false) { mut v =>
+        v.row("split", ui.Box { h: .Fill, gap: r.gap }) { mut v =>
+            v.scroll("rail", ui.Box { w: fixed(r.rail), h: .Fill, pad: pads(0.0, 0.0, 0.0, 80.0) }) { mut v =>
+                for g in 0..4u64 {
+                    v.col_at("g", g, ui.Box { pad: pads(18.0, if g == 0 { 4.0 } else { 14.0 }, 0.0, 6.0) }) { mut v => words(mut v, "t", TOOL_GROUPS[g], 13.0, HALF, WHITE) }
+                    for i in group_start(g)..group_start(g + 1) { rail_button(mut v, i, TOOLS[i], "", 0, s.page == TOOLS[i], size.h <= 700.0) }
+                }
+            }
+            v.col("pane:${s.page}", ui.Box { w: .Fill, h: .Fill, style: fade(mut v) }) { mut v =>
+                h1(mut v, s.page)
+                if s.page == "Last run" {
+                    log_page(s, mut v, r.pane)
+                } else {
+                    v.scroll("panel", ui.Box { h: .Fill, pad: pads(0.0, 6.0, 12.0, 80.0) }) { mut v =>
+                        let w = r.pane - 12.0
+                        match s.page {
+                            "Guide" => guide_page(mut v, w)
+                            "Check this PC" => check_page(s, mut v, w)
+                            "NVIDIA setting" => nvidia_page(s, mut v, w)
+                            "Restore a save" => restore_page(s, mut v, w)
+                            "Report a problem" => report_page(s, mut v, w)
+                            "Files" => files_page(s, mut v, w)
+                            "Shaders" => shaders_page(s, mut v, w)
+                            "Share settings" => share_page(mut v, w)
+                            "Ultrawide mod" => wide_page(s, mut v, w)
+                            _ => photos_page(s, mut v, w)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn guide_page(mut v: ui.View<Msg>, w: f32) {
+    h2(mut v, "h1", "The first start")
+    says(mut v, "p1", "Choose the game's folder, then where the shader cache goes, and press Play. The game holds at its menu while it builds its shaders: about 30 minutes the first time, seconds later. Stay in the menu until then.", w)
+    h2(mut v, "h2", "In the game")
+    sum(mut v, "k1", "F10", w, [t("Settings and keys")], false)
+    sum(mut v, "k2", "F9", w, [t("Frame rate and memory")], false)
+    sum(mut v, "k3", "F2", w, [t("Frees the mouse")], false)
+    sum(mut v, "k4", "F6", w, [t("First person")], false)
+    h2(mut v, "h3", "If something is wrong")
+    sum(mut v, "w1", "It closes at once", w, [to("Check this PC", "Check this PC"), t(", then "), to("the NVIDIA setting", "NVIDIA setting"), t(".")], false)
+    sum(mut v, "w2", "After an update", w, [t("Try the safe start on the "), to("Play page", PLAY), t(". It leaves out bin\\extra-env.txt, every default switch and the ultrawide mod. If that helps, turn the switches back on one at a time.")], false)
+    sum(mut v, "w3", "Out of memory", w, [t("Close big programs, and make the Windows page file bigger (32768 MB).")], false)
+    sum(mut v, "w4", "Stutters", w, [t("Pick a lighter "), to("preset", PRESETS), t(", or lower the texture detail.")], false)
+    sum(mut v, "w5", "Still wrong", w, [to("Make a report", "Report a problem"), t(". You see it before it is sent.")], false)
+    h2(mut v, "h4", "Where things are")
+    sum(mut v, "f1", "Game folder", w, [to("Files", "Files")], false)
+    sum(mut v, "f2", "Shader cache", w, [to("Shaders", "Shaders")], false)
+    sum(mut v, "f3", "Fixes", w, [t("Every line of bin\\extra-env.txt is under "), to("Settings, Fixes, Switches", SWITCHES), t(".")], false)
+    sum(mut v, "f4", "How it went", w, [to("Last run", "Last run"), t(" sums it up: frame rate, memory, errors.")], false)
+    sum(mut v, "f5", "Your saves", w, [t("The start copies them first, and the last 5 copies stay. "), to("Restore a save", "Restore a save"), t(" puts one back.")], false)
+    h2(mut v, "h5", "This launcher")
+    says_with(mut v, "p2", [t("It works on this PC only. It asks GitHub whether there is a newer version when it opens, and the start script asks once a day (LARP_NO_UPDATE_CHECK=1 turns both off). Anything else it does online comes after a click that says so: an update, the ultrawide mod and sending a report. "), a("All versions", Msg.Page { what: "releases" })], w)
+}
+
+// ---- Check this PC ----
+
+fn level_word(level: u64) -> str {
+    match level {
+        0 => "Low",
+        1 => "Medium",
+        2 => "High",
+        _ => "Extreme",
+    }
+}
+
+fn warn_list(mut v: ui.View<Msg>, all: Vec<Warning>) {
+    v.col("warns", ui.Box { gap: 12.0 }) { mut v =>
+        for i in 0..all.len() {
+            v.row_ix(i, ui.Box { h: .Hug, gap: 14.0 }) { mut v =>
+                let (ink, fill, edge) = match all[i].level {
+                    0 => (rgb(DIM), ui.Color.clear(), rgb(DIM)),
+                    1 => (rgb(0xf2b861), ui.Color.clear(), rgb(0xf2b861)),
+                    2 => (rgb(0xffffff), rgb(0xc4152f), rgb(0xc4152f)),
+                    _ => (rgb(0xffffff), rgb(0x3b0a66), rgb(0xa259ff)),
+                }
+                let st = v.style(ui.Style { color: .Some(ink), bg: .Some(fill), border_w: 1.0, border: .Some(edge), font: ui.Font { face: HALF, size_pt: 12.0, explicit_face: true }, text_align: .Some(.Center), pad: ui.Insets.xy(2.0, 2.0) })
+                v.text_box("l", level_word(all[i].level), fixed(66.0), .Hug, st)
+                para(mut v, "t", all[i].words, 14.0, SILVER)
+            }
+        }
+    }
+}
+
+fn fix_tool(what: str) -> Option<Tool> {
+    match what {
+        "unblock" => .Some(tool("Remove the marks", Msg.FixNow { what: "unblock" })),
+        "driver" => .Some(tool("Open NVIDIA's page", Msg.Page { what: "driver" })),
+        "card" => .Some(tool("Use the strong card", Msg.Fix { what: "card" })),
+        _ => .None,
+    }
+}
+
+fn check_page(s: State, mut v: ui.View<Msg>, w: f32) {
+    says(mut v, "p", "For a game that closes at once. It looks at Windows, the package's files, your graphics cards and their settings. Looking changes nothing; each fix is a button of its own.", w)
+    if s.warns.len() > 0 {
+        h2(mut v, "h1", "Warnings before you play")
+        warn_list(mut v, s.warns)
+        h2(mut v, "h2", "Checks")
+    }
+    if s.check is .Some(all) {
+        let bad = false
+        v.col("found", ui.Box { max_w: 760.0 }) { mut v =>
+            for i in 0..all.len() {
+                v.col_ix(i, ui.Box {}) { mut v =>
+                    v.row("r", ui.Box { h: .Hug, gap: 14.0, align: .Center, pad: ui.Insets.xy(0.0, 9.0) }) { mut v =>
+                        let ink = rgb(if all[i].mark == 2 { BRIGHT } else if all[i].mark == 0 { SILVER } else { MUTED })
+                        v.canvas_static("d", ui.Size.new(18.0, 14.0)) { mut c => diamond(mut c, 9.0, 7.0, 6.0, ink) }
+                        v.describe_label(if all[i].mark == 2 { "Bad" } else if all[i].mark == 0 { "Good" } else { "Note" })
+                        para(mut v, "t", all[i].words, 14.0, if all[i].mark == 2 { WHITE } else { SILVER })
+                        if fix_tool(all[i].fix) is .Some(f) { plain(mut v, "fix", f.label, f.msg) }
+                    }
+                    line(mut v, "l", 1.0, RULE)
+                }
+                if all[i].mark == 2 { bad = true }
+            }
+        }
+        gap(mut v, "g", 12.0)
+        if !bad && s.warns.len() == 0 { says(mut v, "none", "Nothing wrong was found. If the game still closes, make a report.", w) }
+    } else {
+        says(mut v, "wait", "Looking…", w)
+    }
+    tools(mut v, "tools", [tool("Look again", Msg.Look), tool("NVIDIA setting", Msg.Go { page: "NVIDIA setting" }), tool("Copy my PC info", Msg.CopyInfo), tool("Report a problem", Msg.Go { page: "Report a problem" })], w)
+}
+
+fn nvidia_page(s: State, mut v: ui.View<Msg>, w: f32) {
+    says(mut v, "p1", NVIDIA, w)
+    says(mut v, "p2", "It is looked at before every start, and you are asked if it is missing.", w)
+    let word = match s.nvidia {
+        "" => "Asking the driver…",
+        "none" => "No NVIDIA driver was found, so there is nothing to set.",
+        "set" => "It is set. Nothing to do.",
+        "missing" => "It is missing.",
+        _ => "The driver could not be asked.",
+    }
+    let more = if s.nvidia_why.len() > 0 && s.nvidia != "none" { " ${s.nvidia_why.replace("\r", "").replace("\n", " ")}" } else { "" }
+    says_with(mut v, "is", [b(word), t(more)], w)
+    v.describe_live_polite()
+    if s.nvidia.len() > 0 && s.nvidia != "none" {
+        let all: Vec<Tool> = []
+        if s.nvidia != "set" { all.push(main_tool("Set it", Msg.Nvidia { remove: false })) }
+        if s.nvidia != "missing" { all.push(tool("Take it out", Msg.Nvidia { remove: true })) }
+        all.push(tool("Look again", Msg.Look))
+        tools(mut v, "tools", all, w)
+    }
+    if s.nvidia == "unknown" || s.nvidia == "missing" { says(mut v, "p3", "If it does not stay: turn off automatic game optimization in the NVIDIA App.", w) }
+}
+
+// ---- The last run ----
+
+fn run_name(name: str) -> str {
+    if name == "play.log" { return "Last run" }
+    let kind = if name.starts_with("crashes") { "Crash" } else if name.contains("-err") { "Errors of" } else { "Run until" }
+    for at in 0..name.len() {
+        if at + 13 > name.len() { break }
+        let ok = true
+        for k in 0..13 {
+            let c = name.byte(at + k)
+            if k == 8 { if c != '-' { ok = false } } else if !std.text.is_ascii_digit(c) { ok = false }
+        }
+        if ok { return "$kind ${name[at..at + 4]}-${name[at + 4..at + 6]}-${name[at + 6..at + 8]} ${name[at + 9..at + 11]}:${name[at + 11..at + 13]}" }
+    }
+    "$kind $name"
+}
+
+fn line_kind(l: str) -> u64 {
+    if l.contains("ERROR") || l.contains("panicked") { 2 } else if l.contains("WARN") { 1 } else { 0 }
+}
+
+fn log_page(s: State, mut v: ui.View<Msg>, w: f32) {
+    let size = v.vp()
+    para_in(mut v, "lead", "How a run went, and the end of its log. Your Windows user name and PC name are taken out here and in what you copy.", 14.0, DIM, 640.0)
+    v.row("which", ui.Box { h: .Hug, gap: 10.0, align: .Center, pad: pads(0.0, 12.0, 0.0, 10.0) }) { mut v =>
+        drop_down(s, mut v, "d", "log", "Which run", run_name(s.log_name), 176.0, true)
+        seg(mut v, "f", "What of it", [Choice { label: "All", msg: Msg.LogBad { only: false } }, Choice { label: "Warnings and errors", msg: Msg.LogBad { only: true } }], .Some(if s.log_bad { 1u64 } else { 0u64 }), true)
+    }
+    tools(mut v, "tools", [main_tool("Copy log", Msg.LogCopy), tool("Save whole log", Msg.LogClean), tool("Open folder", Msg.Open { what: "logs" }), tool("Refresh", Msg.Look)], w)
+    if s.log_facts.len() > 0 {
+        v.scroll("sum", ui.Box { h: .Hug, max_h: size.h * 0.3 }) { mut v =>
+            for i in 0..s.log_facts.len() { sum(mut v, "s$i", s.log_facts[i].what, w, [t(s.log_facts[i].how)], s.log_facts[i].bad) }
+        }
+        gap(mut v, "g", 8.0)
+    }
+    let st = v.style(ui.Style { bg: .Some(rgb(0x08070a)), border_w: 1.0, border: .Some(rgb(LINE)) })
+    v.col("pre", ui.Box { h: .Fill, style: st }) { mut v =>
+        v.scroll("log", ui.Box { h: .Fill, pad: ui.Insets.xy(14.0, 12.0) }) { mut v =>
+            let mono = ui.Font { face: ui.FACE_MONO, size_pt: 12.0, explicit_face: true }
+            let all = s.log_text
+            if all is .Some(lines) {
+                let colours: Vec<ui.StyleId> = [v.style(ui.Style { color: .Some(rgb(0xb9b4bf)), font: mono }), v.style(ui.Style { color: .Some(rgb(0xe8c9cd)), font: mono }), v.style(ui.Style { color: .Some(rgb(BRIGHT)), font: mono })]
+                let n: u64 = 0
+                for i in 0..lines.len() {
+                    let kind = line_kind(lines[i])
+                    if s.log_bad && kind == 0 { continue }
+                    n += 1
+                    v.item_styled(i, if lines[i].len() == 0 { " " } else { lines[i] }, colours[kind])
+                }
+                if n == 0 { v.text("none", "No warnings or errors in this part of the log.", colours[0]) }
+            } else {
+                words(mut v, "wait", "Reading…", 12.0, ui.FACE_MONO, 0xb9b4bf)
+            }
+        }
+    }
+    gap(mut v, "end", 22.0)
+}
+
+// ---- Saves ----
+
+fn restore_page(s: State, mut v: ui.View<Msg>, w: f32) {
+    says(mut v, "p", "The game's saves are copied before each start, and the last 5 copies stay. So restore soon after something goes wrong: every start pushes the oldest one out.", w)
+    if s.copies is .Some(all) {
+        if all.len() == 0 { says(mut v, "none", "No copies yet. The first one is made the second time you start the game.", w) }
+        for i in 0..all.len() {
+            let c = all[i].clone()
+            v.col_ix(i, ui.Box { max_w: 780.0 }) { mut v =>
+                v.row("r", ui.Box { h: .Hug, gap: 16.0, align: .Center, pad: ui.Insets.xy(0.0, 8.0) }) { mut v =>
+                    v.col("t", ui.Box { gap: 2.0 }) { mut v =>
+                        words(mut v, "m", c.made, 14.0, HALF, SILVER)
+                        let last = if c.last.len() > 0 { " · last saved ${c.last}" } else { "" }
+                        para(mut v, "k", "${if c.before_restore { "Before a restore" } else { "Before a start" }} · ${many(c.files, "file")}, ${size_words(c.bytes)}$last", 13.0, DIM)
+                    }
+                    plain(mut v, "b", "Restore", Msg.Restore { ix: i })
+                }
+                line(mut v, "l", 1.0, RULE)
+            }
+        }
+    } else {
+        says(mut v, "wait", "Looking…", w)
+    }
+    gap(mut v, "g", 12.0)
+    tools(mut v, "tools", [tool("Look again", Msg.Look), tool("Open the copies", Msg.Open { what: "backups" })], w)
+}
+
+// ---- A report ----
+
+fn often_word(i: u64) -> str {
+    match i {
+        0 => "every time",
+        1 => "often",
+        _ => "once so far",
+    }
+}
+
+fn report_page(s: State, mut v: ui.View<Msg>, w: f32) {
+    if s.report is .Some(r) {
+        h2(mut v, "h", "Look at it first")
+        says(mut v, "p", "Nothing has left this PC. Your Windows user name, the PC's name and mail addresses are taken out. This is all of it:", w)
+        for i in 0..r.text.len() { sum(mut v, "s$i", r.text[i].key, w, [t(r.text[i].value)], false) }
+        sum(mut v, "files", "Files", w, [t("${std.text.join(r.files, ", ")} (${size_words(r.bytes)} as a zip)")], false)
+        gap(mut v, "g", 12.0)
+        let told = r.text.len() > 2
+        let all: Vec<Tool> = []
+        if s.at.can_send && told { all.push(main_tool("Send to the developer", Msg.SendReport)) }
+        all.push(if s.at.can_send && told { tool("Save the zip", Msg.SaveReport) } else { main_tool("Save the zip", Msg.SaveReport) })
+        all.push(tool("Read the files", Msg.Open { what: "report" }))
+        all.push(tool("Back", Msg.DropReport))
+        tools(mut v, "tools", all, w)
+        if !s.at.can_send { says_with(mut v, "no", [t("This package has no address for reports. Save the zip and add it to an "), a("issue on GitHub", Msg.Page { what: "issues" }), t(".")], w) }
+        return
+    }
+    says(mut v, "p", "Your words and the logs go into one zip. You see it before anything is sent.", w)
+    ask_words(mut v, "what", "What happened?", "What you saw or what broke, and any error message. At least 15 words.", s.words, 0, w)
+    ask_words(mut v, "doing", "What were you doing right before it, and where?", "As: driving in the city at night, after changing a setting. At least 8 words.", s.doing, 1, w)
+    gap(mut v, "g1", 14.0)
+    words(mut v, "ho", "How often?", 14.0, HALF, WHITE)
+    gap(mut v, "g2", 6.0)
+    let all: Vec<Choice> = []
+    for i in 0..3u64 { all.push(Choice { label: nice(often_word(i)), msg: Msg.Often { ix: i } }) }
+    seg(mut v, "often", "How often", all, .Some(s.often), true)
+    gap(mut v, "g3", 14.0)
+    if s.report_busy {
+        says(mut v, "wait", "Putting it together…", w)
+    } else {
+        tools(mut v, "tools", [main_tool("Make the report", Msg.MakeReport { words: true }), tool("Only the logs, as a zip", Msg.MakeReport { words: false })], w)
+    }
+}
+
+fn word_count(text: str) -> u64 {
+    let n: u64 = 0
+    for w in text.split(" ") { if w.len() > 0 { n += 1 } }
+    n
+}
+
+fn ask_words(mut v: ui.View<Msg>, key: str, name: str, hint: str, now: str, which: u64, w: f32) {
+    v.col(key, ui.Box { gap: 4.0, max_w: 640.0, pad: pads(0.0, 14.0, 0.0, 0.0) }) { mut v =>
+        words(mut v, "n", name, 14.0, HALF, WHITE)
+        para(mut v, "h", hint, 14.0, DIM)
+        let st = field_style(mut v)
+        v.field("f", "Type here", now, ui.FieldSpec { w: .Fill, h: fixed(36.0), style: st }, { move text => Msg.Words { which: which, text: text } })
+        v.describe_label(name)
+        // The field is one line: what does not fit in it can be read back here.
+        if v.measure_text(now, font(14.0, BODY)) > std.num.min<f32>(w, 640.0) - 30.0 { para(mut v, "all", now, 13.0, DIM) }
+        if now.len() > 0 { words(mut v, "c", many(word_count(now), "word"), 12.0, BODY, MUTED) }
+    }
+}
+
+// ---- Files ----
+
+fn place_line(mut v: ui.View<Msg>, key: str, name: str, path: str, w: f32, all: Vec<Tool>) {
+    v.col(key, ui.Box { max_w: 780.0 }) { mut v =>
+        v.row("r", ui.Box { h: .Hug, gap: 16.0, pad: ui.Insets.xy(0.0, 8.0) }) { mut v =>
+            v.col("n", ui.Box { w: fixed(130.0), h: .Hug }) { mut v => words(mut v, "t", name, 14.0, BODY, SILVER) }
+            let clip = v.style(ui.Style { clip_children: true })
+            v.col("p", ui.Box { w: .Fill, h: fixed(21.0), style: clip }) { mut v => para(mut v, "t", if path.len() > 0 { short_path(path, w - 330.0) } else { "Not chosen yet" }, 14.0, DIM) }
+            for i in 0..all.len() { link(mut v, "l$i", all[i].label, 14.0, all[i].msg) }
+        }
+        line(mut v, "line", 1.0, RULE)
+    }
+}
+
+// A path cut in its middle where there is no room for it.
+fn short_path(path: str, room: f32) -> str {
+    let most = std.num.max<u64>(16, (std.num.max<f32>(room, 0.0) / 7.6).to_u64())
+    if path.len() <= most { return path.clone() }
+    let from = path.len() - (most - 10)
+    while !path.is_char_boundary(from) { from += 1 }
+    let head = std.num.min<u64>(8, path.len())
+    while !path.is_char_boundary(head) { head -= 1 }
+    "${path[0..head]}…${path[from..path.len()]}"
+}
+
+fn opens(what: str) -> Tool { tool("Open", Msg.Open { what: what.clone() }) }
+
+fn files_page(s: State, mut v: ui.View<Msg>, w: f32) {
+    h2(mut v, "h1", "Folders")
+    place_line(mut v, "a", "Package", s.at.root, w, [tool("Change", Msg.ChoosePackage), opens("package")])
+    let game: Vec<Tool> = [tool(if s.at.game.len() > 0 { "Change" } else { "Choose" }, Msg.ChooseGame { program: false }), tool("Pick its program", Msg.ChooseGame { program: true })]
+    if s.at.game.len() > 0 { game.push(opens("game")) }
+    place_line(mut v, "b", "Game", s.at.game, w - 130.0, game)
+    let cache: Vec<Tool> = [tool(if s.at.cache.len() > 0 { "Move" } else { "Choose" }, Msg.Cache { here: false })]
+    if s.at.cache.len() > 0 { cache.push(opens("cache")) }
+    place_line(mut v, "c", "Shader cache", s.at.cache, w, cache)
+    place_line(mut v, "d", "Saves", "The game's own progress", w + 200.0, [opens("saves")])
+    place_line(mut v, "e", "Save copies", "Your saves before each of the last 5 starts", w + 200.0, [tool("Restore", Msg.Go { page: "Restore a save" }), opens("backups")])
+    place_line(mut v, "f", "Copies", "Settings files as they were before your last 20 saves here", w + 300.0, [opens("copies")])
+    place_line(mut v, "g", "Keys", "bin\\bindings.ini", w, [opens("keys")])
+    place_line(mut v, "h", "Start options", "options.ini", w, [opens("options")])
+    h2(mut v, "h2", "DLSS and FSR")
+    for i in 0..s.at.runtimes.len() {
+        let r = s.at.runtimes[i].clone()
+        let no = r.unused.len() > 0
+        v.col_at("rt", i, ui.Box { max_w: 780.0 }) { mut v =>
+            v.row("r", ui.Box { h: .Hug, gap: 14.0, pad: ui.Insets.xy(0.0, 6.0) }) { mut v =>
+                v.col("n", ui.Box { w: fixed(190.0), h: .Hug }) { mut v => words(mut v, "t", "${r.kind} ${r.name}", 13.0, BODY, SILVER) }
+                v.col("v", ui.Box { w: fixed(120.0), h: .Hug }) { mut v => words(mut v, "t", if !r.there { "Missing" } else if r.version.len() > 0 { r.version } else { "There" }, 13.0, BODY, if no { DIM } else if r.there { SILVER } else { BRIGHT }) }
+                para(mut v, "f", if no { "Not used: ${r.unused}" } else { r.file.clone() }, 13.0, DIM)
+            }
+            line(mut v, "l", 1.0, RULE)
+        }
+    }
+    if s.at.last_start.len() > 0 {
+        h2(mut v, "h3", "What the last start found")
+        for i in 0..s.at.last_start.len() {
+            v.col_at("ls", i, ui.Box { max_w: 780.0, pad: ui.Insets.xy(0.0, 3.0) }) { mut v => para(mut v, "t", s.at.last_start[i], 13.0, DIM) }
+        }
+    }
+}
+
+// ---- Shaders ----
+
+fn shaders_page(s: State, mut v: ui.View<Msg>, w: f32) {
+    if s.status.running {
+        let st = s.status.clone()
+        if !st.has_left {
+            says_with(mut v, "is", [b("The game is starting.")], w)
+        } else if st.left > 50 {
+            says_with(mut v, "is", [b("${thousands(st.left)} still to build. "), t("${if st.minutes > 0 { "About ${st.minutes} min left." } else { "The time left is known in a minute." }} Stay in the menu until then, or the world stays black.")], w)
+        } else {
+            says_with(mut v, "is", [b("Nothing left to build.")], w)
+        }
+    } else {
+        let word = match s.outlook {
+            0 => "Next start: builds all shaders. ",
+            1 => "Next start: maybe a build. ",
+            2 => "Next start: ready. ",
+            _ => "Looking… ",
+        }
+        says_with(mut v, "is", [b(word), t(s.outlook_why)], w)
+    }
+    if s.outlook_switches.len() > 0 { says(mut v, "sw", "Switches that change the shaders, in use now: ${std.text.join(s.outlook_switches, ", ")}. Another value of one builds them all again.", w) }
+    tools(mut v, "t1", [tool("Waiting at the start", Msg.Go { page: "At the start" }), tool("The switches", Msg.Go { page: SWITCHES }), tool("Look again", Msg.Look)], w)
+    h2(mut v, "h", "Where they are kept")
+    let there = s.at.cache.len() > 0
+    says(mut v, "p1", if there { s.at.cache.clone() } else { "Not chosen yet." }, w)
+    let all: Vec<Tool> = [main_tool(if there { "Move, or use another folder" } else { "Choose the folder" }, Msg.Cache { here: false })]
+    if there {
+        all.push(tool("To the package folder", Msg.Cache { here: true }))
+        all.push(tool("Open", Msg.Open { what: "cache" }))
+    }
+    tools(mut v, "t2", all, w)
+    says(mut v, "p2", "A folder that already holds a cache can be picked too: it is then used as it is. Close the game first.", w)
+}
+
+fn share_page(mut v: ui.View<Msg>, w: f32) {
+    says(mut v, "p1", "Your settings and keys as one file, for a friend or another PC. Your screen size and switches made for one card are left out, and so are saves.", w)
+    tools(mut v, "t", [main_tool("Save to a file", Msg.Export), tool("Use a file", Msg.ImportPick)], w)
+    says(mut v, "p2", "Using a file shows first what it would change. The files as they were are kept: Files, Copies.", w)
+}
+
+fn wide_page(s: State, mut v: ui.View<Msg>, w: f32) {
+    says(mut v, "p1", "VI-Ultrawide, made by outcome, fills ultrawide screens. It is experimental here, is not part of this package, and sets the size itself. Most ultrawide screens do well without it: pick your size on the Play page.", w)
+    says_with(mut v, "is", [b(if !s.at.wide_there { "Not downloaded. " } else if s.at.launch.wide { "On at the next start. " } else { "Downloaded, off. " }), t("If the game closes at the start with it on, turn it off.")], w)
+    if s.at.wide_other { says(mut v, "o", "Another dxgi.dll is in the bin folder. It is left alone, and the mod cannot be used beside it.", w) }
+    if s.at.wide_there {
+        seg(mut v, "on", "Ultrawide mod", [Choice { label: "Off", msg: Msg.Wide { on: false } }, Choice { label: "On", msg: Msg.Wide { on: true } }], .Some(if s.at.launch.wide { 1u64 } else { 0u64 }), !s.status.running)
+        gap(mut v, "g", 12.0)
+    }
+    let all: Vec<Tool> = []
+    if !s.at.wide_there { all.push(main_tool("Download it", Msg.WideGet)) }
+    all.push(tool("The mod's page", Msg.Page { what: "wide" }))
+    if s.at.wide_there { all.push(tool("Its settings", Msg.Open { what: "wide" })) }
+    tools(mut v, "t", all, w)
+}
+
+// ---- Photos ----
+
+fn picture_of(all: Vec<Picture>, mark: str) -> Option<u64> {
+    for i in 0..all.len() { if all[i].mark == mark { return .Some(i) } }
+    .None
+}
+
+// A picture that fills a square, cut at its longer sides.
+fn square(mut v: ui.View<Msg>, key: str, p: Picture, side: f32) {
+    let clip = v.style(ui.Style { clip_children: true, bg: .Some(rgb(0x16131a)) })
+    let by = side / std.num.min<u64>(p.w, p.h).to_f32()
+    let w = p.w.to_f32() * by
+    let h = p.h.to_f32() * by
+    v.row(key, ui.Box { w: fixed(side), h: fixed(side), justify: .Center, align: .Center, style: clip }) { mut v => v.image("i", ui.Size.new(w, h), p.id) }
+}
+
+fn photos_page(s: State, mut v: ui.View<Msg>, w: f32) {
+    let .Some(all) = s.photos else {
+        says(mut v, "wait", "Looking…", w)
+        return
+    }
+    if s.photo_why.len() > 0 {
+        says(mut v, "why", dotted(s.photo_why), w)
+        tools(mut v, "t", [tool("Look again", Msg.Look)], w)
+        return
+    }
+    let lost = if s.photo_broken > 0 { "${many(s.photo_broken, "photo")} of the game cannot be read: the file is damaged or not finished." } else { "" }
+    if all.len() == 0 {
+        gap(mut v, "g0", 28.0)
+        let k = v.style(ui.Style { font: ui.Font { face: KANJI, size_pt: 46.0, explicit_face: true }, color: .Some(rgb(RED)) })
+        v.text("k", "写", k)
+        v.decorative()
+        gap(mut v, "g1", 12.0)
+        words(mut v, "none", "No photos yet", 17.0, HALF, WHITE)
+        says(mut v, "p", "Photos you take with the phone in the game are shown here, ready to export.", w)
+        if lost.len() > 0 { says(mut v, "lost", lost, w) }
+        tools(mut v, "t", [tool("Look again", Msg.Look)], w)
+        return
+    }
+    says(mut v, "p", "Taken with the phone in the game, newest first. Click one to see it large. To export several, pick them by their corner.", w)
+    v.row("t", ui.Box { h: .Hug, gap: 10.0, pad: pads(0.0, 4.0, 0.0, 16.0), align: .Center }) { mut v =>
+        blade(mut v, "x", if s.picked.len() > 0 { "Export ${many(s.picked.len(), "photo")}" } else { "Export" }, Msg.ExportPhotos, s.picked.len() > 0)
+        plain(mut v, "all", if s.picked.len() == all.len() { "Pick none" } else { "Pick all" }, Msg.PickAll)
+        plain(mut v, "again", "Look again", Msg.Look)
+    }
+    if lost.len() > 0 { says(mut v, "lost", lost, w) }
+    let cols = std.num.max<u64>(1, ((w + 14.0) / 182.0).to_u64())
+    let side = std.f32.floor((w - 8.0 - (cols - 1).to_f32() * 14.0) / cols.to_f32())
+    v.col("grid", ui.Box { gap: 14.0 }) { mut v =>
+        for line_ in 0..(all.len() + cols - 1) / cols {
+            v.row_ix(line_, ui.Box { h: .Hug, gap: 14.0 }) { mut v =>
+                for c in 0..cols {
+                    let i = line_ * cols + c
+                    if i < all.len() { photo_tile(s, mut v, i, all[i], side) }
+                }
+            }
+        }
+    }
+}
+
+fn photo_tile(s: State, mut v: ui.View<Msg>, ix: u64, p: Photo, side: f32) {
+    let on = s.picked.contains(p.mark)
+    v.stack_ix(ix, ui.Box { w: fixed(side), h: fixed(side + 34.0) }) { mut v =>
+        let id = v.scope_id().child("b")
+        let hot = v.is_hovered(id)
+        v.col("in", ui.Box {}) { mut v =>
+            if picture_of(s.thumbs, p.mark) is .Some(at) {
+                square(mut v, "i", s.thumbs[at], side)
+            } else {
+                let empty = v.style(ui.Style { bg: .Some(rgb(0x16131a)) })
+                v.rect("i", ui.Box { style: empty, w: fixed(side), h: fixed(side) })
+            }
+            let st = v.style(ui.Style { bg: .Some(rgb(INK)), color: .Some(rgb(if hot || on { WHITE } else { DIM })), font: font(12.0, BODY), pad: ui.Insets.xy(8.0, 6.0) })
+            v.text_box("w", p.when, .Fill, fixed(31.0), st)
+            line(mut v, "l", 3.0, if on { BRIGHT } else { LINE })
+        }
+        v.decorative()
+        let over = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(tint(0xffffff, 0.05)), pressed_bg: .Some(ui.Color.clear()), pad: ui.Insets.zero() })
+        v.button_box("b", "", .Fill, .Fill, over, Msg.ShowPhoto { ix: ix })
+        v.describe_label("Photo of ${p.when}")
+        v.row("corner", ui.Box { h: .Hug, justify: .End }) { mut v =>
+            v.stack("pin", ui.Box { w: fixed(40.0), h: fixed(40.0) }) { mut v =>
+                v.canvas_static("d", ui.Size.new(40.0, 40.0)) { mut c =>
+                    diamond(mut c, 20.0, 20.0, 13.0, rgb(0xffffff))
+                    diamond(mut c, 20.0, 20.0, 10.2, rgb(INK))
+                    if on { diamond(mut c, 20.0, 20.0, 7.4, rgb(BRIGHT)) }
+                }
+                v.decorative()
+                v.button_box("p", "", .Fill, .Fill, over, Msg.PickPhoto { mark: p.mark.clone() })
+                v.describe_label("Pick the photo of ${p.when}")
+                v.describe_switch(on)
+            }
+        }
+    }
+}

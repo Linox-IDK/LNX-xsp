@@ -1,0 +1,576 @@
+namespace launcher_ui
+
+// The package's folder and what is read from it, as install.rs, docs.rs and
+// main.rs of the launcher do it. What the texts mean is the logic's (../logic).
+
+const F: str = Launcher.FIELD
+const R: str = Launcher.RECORD
+
+const RUNTIMES: [str; 9] = [
+    "DLSS|Super Resolution|dlss|nvngx_dlss.dll",
+    "DLSS|Ray Reconstruction|dlss|nvngx_dlssd.dll",
+    "DLSS|Frame Generation|dlss|nvngx_dlssg.dll",
+    "DLSS|Neural Rendering|dlss|nvngx_dlssnr.dll",
+    "DLSS|Frame Warp|dlss|nvngx_latewarp.dll",
+    "FSR|Loader|fsr|amd_fidelityfx_loader_dx12.dll",
+    "FSR|Upscaler|fsr|amd_fidelityfx_upscaler_dx12.dll",
+    "FSR|Frame Generation|fsr|amd_fidelityfx_framegeneration_dx12.dll",
+    "XeSS|Super Resolution|xess|libxess.dll",
+]
+
+pub const WIDE_SUM: str = "668a2831c01467d7d9375156e5836aefaf5fcb9a94f9c850ecac63c3ba7e41da"
+
+// Options of options.ini itself: key, label, choices; then what each does.
+const START: [str; 6] = [
+    "shader_wait|Shader compiling at the start|full|skip",
+    "keyboard|Mouse and keyboard|on|off",
+    "stream_budget|Texture and geometry budget (MB)",
+    "texture_disk_cache|Textures kept on the drive, limit (GB)|default|off|4|8|16|32|64|128|256",
+    "recording_threads|Recording threads|default|5|6|7|8",
+    "detailed_log|Detailed log|off|on",
+]
+const START_ABOUT: [str; 6] = [
+    "Full waits until every shader is built, then plays smoothly. Skip plays at once and stutters until they are done.",
+    "Off if you play on a controller and want the mouse left alone. The keys themselves are under Keybinds.",
+    "For a card whose memory fills: a number below the game's own (6236 as a Series X, 3977 as a Series S). The game drops texture detail to fit. Leave it at default otherwise.",
+    "Textures the game has unpacked once are kept on the drive with the shader cache, so they load faster next time. Default is 16. A lower limit gives the room back at the next start. Off keeps none. It always leaves 10 GB of the drive free.",
+    "Threads the game records its drawing on. Default is 8. If the game freezes for seconds in busy places, try 5.",
+    "Writes much more to the log, for finding a bug. Bigger files, and it may cost some FPS.",
+]
+pub const PRESET_KEYS: [str; 10] = ["graphics", "upscaler", "upscaler_mode", "frame_generation", "frame_generator", "reflex", "ray_tracing", "texture_detail", "motion_blur", "fps_mode"]
+
+// A file's text, and what is needed to write it back the way it came.
+pub struct Text { pub bom: bool = false, pub crlf: bool = false, pub latin: bool = false, pub text: str = "", pub why: str = "", pub there: bool = false }
+
+pub struct Install { pub root: str = "", pub bin: str = "", pub home: str = "", pub pick: str = "", pub safe: bool = false, pub script: str = "", pub options: Vec<str> = [], pub why: str = "" }
+
+fn read_text(path: str) -> Text needs { std.sys.Fs } {
+    let all = match try std.sys.Fs.read(path) {
+        .Ok(b) => b,
+        .Err(e) => {
+            if e.kind is .NotFound { return Text {} }
+            return Text { why: "$path: ${e.kind.message()}" }
+        }
+    }
+    let t = decode(all)
+    if t.why.len() > 0 { t.why = "$path: ${t.why}" }
+    t
+}
+
+fn decode(all: Vec<u8>) -> Text {
+    let n = all.len()
+    if n >= 2 && ((all[0] == 255u8 && all[1] == 254u8) || (all[0] == 254u8 && all[1] == 255u8)) {
+        return Text { there: true, why: "the file is saved as UTF-16; save it as UTF-8 in your editor" }
+    }
+    let bom = n >= 3 && all[0] == 239u8 && all[1] == 187u8 && all[2] == 191u8
+    let from: u64 = if bom { 3 } else { 0 }
+    let latin = false
+    let text = std.text.from_utf8_slice(all.view_range(from, n)) catch {
+        std.Malformed { .. } => {
+            latin = true
+            ""
+        }
+    }
+    if latin {
+        for i in from..n { std.text.push_scalar(mut text, all[i].to_u32()) }
+    }
+    let crlf = text.contains("\r\n")
+    if crlf { text = text.replace("\r\n", "\n") }
+    Text { bom: bom, crlf: crlf, latin: latin, text: text, there: true }
+}
+
+fn flag(on: bool) -> str { if on { "1" } else { "0" } }
+
+// The record `Launcher.commit` takes for a file.
+fn to_write(path: str, as_was: Text, text: str) -> str {
+    "$path$F${flag(as_was.bom)}$F${flag(as_was.crlf)}$F${flag(as_was.latin)}$F$text$R"
+}
+
+fn open_install(root: str) -> Install needs { std.sys.Fs, Win } {
+    let bin = Launcher.path_join(root, "bin")
+    let file = Launcher.path_join(bin, "launch.ps1")
+    let all = std.sys.Fs.read(file) catch { _ => return Install { why: "no bin\\launch.ps1 in $root" } }
+    let f = Launcher.fields(Launcher.read_script(std.text.from_utf8_lossy(all.view_of())))
+    let appdata = env_var("APPDATA")
+    let home = Launcher.path_join(appdata, "GimzzyLarp")
+    if f[0].len() > 0 { home = f[0].clone() } else if f[1].len() > 0 { home = Launcher.path_join(appdata, f[1]) }
+    let pick = Launcher.path_join(home, "cache-dir.txt")
+    if f[2].len() > 0 { pick = f[2].clone() } else if f[3].len() > 0 { pick = Launcher.path_join(appdata, f[3]) }
+    let options = records(f[7])
+    let rates: str = ""
+    for r in records(f[6]) { rates.push("$r${Launcher.LIST}") }
+    let keys: str = ""
+    for k in options { keys.push("$k${Launcher.LIST}") }
+    Install { root: root.clone(), bin: bin, home: home, pick: pick, safe: f[5] == "1", script: "${f[4]}$F$rates$F$keys", options: options }
+}
+
+// The records of an answer, without the empty one after the last mark.
+fn records(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for r in text.split(R) { if r.len() > 0 { out.push(r.clone()) } }
+    out
+}
+
+fn own_dir() -> str needs { Win } {
+    Launcher.path_join(env_var("LOCALAPPDATA"), "xsp.lnx.launcher")
+}
+
+fn is_package(dir: str) -> bool needs { std.sys.Fs } {
+    dir.len() > 0 && Launcher.is_file(Launcher.path_join(dir, "bin\\launch.ps1"))
+}
+
+// The package this program is in, else the one chosen last; empty if none.
+fn find_root() -> str needs { std.sys.Fs, Win } {
+    let named = argument("--root")
+    if named.len() > 0 { return if is_package(named) { named } else { "" } }
+    let dir = exe_path()
+    for i in 0..3 {
+        dir = Launcher.parent_of(dir)
+        if is_package(dir) { return dir }
+    }
+    let last = Launcher.trim_all(read_text(Launcher.path_join(own_dir(), "root.txt")).text)
+    if is_package(last) { last } else { "" }
+}
+
+// The first line of a file that names a folder.
+fn named_path(file: str) -> str needs { std.sys.Fs } {
+    let all = std.sys.Fs.read(file) catch { _ => return "" }
+    let text = std.text.from_utf8_lossy(all.view_of())
+    let lines = text.split("\n")
+    let first = lines[0].clone()
+    if first.starts_with("\u{feff}") { first = first[3..first.len()].clone() }
+    Launcher.trim_all(first)
+}
+
+fn game_dir(i: Install) -> str needs { std.sys.Fs } {
+    named_path(Launcher.path_join(i.root, "game-dir.txt"))
+}
+
+pub struct Game { pub exe: str = "", pub id: str = "", pub why: str = "" }
+
+fn look_at_game(dir: str) -> Game needs { std.sys.Fs } {
+    if dir.len() == 0 { return Game { why: "no game folder chosen yet" } }
+    let xml = std.sys.Fs.read(Launcher.path_join(dir, "MicrosoftGame.config")) catch {
+        _ => return Game { why: "$dir is not the game's folder: it has no MicrosoftGame.config" }
+    }
+    let f = Launcher.fields(Launcher.game_config(std.text.from_utf8_lossy(xml.view_of())))
+    if f.len() < 2 || f[0].len() == 0 { return Game { why: "MicrosoftGame.config names no game" } }
+    let exe = Launcher.path_join(dir, f[0])
+    if !Launcher.is_file(exe) { return Game { why: "the game's program is missing: $exe" } }
+    Game { exe: exe, id: f[1].clone() }
+}
+
+fn data_dir(i: Install) -> str { Launcher.path_join(i.home, "data") }
+
+// The game's settings.ini; without a game, the only one there is.
+fn settings_file(i: Install) -> str needs { std.sys.Fs } {
+    let game = look_at_game(game_dir(i))
+    let data = data_dir(i)
+    if game.id.len() > 0 { return Launcher.path_join(data, "${game.id}\\settings.ini") }
+    let found: str = ""
+    for name in Launcher.names_in(data) {
+        let file = Launcher.path_join(data, "$name\\settings.ini")
+        if Launcher.is_file(file) {
+            if found.len() > 0 { return "" }
+            found = file
+        }
+    }
+    found
+}
+
+fn settings_blocked(i: Install) -> str needs { std.sys.Fs } {
+    if Launcher.kind_of(data_dir(i)) == 0 && Launcher.kind_of(Launcher.path_join(i.root, "data")) != 0 {
+        return "start the game once first: that brings your older saves over, then settings can be saved here"
+    }
+    ""
+}
+
+fn cache_dir(i: Install) -> str needs { std.sys.Fs } {
+    let named = named_path(i.pick)
+    if named == "default" { return Launcher.path_join(i.root, "cache") }
+    if named.len() < 3 { return "" }
+    let drive = named[0..3].clone()
+    if Launcher.is_dir(drive) || named.starts_with("\\\\") { named } else { "" }
+}
+
+fn log_dir(i: Install) -> str { Launcher.path_join(i.home, "logs") }
+
+// The log that is written to: the errors' file while there is one.
+fn live(log: str) -> str needs { std.sys.Fs } {
+    let err = "$log.err"
+    if Launcher.is_file(err) { err } else { log.clone() }
+}
+
+fn program(i: Install) -> str needs { std.sys.Fs } {
+    let lnx = Launcher.path_join(i.bin, "lnx.exe")
+    let larp = Launcher.path_join(i.bin, "larp.exe")
+    if !Launcher.is_file(lnx) && Launcher.is_file(larp) { larp } else { lnx }
+}
+
+fn time_of(path: str) -> i64 needs { std.sys.Fs } {
+    match try std.sys.Fs.stat(path) {
+        .Ok(s) => s.modified.ns,
+        .Err(_) => 0,
+    }
+}
+
+fn size_of(path: str) -> u64 needs { std.sys.Fs } {
+    match try std.sys.Fs.stat(path) {
+        .Ok(s) => s.len,
+        .Err(_) => 0,
+    }
+}
+
+pub struct Verdict { pub state: u64 = 0, pub why: str = "Choose where the shader cache goes first.", pub switches: Vec<str> = [] }
+
+fn outlook(i: Install) -> Verdict needs { std.sys.Fs, Win } {
+    let cache = cache_dir(i)
+    if cache.len() == 0 { return Verdict {} }
+    let env = Launcher.path_join(i.bin, "extra-env.txt")
+    let kept = Launcher.path_join(i.home, "shader-switches.last")
+    let line = Launcher.shader_switches(read_text(env).text)
+    let before = read_text(kept)
+    let ready = time_of(Launcher.path_join(cache, "shaders-ready.txt"))
+    let built = time_of(program(i))
+    let state: u64 = if ready == 0 { 0 } else if built > ready { 1 } else { 2 }
+    let f = Launcher.fields(Launcher.outlook(state, time_of(env) <= ready, before.there, Launcher.trim_all(before.text), line))
+    if f.len() > 2 && f[2] == "1" { let _ = Launcher.write_file(kept, bytes(line).view_of(), false) }
+    let switches: Vec<str> = []
+    for l in line.split("\n") { if l.len() > 0 { switches.push(l.clone()) } }
+    Verdict { state: Launcher.number_at(f, 0), why: f[1].clone(), switches: switches }
+}
+
+// The table as `rows` and `apply` of the logic take it.
+fn packed_table() -> str {
+    let out: str = ""
+    for line in Table.options() {
+        out.push(line.replace("\t", F))
+        out.push(R)
+    }
+    out
+}
+
+fn packed_start() -> str {
+    let out: str = ""
+    for line in START {
+        out.push(line.replace("|", F))
+        out.push(R)
+    }
+    out
+}
+
+struct Files { settings: str, options: str, env: str }
+
+fn view_rows(files: Files, i: Install, mut rows: Vec<Row>, mut cats: Vec<Cat>) {
+    let table = Table.options()
+    let abouts = Table.abouts()
+    let said = records(Launcher.rows(files.settings, files.options, files.env, i.script, packed_table()))
+    let start_at: u64 = 0
+    for line in Table.categories() {
+        let c = line.split("\t")
+        cats.push(Cat { name: c[0].clone(), place: c[1].clone(), about: c[2].clone() })
+        if c[1] == "Speed & memory" { start_at = cats.len() }
+    }
+    let last = Cat { name: "At the start", place: "Speed & memory", about: "Shader building, memory budget, log" }
+    cats.insert(start_at, move last) catch { _ => {} }
+    for n in 0..table.len() {
+        if n >= said.len() { break }
+        let t = table[n].split("\t")
+        let a = abouts[n].split("\t")
+        let r = Launcher.fields(said[n])
+        let cat = Launcher.number_at(a, 0)
+        if cat >= start_at { cat += 1 }
+        let choices: Vec<str> = []
+        for k in 7..r.len() { choices.push(r[k].clone()) }
+        rows.push(Row {
+            key: t[0].clone(), label: t[2].clone(), about: a[2].clone(), value: r[0].clone(), choices: choices,
+            has_def: r[3] == "1", def: r[4].clone(), number: false, locked: if r[5] == "1" { r[6].clone() } else { "" },
+            unknown: if r[1] == "1" { r[2].clone() } else { "" }, cat: cat, rank: Launcher.number_at(a, 1),
+        })
+    }
+    let keys = Launcher.fields(i.script)[2].clone()
+    let ours = records(Launcher.start_rows(files.options, keys, packed_start()))
+    for record in ours {
+        let r = Launcher.fields(record)
+        for n in 0..START.len() {
+            let s = START[n].split("|")
+            if s[0] != r[0] { continue }
+            let choices: Vec<str> = []
+            for k in 2..s.len() { choices.push(s[k].clone()) }
+            let number = choices.len() == 0
+            rows.push(Row {
+                key: s[0].clone(), label: s[1].clone(), about: START_ABOUT[n].clone(), value: r[1].clone(), choices: choices,
+                has_def: number, def: if number { "the game's own" } else { "" }, number: number, locked: "",
+                unknown: if r[2] == "1" { r[3].clone() } else { "" }, cat: start_at, rank: n,
+            })
+        }
+    }
+    rows.sort_by({ a, b => if a.cat != b.cat { a.cat.cmp(b.cat) } else { a.rank.cmp(b.rank) } })
+}
+
+fn read_keys(text: str) -> Vec<KeyAct> {
+    let out: Vec<KeyAct> = []
+    for r in records(Launcher.actions(text)) {
+        let f = Launcher.fields(r)
+        out.push(KeyAct { name: f[0].clone(), label: f[1].clone(), group: f[2].clone(), keys: f[3].replace(",", ", ") })
+    }
+    out
+}
+
+fn read_tunes(text: str) -> Vec<Tune> {
+    let out: Vec<Tune> = []
+    for r in records(Launcher.tunes(text)) {
+        let f = Launcher.fields(r)
+        out.push(Tune { name: f[0].clone(), label: f[1].clone(), about: f[2].clone(), value: f[3].clone(), flag: f[4] == "1" })
+    }
+    out
+}
+
+pub struct Card { pub name: str = "", pub vendor: u64 = 0, pub device: u64 = 0, pub vram: u64 = 0, pub family: u64 = 6 }
+
+fn card() -> Card needs { Win } {
+    let b = std.Vec.zeroed_u8(1024)
+    let c = Card {}
+    let n = Win.card(mut c.vendor, mut c.device, mut c.vram, mut b.view_of_mut())
+    c.name = given(b, n)
+    c.family = Launcher.family(c.vendor, c.name)
+    c
+}
+
+pub struct Driver { pub card: str, pub version: str, pub has_age: bool, pub age: u64, pub vendor: u64, pub device: u64 }
+
+fn hex_after(id: str, mark: str) -> u64 {
+    let at = id.find(mark) catch { _ => return 0 }
+    let from = at + mark.len()
+    if from + 4 > id.len() { return 0 }
+    let n: u64 = 0
+    for i in from..from + 4 {
+        let b = id.byte(i)
+        if b >= 48u8 && b <= 57u8 { n = n * 16 + (b - 48u8).to_u64() } else if b >= 97u8 && b <= 102u8 { n = n * 16 + (b - 87u8).to_u64() } else { return 0 }
+    }
+    n
+}
+
+fn drivers() -> Vec<Driver> needs { Win } {
+    let all: Vec<Driver> = []
+    let today = Win.seconds() / 86400
+    for n in 0..32 {
+        let key = "SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\00${two(n)}"
+        let name = machine(key, "DriverDesc")
+        if name.len() == 0 || name.contains("Basic") || name.contains("Remote") || name.contains("Virtual") { continue }
+        let made = Launcher.made_day(machine(key, "DriverDate"))
+        let id = std.text.ascii_lower_str(machine(key, "MatchingDeviceId"))
+        let day = std.text.parse_u64(made) catch { _ => 0 }
+        let d = Driver { card: name, version: machine(key, "DriverVersion"), has_age: made.len() > 0, age: if day < today { today - day } else { 0 }, vendor: hex_after(id, "ven_"), device: hex_after(id, "dev_") }
+        let known = false
+        for o in all { if o.card == d.card && o.version == d.version && o.vendor == d.vendor && o.device == d.device { known = true } }
+        if !known { all.push(move d) }
+    }
+    all
+}
+
+// The driver of the card in use: its place in the list, .None if there is none; `unclear` if there is more than one version.
+fn driver_of(all: Vec<Driver>, card: Card, mut unclear: bool) -> Option<u64> {
+    let hits: Vec<u64> = []
+    for i in 0..all.len() { if all[i].vendor != 0 && all[i].vendor == card.vendor && all[i].device == card.device { hits.push(i) } }
+    if hits.len() == 0 {
+        for i in 0..all.len() { if all[i].card == card.name && (all[i].vendor == 0 || card.vendor == 0) { hits.push(i) } }
+    }
+    unclear = false
+    if hits.len() == 0 { return .None }
+    for h in hits { if all[h].version != all[hits[0]].version { unclear = true } }
+    if unclear { .None } else { .Some(hits[0]) }
+}
+
+fn driver_advice(all: Vec<Driver>) -> str {
+    let f: Vec<str> = []
+    for d in all {
+        if !d.card.contains("NVIDIA") { continue }
+        f.push(d.card.clone())
+        f.push(d.version.clone())
+        f.push(flag(d.has_age))
+        f.push("${d.age}")
+    }
+    Launcher.driver_advice(std.text.join(f, F))
+}
+
+// The address for reports the package has, if it is one of ours.
+fn report_address(i: Install) -> str needs { std.sys.Fs } {
+    let line = named_path(Launcher.path_join(i.bin, "webhook.url"))
+    let rest: str = ""
+    for host in ["discord", "discordapp", "fluxer"] {
+        let start = "https://$host.com/api/webhooks/"
+        if line.starts_with(start) { rest = line[start.len()..line.len()].clone() }
+    }
+    let parts = rest.split("/")
+    if parts.len() != 2 || parts[0].len() == 0 || parts[1].len() == 0 { return "" }
+    for n in 0..parts[0].len() { if !std.text.is_ascii_digit(parts[0].byte(n)) { return "" } }
+    for n in 0..parts[1].len() {
+        let b = parts[1].byte(n)
+        if !std.text.is_ascii_alnum(b) && b != '-' && b != '_' { return "" }
+    }
+    line
+}
+
+// The mod menu: what its list says it can do, and what is on from the start.
+fn look_at_mods(i: Install, mut at: Loaded) needs { std.sys.Fs } {
+    let folder = Launcher.path_join(i.bin, "mods")
+    if !Launcher.is_file(Launcher.path_join(folder, "Acheron.dll")) { return }
+    at.mods_there = true
+    let list = std.sys.Fs.read(Launcher.path_join(folder, "Acheron.json")) catch {
+        _ => {
+            at.mods_problem = "Acheron.json, the list of what it can do, is not beside Acheron.dll. The menu works without it, but nothing can be chosen here"
+            return
+        }
+    }
+    read_mod_list(std.text.from_utf8_lossy(list.view_of()), read_text(Launcher.path_join(folder, "Acheron.ini")).text, mut at)
+}
+
+fn text_at(n: std.json.DocNode, key: str) -> str {
+    if n.get(key) is .Some(v) { if v.as_str() is .Some(s) { return s } }
+    ""
+}
+
+fn read_mod_list(json: str, ini: str, mut at: Loaded) {
+    let from: u64 = if json.starts_with("\u{feff}") { 3 } else { 0 }
+    let doc = std.json.Doc.parse(json[from..json.len()].clone()) catch {
+        _ => {
+            at.mods_problem = "Acheron.json cannot be read: take the one that came with the DLL"
+            return
+        }
+    }
+    let top = doc.root()
+    at.mods_version = text_at(top, "version")
+    at.mods_key = text_at(top, "key")
+    let same = if top.get("interface") is .Some(n) { n.as_u64() is .Some(v) && v == 1 } else { false }
+    if !same { at.mods_problem = "this Acheron is made for another version of LNX-xsp and will not be loaded" }
+    let .Some(groups) = top.get("groups") else { return }
+    for g in 0..groups.len() {
+        let .Some(group) = groups.at(g) else { break }
+        let .Some(features) = group.get("features") else { continue }
+        for k in 0..features.len() {
+            let .Some(f) = features.at(k) else { break }
+            let values: Vec<Pair> = []
+            if f.get("values") is .Some(vs) {
+                for j in 0..vs.len() {
+                    let .Some(v) = vs.at(j) else { break }
+                    let id = if v.at(0) is .Some(x) { x.as_str() ?? "" } else { "" }
+                    let words = if v.at(1) is .Some(x) { x.as_str() ?? "" } else { "" }
+                    values.push(Pair { key: id, value: words })
+                }
+            }
+            let preset = text_at(f, "preset")
+            let value = if preset.len() > 0 { mod_value(ini, preset) } else { "" }
+            let takes = value.len() == 0 || (values.len() == 0 && value == "on")
+            for v in values { if v.key == value { takes = true } }
+            at.features.push(Feature {
+                group: text_at(group, "name"), name: text_at(f, "name"), about: text_at(f, "about"), preset: preset, values: values,
+                value: if takes { value } else { "" },
+            })
+        }
+    }
+}
+
+// The last value a line of the mod menu's file gives.
+fn mod_value(ini: str, key: str) -> str {
+    let out: str = ""
+    for line in ini.split("\n") {
+        let bare = line.split("#")[0].clone()
+        let eq = bare.find("=") catch { _ => continue }
+        if Launcher.trim_all(bare[0..eq].clone()) == key { out = Launcher.trim_all(bare[eq + 1..bare.len()].clone()) }
+    }
+    out
+}
+
+fn scrub(text: str) -> str needs { Win } {
+    Launcher.scrub(text, env_var("USERNAME"), env_var("COMPUTERNAME"), env_var("USERPROFILE"))
+}
+
+fn read_launch(i: Install) -> Launch needs { std.sys.Fs } {
+    let said = Launcher.parse_launch(read_text(Launcher.path_join(i.home, "last-choice.txt")).text)
+    if said.len() == 0 { return Launch {} }
+    let f = Launcher.fields(said)
+    Launch { series_s: f[0] == "1", size: f[1].clone(), wide: f[2] == "1", intro: f[3] == "1" }
+}
+
+fn presets(family: u64, vram: u64) -> Vec<Preset> {
+    let kanji: Vec<str> = ["軽", "疾", "均", "極", "豪", "素"]
+    let out: Vec<Preset> = []
+    for p in 0..6 {
+        let w = Launcher.fields(Launcher.preset_words(p))
+        let values: Vec<str> = []
+        for k in 0..10 { values.push(Launcher.preset_value(p, k, family, vram)) }
+        out.push(Preset { name: w[0].clone(), about: w[1].clone(), kanji: kanji[p].clone(), series_s: Launcher.series_s(p, vram), values: values })
+    }
+    out
+}
+
+fn is_file_with(path: str, sum: str) -> bool needs { std.sys.Fs } {
+    Launcher.is_file(path) && Launcher.file_sha(path) == sum
+}
+
+// The page's whole state, read anew.
+fn load(root: str) -> Loaded needs { std.sys.Fs, Win } {
+    let at = Loaded {}
+    let c = card()
+    at.card = c.name.clone()
+    at.family = c.family
+    at.vram = c.vram
+    at.presets = presets(c.family, c.vram)
+    at.suggested = Launcher.suggested(c.vram)
+    at.driver = driver_advice(drivers())
+    let temp_dir = temp_folder()
+    at.zipped = temp_dir.len() > 0 && std.text.ascii_lower_str(exe_path()).starts_with(std.text.ascii_lower_str(temp_dir))
+    at.first_keys = read_keys(shipped(3))
+    at.first_tunes = read_tunes(shipped(3))
+    let art = Launcher.path_join(Launcher.parent_of(exe_path()), "launcher-art")
+    at.credit = Launcher.trim_all(read_text(Launcher.path_join(art, "credit.txt")).text)
+    if root.len() == 0 { return at }
+    let i = open_install(root)
+    if i.why.len() > 0 { return at }
+    at.root = root.clone()
+    at.home = i.home.clone()
+    at.safe = i.safe
+    at.game = game_dir(i)
+    at.game_problem = look_at_game(at.game).why
+    at.cache = cache_dir(i)
+    at.blocked = settings_blocked(i)
+    for line in RUNTIMES {
+        let p = line.split("|")
+        let path = Launcher.path_join(i.bin, "${p[2]}\\${p[3]}")
+        let there = Launcher.is_file(path)
+        at.runtimes.push(Runtime { kind: p[0].clone(), name: p[1].clone(), file: p[3].clone(), there: there, version: if there { file_version(path) } else { "" }, unused: Launcher.unused_reason(p[0], p[3], c.family, there) })
+    }
+    let log = Launcher.path_join(log_dir(i), "play.log")
+    let head = Launcher.log_head(live(log), 400)
+    if head.starts_with("1") {
+        at.last_start = records(Launcher.runtime_lines(scrub(head[1..head.len()].clone())))
+    }
+    at.launch = read_launch(i)
+    at.shaders = outlook(i).state
+    at.wide_there = is_file_with(Launcher.path_join(i.bin, "ultrawide\\dxgi.dll"), WIDE_SUM)
+    let active = Launcher.path_join(i.bin, "dxgi.dll")
+    at.wide_other = Launcher.is_file(active) && !is_file_with(active, WIDE_SUM)
+    at.can_send = report_address(i).len() > 0
+    look_at_mods(i, mut at)
+    let where_settings = settings_file(i)
+    let settings = if where_settings.len() > 0 { read_text(where_settings) } else { Text {} }
+    let options = read_text(Launcher.path_join(root, "options.ini"))
+    let env = read_text(Launcher.path_join(i.bin, "extra-env.txt"))
+    let keys = read_text(Launcher.path_join(i.bin, "bindings.ini"))
+    for t in [settings.why, options.why, env.why, keys.why] { if t.len() > 0 { at.problem = t.clone() } }
+    view_rows(Files { settings: settings.text.clone(), options: options.text.clone(), env: env.text.clone() }, i, mut at.rows, mut at.cats)
+    for r in records(Launcher.switches(env.text)) {
+        let f = Launcher.fields(r)
+        at.switches.push(Switch { name: f[0].clone(), value: f[1].clone(), on: f[2] == "1", note: f[3].clone() })
+    }
+    at.keys = read_keys(keys.text)
+    at.tunes = read_tunes(keys.text)
+    at
+}
+
+fn temp_folder() -> str needs { Win } {
+    let b = std.Vec.zeroed_u8(1024)
+    let n = Win.temp(mut b.view_of_mut())
+    given(b, n)
+}

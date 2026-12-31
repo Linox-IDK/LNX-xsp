@@ -1,0 +1,321 @@
+namespace launcher_ui
+
+// The Play page, and the one shown while no package is chosen.
+
+fn building(s: State) -> bool { s.status.running && s.status.has_left && s.status.left > 50 }
+fn busy(s: State) -> bool { s.status.running || s.starting }
+
+fn shader_words(s: State) -> str {
+    if s.at.cache.len() == 0 { return "No folder chosen yet. " }
+    match s.at.shaders {
+        2 => "Built, no long wait",
+        1 => "May build again: the program is newer",
+        _ => "To be built: the first start is long (about 30 minutes)",
+    }
+}
+
+fn dotted(text: str) -> str { "${capital(text)}." }
+
+// The start script's own explanation, where it gave one.
+fn why_closed(said: str) -> str {
+    let after = false
+    for l in said.split("\n") {
+        let line = Launcher.trim_all(l)
+        if line.starts_with("NOT STARTED: ") { return "The game was not started. ${dotted(line[13..line.len()])}" }
+        if after && line.len() > 0 && !line.starts_with("crash log kept") { return "The game closed with an error. $line" }
+        if line.starts_with("THE GAME CLOSED WITH ERROR") { after = true }
+    }
+    "The game closed with an error. The log says what happened."
+}
+
+// What the page says under the name; `bad` if it is said in red.
+fn headline(s: State, mut bad: bool) -> str {
+    bad = true
+    if s.at.game_problem.len() > 0 { return dotted(s.at.game_problem) }
+    bad = false
+    if building(s) {
+        let left = if s.status.minutes > 0 { " About ${s.status.minutes} min left." } else { "" }
+        return "Stay in the menu until the shaders are built, or the world stays black.$left"
+    }
+    if s.status.running { return "The game is running. Settings can be saved again when it is closed." }
+    bad = true
+    if s.status.reason.title.len() > 0 { return "${s.status.reason.title} ${s.status.reason.todo}" }
+    if s.status.ended && s.status.code != 0 { return why_closed(s.status.said) }
+    if s.at.problem.len() > 0 { return s.at.problem.clone() }
+    bad = false
+    "Settings are read at the start. Change them here first, or with F10 in the game."
+}
+
+// The button that goes with why the game stopped.
+fn cure(fix: str) -> Option<Choice> {
+    match fix {
+        "memory" => .Some(Choice { label: "Open Windows' memory settings", msg: Msg.FixNow { what: "memory" } }),
+        "presets" => .Some(Choice { label: "Choose a lighter preset", msg: Msg.Go { page: PRESETS } }),
+        "nvidia" => .Some(Choice { label: "Open the NVIDIA setting", msg: Msg.Go { page: "NVIDIA setting" } }),
+        "driver" => .Some(Choice { label: "Get the newest driver", msg: Msg.Page { what: "driver" } }),
+        "check" => .Some(Choice { label: "Check this PC", msg: Msg.Go { page: "Check this PC" } }),
+        "report" => .Some(Choice { label: "Make a report", msg: Msg.Go { page: "Report a problem" } }),
+        _ => .None,
+    }
+}
+
+fn too_big(s: State, size: str) -> bool {
+    let p = size.split("x")
+    let w = std.text.parse_u64(p[0]) catch { _ => 0 }
+    let h = std.text.parse_u64(p[1]) catch { _ => 0 }
+    s.screen_w > 0 && (w > s.screen_w + 1 || h > s.screen_h + 1)
+}
+
+fn size_label(s: State, size: str) -> str { "${times(size)}${if too_big(s, size) { " (bigger than your screen)" } else { "" }}" }
+
+// The name, cut in two along the blade: its upper part a little to the right, its lower part to the
+// left. A clip is a rectangle here, so the cut goes down in steps, which the blade hides.
+const STEPS: u64 = 24
+
+fn big_name(mut v: ui.View<Msg>, size: f32) {
+    let f = ui.Font { face: TITLE, size_pt: size, explicit_face: true, letter_spacing: size * 0.02 }
+    let h = std.f32.round(size * 1.21)
+    let w = std.f32.ceil(v.measure_text("LNX-XSP", f)) + 30.0
+    v.stack("name", ui.Box { w: fixed(w + 60.0), h: fixed(h) }) { mut v =>
+        let part = std.f32.ceil(w / STEPS.to_f32())
+        v.row("cut", ui.Box { w: .Hug, h: fixed(h) }) { mut v =>
+            for i in 0..STEPS {
+                let x = i.to_f32() * part
+                let down = std.f32.round(h * (0.66 - 0.32 * (i.to_f32() + 0.5) / STEPS.to_f32()))
+                v.col_ix(i, ui.Box { w: fixed(part), h: fixed(h) }) { mut v =>
+                    name_piece(mut v, "up", f, w, x + part - 5.0, h, false, part, down)
+                    name_piece(mut v, "under", f, w, x + part + 3.0, h, true, part, h - down)
+                }
+            }
+        }
+        v.decorative()
+        v.canvas_static("blade", ui.Size.new(w + 60.0, h)) { mut c =>
+            // Four points of a long thin diamond, fading out at both its ends.
+            let mid = h * 0.52
+            let drop = (w + 30.0) * 0.04
+            let long = w + 40.0
+            let full = rgb(BRIGHT)
+            let none = full.with_alpha(0.0)
+            let x0: f32 = 0.0 - 30.0
+            let at = long * 0.5 - 15.0
+            c.tri(pt(x0, mid + drop), pt(at, mid - 2.0), pt(at, mid + 2.0), none, full, full, 0u32)
+            c.tri(pt(at, mid - 2.0), pt(long, mid - drop), pt(at, mid + 2.0), full, none, full, 0u32)
+            c.line(pt(long * 0.03, mid + drop * 0.86), pt(long * 0.86, mid - drop * 0.74), ui.canvas.StrokeStyle { width: 2.2, ink: full, caps: 1u32 })
+        }
+        v.describe_label("LNX-XSP")
+        v.describe_heading()
+    }
+}
+
+// What of the name is to be seen in one small window onto it.
+fn name_piece(mut v: ui.View<Msg>, key: str, f: ui.Font, w: f32, till: f32, h: f32, low: bool, wide: f32, high: f32) {
+    let clip = v.style(ui.Style { clip_children: true })
+    v.col(key, ui.Box { w: fixed(wide), h: fixed(high), style: clip, align: .End, justify: if low { .End } else { .Start } }) { mut v =>
+        let st = v.style(ui.Style { color: .Some(rgb(WHITE)), font: f, text_align: .Some(.Left) })
+        // Longer than its window and held at the window's right: the last bit of it is seen.
+        v.row("at", ui.Box { w: fixed(till), h: fixed(h) }) { mut v => v.text_box("t", "LNX-XSP", fixed(w), fixed(h), st) }
+    }
+}
+
+fn draw_button(mut v: ui.View<Msg>, kanji: str, label: str, msg: Option<Msg>) {
+    let w: f32 = 364.0
+    let h: f32 = 64.0
+    let on = msg.is_some()
+    v.stack("draw", ui.Box { w: fixed(w), h: fixed(h) }) { mut v =>
+        let id = v.scope_id().child("b")
+        let hot = v.is_hovered(id)
+        let top = rgb(if !on { LINE } else if hot { RED } else { 0xa51930 })
+        let under = rgb(if !on { LINE } else if hot { BRIGHT } else { RED })
+        v.canvas_static("s", ui.Size.new(w, h)) { mut c => four(mut c, pt(16.0, 0.0), pt(w, 0.0), pt(w - 56.0, h), pt(0.0, h), top, under) }
+        v.decorative()
+        let ink: u32 = if on { 0xffffff } else { DIM }
+        v.row("in", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 16.0, pad: pads(30.0, 0.0, 0.0, 0.0) }) { mut v =>
+            let ks = v.style(ui.Style { font: ui.Font { face: KANJI, size_pt: 22.0, explicit_face: true }, color: .Some(rgb(ink)) })
+            v.text("k", kanji, ks)
+            v.decorative()
+            let ts = v.style(ui.Style { font: ui.Font { face: HEAVY, size_pt: 21.0, explicit_face: true, letter_spacing: 2.1 }, color: .Some(rgb(ink)) })
+            v.text("t", label, ts)
+        }
+        v.decorative()
+        let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(tint(0xffffff, 0.12)), pad: ui.Insets.zero() })
+        if msg is .Some(m) {
+            v.button_box("b", "", .Fill, .Fill, st, m.clone())
+            v.describe_label(label)
+        } else {
+            v.rect("b", ui.Box { style: st, w: .Fill, h: .Fill })
+            v.describe_label(label)
+            v.describe(ui.DISABLED, "")
+        }
+    }
+}
+
+// Shaders being built: a ring of small blades, one lit for each part done.
+fn ring(s: State, mut v: ui.View<Msg>) {
+    let most = std.num.max<u64>(s.most, s.status.left)
+    let part = 1.0 - s.status.left.to_f32() / most.to_f32()
+    v.row("ring", ui.Box { h: .Hug, gap: 18.0, align: .Center }) { mut v =>
+        v.stack("r", ui.Box { w: fixed(96.0), h: fixed(96.0) }) { mut v =>
+            v.canvas_static("c", ui.Size.new(96.0, 96.0)) { mut c =>
+                for i in 0..36 {
+                    let turn = i.to_f32() / 36.0
+                    let angle = turn * 6.2831853
+                    diamond(mut c, 48.0 + std.f32.sin(angle) * 43.0, 48.0 - std.f32.cos(angle) * 43.0, 3.6, rgb(if turn < part { BRIGHT } else { 0x3a3442 }))
+                }
+            }
+            v.decorative()
+            v.col("n", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                words(mut v, "t", "${std.f32.floor(part * 100.0).to_u64()}%", 17.0, 19u8, 0xffffff)
+            }
+        }
+        para_in(mut v, "left", "Building shaders: ${thousands(s.status.left)} left.", 14.0, SILVER, 280.0)
+        v.describe_live_polite()
+    }
+}
+
+fn pick_line(mut v: ui.View<Msg>, key: str, name: str, body: |mut ui.View<Msg>| -> ()) {
+    v.row(key, ui.Box { h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+        v.col("n", ui.Box { w: fixed(104.0), h: .Hug }) { mut v => words(mut v, "t", name, 14.0, BODY, DIM) }
+        body(mut v)
+    }
+}
+
+fn fact(mut v: ui.View<Msg>, key: str, name: str, first: f32, width: f32, parts: Vec<Part>) {
+    v.row(key, ui.Box { h: .Hug, gap: 10.0 }) { mut v =>
+        v.col("n", ui.Box { w: fixed(first), h: .Hug }) { mut v => words(mut v, "t", name, 13.0, BODY, DIM) }
+        v.col("w", ui.Box { w: .Fill, h: .Hug }) { mut v => flow(mut v, "f", width, parts, 13.0, SILVER) }
+    }
+}
+
+fn card_words(s: State) -> str {
+    if s.at.card.len() == 0 { "Not found" } else { "${s.at.card}, ${(s.at.vram + 512) / 1024} GB" }
+}
+
+fn play_page(s: State, mut v: ui.View<Msg>) {
+    let size = v.vp()
+    let narrow = size.w <= 1120.0
+    let low = size.h <= 700.0
+    let w = if narrow { std.num.min<f32>(460.0, size.w * 0.48) } else { std.num.min<f32>(456.0, size.w * 0.47) }
+    let top = if low { 10.0 } else { std.num.clamp<f32>(size.h * 0.07, 20.0, 84.0) }
+    let off = busy(s)
+    v.scroll("play", ui.Box { w: fixed(w), h: .Fill, pad: pads(34.0, top, 0.0, if low { 14.0 } else { 30.0 }) }) { mut v =>
+        v.col("all", ui.Box { min_h: size.h - 46.0 - top - (if low { 14.0 } else { 30.0 }) }) { mut v =>
+            v.col("in", ui.Box { pad: pads(14.0, 0.0, 0.0, 0.0) }) { mut v =>
+            big_name(mut v, if low { 48.0 } else if narrow { 64.0 } else { 76.0 })
+            gap(mut v, "g0", 6.0)
+            let bad = false
+            let said = headline(s, mut bad)
+            v.col("say", ui.Box { max_w: 340.0, min_h: 46.0 }) { mut v => para(mut v, "t", said, 15.0, if bad { BRIGHT } else { SILVER }) }
+            v.describe_live_polite()
+            }
+            gap(mut v, "g1", if low { 10.0 } else { 18.0 })
+            v.row("act", ui.Box { h: .Hug, pad: pads(if building(s) { 14.0 } else { 0.0 }, 0.0, 0.0, 0.0) }) { mut v =>
+                if building(s) {
+                    ring(s, mut v)
+                } else if s.at.game_problem.len() > 0 {
+                    draw_button(mut v, "蔵", "CHOOSE THE GAME", .Some(Msg.ChooseGame { program: false }))
+                } else {
+                    draw_button(mut v, "抜刀", if s.starting { "ONE MOMENT" } else if off { "DRAWN · RUNNING" } else { "DRAW · PLAY" }, if off { Option<Msg>.None } else { .Some(Msg.Start { how: 0 }) })
+                }
+            }
+            gap(mut v, "g2", if low { 18.0 } else { 26.0 })
+            v.col("more", ui.Box { h: .Fill, pad: pads(14.0, 0.0, 0.0, 0.0) }) { mut v =>
+                picks(s, mut v, off)
+                v.space()
+                facts(s, mut v, off, w - 48.0, if narrow { 84.0 } else { 104.0 }, low)
+            }
+        }
+    }
+}
+
+fn picks(s: State, mut v: ui.View<Msg>, off: bool) {
+    let l = s.at.launch.clone()
+    v.col("pick", ui.Box { gap: 12.0, max_w: 400.0 }) { mut v =>
+        pick_line(mut v, "console", "Console") { mut v =>
+            seg(mut v, "s", "Console", [Choice { label: "Series S", msg: Msg.Series { s: true } }, Choice { label: "Series X", msg: Msg.Series { s: false } }], .Some(if l.series_s { 0u64 } else { 1u64 }), !off)
+        }
+        pick_line(mut v, "size", "Resolution") { mut v => drop_down(s, mut v, "d", "size", "Resolution", size_label(s, l.size), 176.0, !off) }
+        if row_at(s, "frame_rate") is .Some(i) {
+            pick_line(mut v, "rate", "Frame cap") { mut v => control(s, mut v, s.at.rows[i], off) }
+        }
+        pick_line(mut v, "intro", "Intro video") { mut v =>
+            seg(mut v, "s", "Intro video", [Choice { label: "Skip", msg: Msg.Intro { keep: false } }, Choice { label: "Keep", msg: Msg.Intro { keep: true } }], .Some(if l.intro { 1u64 } else { 0u64 }), !off)
+        }
+        pick_line(mut v, "preset", "Preset") { mut v =>
+            let name: str = "Your own settings"
+            for p in s.at.presets { if name == "Your own settings" && preset_used(s, p) { name = p.name.clone() } }
+            let st = v.style(ui.Style {
+                color: .Some(rgb(SILVER)), hover_color: .Some(rgb(0xffffff)), font: font(14.0, BODY), pad: pads(12.0, 6.0, 34.0, 6.0),
+                bg: .Some(rgb(INK)), hover_bg: .Some(rgb(INK)), pressed_bg: .Some(rgb(INK)), border_w: 1.0, border: .Some(rgb(LINE)), hover_border: .Some(rgb(SILVER)),
+            })
+            let w = std.f32.ceil(v.measure_text(name, font(14.0, BODY))) + 47.0
+            v.stack("p", ui.Box { w: fixed(w), h: fixed(34.0) }) { mut v =>
+                v.button_box("b", name, .Fill, .Fill, st, Msg.Go { page: PRESETS })
+                v.canvas_static("m", ui.Size.new(w, 34.0)) { mut c => cut_mark(mut c, w - 24.0, 10.0) }
+                v.decorative()
+            }
+        }
+    }
+}
+
+fn facts(s: State, mut v: ui.View<Msg>, off: bool, width: f32, first: f32, low: bool) {
+    let room = std.num.min<f32>(width, 420.0) - first - 12.0
+    v.col("facts", ui.Box { gap: if low { 3.0 } else { 5.0 }, max_w: 420.0, pad: pads(0.0, if low { 12.0 } else { 22.0 }, 0.0, 0.0) }) { mut v =>
+        if s.newer.version.len() > 0 && !off {
+            v.row("new", ui.Box { h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                v.col("n", ui.Box { w: fixed(first), h: .Hug }) { mut v => words(mut v, "t", "New version", 13.0, BODY, DIM) }
+                blade(mut v, "b", "Update to ${s.newer.version}", Msg.Update, true)
+            }
+        }
+        fact(mut v, "card", "Card", first, room, [t(card_words(s))])
+        let missing: u64 = 0
+        let kinds: Vec<str> = []
+        for r in s.at.runtimes {
+            if r.unused.len() > 0 { continue }
+            if !r.there { missing += 1 } else if !kinds.contains(r.kind) { kinds.push(r.kind.clone()) }
+        }
+        let ready = if kinds.len() > 0 { "${std.text.join(kinds, " and ")} ready" } else { "None found" }
+        if missing > 0 { ready = "$ready, ${many(missing, "file")} missing" }
+        fact(mut v, "up", "Upscalers", first, room, [t(ready)])
+        let shaders: Vec<Part> = [t(shader_words(s))]
+        if s.at.cache.len() == 0 { shaders.push(a("Choose the folder", Msg.Cache { here: false })) }
+        fact(mut v, "sh", "Shaders", first, room, shaders)
+        if s.at.launch.wide { fact(mut v, "wide", "Ultrawide", first, room, [t("The mod is on. "), to("Change", "Ultrawide mod")]) }
+        if s.at.driver.len() > 0 { fact(mut v, "drv", "Driver", first, room, [t("${s.at.driver} "), a("Open NVIDIA's page", Msg.Page { what: "driver" })]) }
+        if !off && s.status.reason.fix.len() > 0 {
+            if cure(s.status.reason.fix) is .Some(c) {
+                v.row("cure", ui.Box { h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                    v.col("n", ui.Box { w: fixed(first), h: .Hug }) { mut v => words(mut v, "t", "What to do", 13.0, BODY, DIM) }
+                    plain(mut v, "b", c.label, c.msg)
+                }
+            }
+        }
+        if !off && s.at.game_problem.len() == 0 {
+            let parts: Vec<Part> = []
+            if s.at.safe {
+                parts.push(a("Safe start", Msg.Start { how: 1 }))
+                parts.push(t(", "))
+            }
+            parts.push(a("start with a detailed log", Msg.Start { how: 2 }))
+            parts.push(t(", "))
+            parts.push(to("check this PC", "Check this PC"))
+            parts.push(t(", "))
+            parts.push(a("copy my PC info", Msg.CopyInfo))
+            fact(mut v, "tr", "Trouble?", first, room, parts)
+        }
+        if !off && s.status.ended && s.status.code != 0 { fact(mut v, "last", "Last run", first, room, [to("Read the log", "Last run")]) }
+    }
+}
+
+fn welcome(s: State, mut v: ui.View<Msg>) {
+    let size = v.vp()
+    let top = std.num.clamp<f32>(size.h * 0.07, 20.0, 84.0)
+    v.col("welcome", ui.Box { w: fixed(std.num.min<f32>(456.0, size.w * 0.47)), h: .Fill, pad: pads(48.0, top, 0.0, 30.0) }) { mut v =>
+        big_name(mut v, if size.w <= 1120.0 { 64.0 } else { 76.0 })
+        gap(mut v, "g0", 6.0)
+        let zipped = "This was started from inside the zip. Close it, right-click the zip, choose \"Extract All…\", and start the launcher from the new folder."
+        let choose = "Choose the folder you unpacked the package to: the one with the bin folder in it. A launcher in that folder finds it by itself."
+        para_in(mut v, "say", if s.at.zipped { zipped } else { choose }, 15.0, if s.at.zipped { BRIGHT } else { SILVER }, 340.0)
+        gap(mut v, "g1", 18.0)
+        draw_button(mut v, "蔵", "CHOOSE THE FOLDER", .Some(Msg.ChoosePackage))
+    }
+}

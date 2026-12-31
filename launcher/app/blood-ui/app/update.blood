@@ -1,0 +1,760 @@
+namespace launcher_ui
+
+// What happens. Nothing here reads, writes or waits: jobs go to the workers
+// by `s.jobs`, and their answers come back as Msg.Took.
+
+const ADMIN: str = "Windows will ask for administrator rights, because driver settings need them. Nothing else is changed, the old value is kept, and it can be taken out again under Help & tools."
+
+fn say(mut s: State, mut cmds: ui.Cmds<Msg>, words: str, bad: bool) {
+    s.toast = words.clone()
+    s.toast_bad = bad
+    s.toast_n += 1
+    cmds.after(std.time.millis(if bad { 7000 } else { 3500 }), Msg.ToastEnd { n: s.toast_n })
+}
+
+fn ask(mut s: State, mut cmds: ui.Cmds<Msg>, move q: Question) {
+    s.ask = .Some(q)
+    cmds.focus(ask_id("yes"))
+}
+
+fn root(s: State) -> str { s.at.root.clone() }
+fn asking(s: State) -> bool { s.ask.is_some() || s.catching.len() > 0 || s.updating || s.shown.is_some() }
+
+fn set_launch(mut s: State) {
+    let l = s.at.launch.clone()
+    s.jobs.push(Job.SetLaunch { root: root(s), line: Launcher.launch_line(l.series_s, l.size, l.wide, l.intro) })
+}
+
+fn save_job(s: State, then: u64) -> Job { Job.Save { root: root(s), changes: s.pending.clone(), flips: s.flips.clone(), keys: s.bound.clone(), mods: s.modded.clone(), then: then } }
+
+// What a page looks up when it is opened.
+fn look(mut s: State) {
+    let r = root(s)
+    match s.page {
+        "Check this PC" => {
+            s.check = .None
+            s.jobs.push(Job.Check { root: r.clone() })
+            s.jobs.push(Job.Warnings { root: r, start: false })
+        }
+        "NVIDIA setting" => {
+            s.nvidia = ""
+            s.nvidia_why = ""
+            s.jobs.push(Job.Nvidia { root: r })
+        }
+        "Last run" => log_job(mut s)
+        "Restore a save" => {
+            s.copies = .None
+            s.jobs.push(Job.Copies { root: r })
+        }
+        "Photos" => s.jobs.push(Job.Photos { root: r })
+        "Shaders" => {
+            s.outlook = 9
+            s.outlook_why = ""
+            s.jobs.push(Job.Outlook { root: r })
+        }
+        _ => {}
+    }
+}
+
+fn log_job(mut s: State) { s.jobs.push(Job.Log { root: root(s), which: s.log_name.clone(), code: if s.status.ended { s.status.code } else { UNKNOWN }, said: s.status.said.clone() }) }
+
+fn go(mut s: State, mut cmds: ui.Cmds<Msg>, page: str, back: bool) {
+    let same = page == s.page
+    if same && s.find.len() == 0 { return }
+    if !same {
+        if !back {
+            s.been.push(s.page.clone())
+            if s.been.len() > 50 { let _ = s.been.remove(0) catch { _ => "" } }
+        }
+        s.slash = true
+        s.slash_forward = order(s, page) > order(s, s.page)
+        s.slash_from = 0
+        s.slash_n += 1
+        cmds.after(std.time.millis(280), Msg.SlashEnd { n: s.slash_n })
+    }
+    s.find = ""
+    s.open = ""
+    s.page = page.clone()
+    let tab = tab_of(page)
+    if tab == "settings" {
+        let all = doors(s)
+        if door_of(all, page) is .Some(i) { put_pair(mut s.left, all[i].place, page) }
+    }
+    put_pair(mut s.left, tab, page)
+    look(mut s)
+}
+
+// ---- The start: the cache's folder, then what is not saved, then what is short, then the game ----
+
+fn stop_start(mut s: State) {
+    s.starting = false
+    s.start_after = false
+}
+
+fn begin(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    if s.at.cache.len() == 0 {
+        s.start_after = true
+        ask(mut s, mut cmds, where_to())
+    } else if changes(s) > 0 {
+        s.jobs.push(save_job(s, 1))
+    } else {
+        s.jobs.push(Job.Warnings { root: root(s), start: true })
+    }
+}
+
+fn where_to() -> Question {
+    Question {
+        title: "Where should the shader cache go?", body: ["It holds what is built from the game's shaders and grows to several GB. A fast drive with room is best."],
+        yes: "Use the package folder", yes_msg: Msg.CachePick { here: true }, other: "Choose another folder", other_msg: Msg.CachePick { here: false }, no_msg: Msg.CancelStart,
+    }
+}
+
+fn warned(mut s: State, mut cmds: ui.Cmds<Msg>, all: Vec<Warning>) {
+    if !s.starting { return }
+    if all.len() == 0 {
+        play_now(mut s)
+        return
+    }
+    let title = if all.len() == 1 { "One warning before you play" } else { "${all.len()} warnings before you play" }
+    let nvidia = all.any({ w => w.fix == "nvidia" })
+    // What can be put right here comes first: its page has the button that sets it.
+    ask(mut s, mut cmds, Question {
+        title: title, warns: all.clone(), yes: if nvidia { "Fix NVIDIA setting" } else { "Start anyway" }, yes_msg: if nvidia { Msg.FixNow { what: "nvidia" } } else { Msg.PlayNow },
+        other: if nvidia { "Start anyway" } else { "" }, other_msg: Msg.PlayNow, no: "Cancel start", no_msg: Msg.CancelStart,
+    })
+}
+
+fn play_now(mut s: State) { s.jobs.push(Job.Play { root: root(s), launch: s.at.launch.clone(), how: s.how }) }
+
+// ---- What a click or a key does ----
+
+fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    // Whatever a question is answered with, it is gone then.
+    let own = match msg {
+        .Took { of } => true
+        .Poll => true
+        .ToastEnd { n } => true
+        .SlashEnd { n } => true
+        .None => true
+        .Close => true
+        .Back => true
+        _ => false
+    }
+    if !own { s.ask = .None }
+    match move msg {
+        .None => {}
+        .Took { of } => took(mut s, mut cmds, move of)
+        .Poll => poll(mut s)
+        .ToastEnd { n } => if n == s.toast_n { s.toast = "" }
+        .SlashEnd { n } => if n == s.slash_n { s.slash = false }
+        .Dismiss => {
+            s.catching = ""
+        }
+        .Close => {
+            if s.updating {
+                say(mut s, mut cmds, "The update is being put in. Wait for it.", true)
+            } else if s.moving {
+                say(mut s, mut cmds, "The shader cache is being moved. Wait for it, or press Stop first.", true)
+            } else {
+                s.quit = true
+                cmds.quit()
+            }
+        }
+        .Look => look(mut s)
+        .Go { page } => go(mut s, mut cmds, page, false)
+        .Back => {
+            if asking(s) { return }
+            if s.find.len() > 0 {
+                s.find = ""
+            } else if s.been.len() > 0 {
+                let last = s.been.remove(s.been.len() - 1) catch { _ => return }
+                go(mut s, mut cmds, last, true)
+            }
+        }
+        .Find { text } => {
+            s.find = Launcher.trim_all(text)
+            s.open = ""
+        }
+        .FocusFind => cmds.focus(ui.key("root").child("page").child("head").child("finder").child("f").child("find"))
+        .Save => if changes(s) > 0 { s.jobs.push(save_job(s, 0)) }
+        .Undo => drop_changes(mut s)
+        .Toggle { of, id } => {
+            if s.open == of {
+                s.open = ""
+                return
+            }
+            s.open = of.clone()
+            s.open_id = id
+            s.open_at = .None
+            s.open_ix = 0
+            let all = menu_items(s)
+            for i in 0..all.len() { if all[i].here { s.open_ix = i } }
+        }
+        .Step { down } => {
+            let n = menu_items(s).len()
+            if n == 0 { return }
+            if down && s.open_ix + 1 < n { s.open_ix += 1 }
+            if !down && s.open_ix > 0 { s.open_ix -= 1 }
+            cmds.focus(menu_id(s.open_ix))
+        }
+        .Shut => {
+            if s.open.len() > 0 {
+                s.open = ""
+                cmds.focus(s.open_id)
+            } else {
+                s.find = ""
+            }
+        }
+        .Set { key, value } => {
+            shut(mut s, mut cmds)
+            set_row(mut s, key, value)
+        }
+        .Number { key, value } => {
+            let out: str = ""
+            for i in 0..value.len() {
+                let c = value.byte(i)
+                if std.text.is_ascii_digit(c) && !(out.len() == 0 && c == '0') && out.len() < 7 { out.push(value[i..i + 1]) }
+            }
+            set_row(mut s, key, if out.len() == 0 { "default" } else { out })
+        }
+        .FlipTo { name, on, value } => put_flip(mut s, name, on, value)
+        .Bind { name, value } => bind(mut s, name, Launcher.trim_all(value))
+        .Mod { name, value } => {
+            shut(mut s, mut cmds)
+            for f in s.at.features { if f.preset == name { put(mut s.modded, name, value, f.value) } }
+        }
+        .ShowPreset { ix } => s.preset = ix
+        .UsePreset { ix } => use_preset(mut s, mut cmds, ix)
+        .Catch { name } => s.catching = name.clone()
+        .Caught { code } => {
+            let name = s.catching.clone()
+            s.catching = ""
+            for k in s.at.keys {
+                if k.name != name { continue }
+                let keys = key_list(keys_of(s, k))
+                let new = caught_name(code)
+                if !keys.contains(new) {
+                    keys.push(new)
+                    bind(mut s, name, std.text.join(keys, ", "))
+                }
+            }
+        }
+        .UsualKeys => {
+            for k in s.at.first_keys { bind(mut s, k.name, k.keys) }
+            for t in s.at.first_tunes { bind(mut s, t.name, t.value) }
+            say(mut s, mut cmds, if s.bound.len() > 0 { "The usual keys are filled in. Save to keep them." } else { "These are the usual keys already." }, false)
+        }
+        .WheelTo { x, y } => {
+            let turn = std.f32.atan2(y, x) / 6.2831853
+            s.hue = if turn < 0.0 { turn + 1.0 } else { turn }
+            s.sat = std.num.min<f32>(std.f32.hypot(x, y), 1.0)
+            pad_from_wheel(mut s)
+        }
+        .Bright { value } => {
+            s.val = value
+            pad_from_wheel(mut s)
+        }
+        .PadColour { value } => {
+            if value != "off" { take_colour(mut s, value) }
+            pick_pad_colour(mut s, value)
+        }
+        .Size { size } => {
+            shut(mut s, mut cmds)
+            s.at.launch.size = size.clone()
+            set_launch(mut s)
+        }
+        .Series { s: small } => {
+            s.at.launch.series_s = small
+            set_launch(mut s)
+        }
+        .Intro { keep } => {
+            s.at.launch.intro = keep
+            set_launch(mut s)
+        }
+        .Wide { on } => {
+            s.at.launch.wide = on
+            set_launch(mut s)
+        }
+        .Start { how } => {
+            if busy(s) || s.moving { return }
+            s.starting = true
+            s.how = how
+            begin(mut s, mut cmds)
+        }
+        .PlayNow => play_now(mut s)
+        .CancelStart => stop_start(mut s)
+        .ChooseGame { program } => s.jobs.push(Job.ChooseGame { root: root(s), program: program })
+        .ChoosePackage => s.jobs.push(Job.ChoosePackage)
+        .Cache { here } => {
+            if s.moving { return }
+            if s.at.cache.len() == 0 && !here { ask(mut s, mut cmds, where_to()) } else { s.jobs.push(Job.CachePick { root: root(s), here: here }) }
+        }
+        .CachePick { here } => {
+            s.cache_here = here
+            s.jobs.push(Job.CachePick { root: root(s), here: here })
+        }
+        .CacheGo { remove } => cache_go_on(mut s, remove)
+        .StopMove => s.stop = true
+        .Open { what } => s.jobs.push(Job.Open { root: root(s), what: if what == "report" { if s.report is .Some(r) { r.dir.clone() } else { "" } } else { what.clone() } })
+        .Page { what } => s.jobs.push(Job.Page { what: what })
+        .CopyInfo => s.jobs.push(Job.PcInfo { root: root(s), launch: s.at.launch.clone(), reason: Launcher.trim_all("${s.status.reason.title} ${s.status.reason.todo}") })
+        .Update => {
+            let n = s.newer.clone()
+            ask(mut s, mut cmds, Question {
+                title: "Update to ${n.version}?",
+                body: ["The new package is downloaded from GitHub (${(n.size + 524288) / 1048576} MB), checked, and put into this folder.", "Your game folder, settings, keys, saves and shader cache stay. The files it replaces are kept in update-backup, in the package's folder."],
+                yes: "Update", yes_msg: Msg.UpdateGo,
+            })
+        }
+        .UpdateGo => {
+            s.updating = true
+            s.update_done = false
+            s.update_bytes = 0
+            s.jobs.push(Job.UpdateGo { root: root(s), release: s.newer.clone() })
+        }
+        .Refresh => s.jobs.push(Job.Load { root: root(s) })
+        .Reload => s.jobs.push(Job.Load { root: root(s) })
+        .Fix { what } => {
+            ask(mut s, mut cmds, Question {
+                title: "Use the strong graphics card?", yes: "Set it", yes_msg: Msg.FixNow { what: what },
+                body: ["Windows is told to start LNX-xsp's own program and the game on the high-performance card.", "This is the setting under Windows Settings, Display, Graphics. It is for your account only and needs no administrator."],
+            })
+        }
+        .FixNow { what } => {
+            if what == "nvidia" {
+                stop_start(mut s)
+                go(mut s, mut cmds, "NVIDIA setting", false)
+            } else {
+                s.jobs.push(Job.Fix { root: root(s), what: what })
+            }
+        }
+        .Nvidia { remove } => {
+            let out: Vec<str> = ["The old value is put back. Without the setting the game may close with a graphics card error.", "Windows will ask for administrator rights, because driver settings need them."]
+            let put_in: Vec<str> = [NVIDIA, ADMIN]
+            ask(mut s, mut cmds, Question { title: if remove { "Take the setting out?" } else { "Set the NVIDIA setting?" }, body: if remove { out } else { put_in }, yes: if remove { "Take it out" } else { "Set it" }, yes_msg: Msg.NvidiaNow { remove: remove } })
+        }
+        .NvidiaNow { remove } => s.jobs.push(Job.NvidiaWrite { root: root(s), remove: remove })
+        .WideGet => {
+            ask(mut s, mut cmds, Question {
+                title: "Download the ultrawide mod?", yes: "Download", yes_msg: Msg.WideNow,
+                body: ["One file, dxgi.dll version 0.1.6, comes from its author's page on GitHub. It is someone else's work, under their terms.", "It is kept only if it is exactly the file known to this launcher."],
+            })
+        }
+        .WideNow => s.jobs.push(Job.WideGet { root: root(s) })
+        .Export => s.jobs.push(if changes(s) > 0 { save_job(s, 2) } else { Job.Export { root: root(s) } })
+        .ImportPick => s.jobs.push(Job.ImportPick { root: root(s) })
+        .ImportGo => s.jobs.push(Job.ImportGo { root: root(s), file: s.import_file.clone() })
+        .Restore { ix } => {
+            let made: str = ""
+            let name: str = ""
+            if s.copies is .Some(all) {
+                if ix < all.len() {
+                    made = all[ix].made.clone()
+                    name = all[ix].name.clone()
+                }
+            }
+            if name.len() == 0 { return }
+            ask(mut s, mut cmds, Question {
+                title: "Restore this save?", yes: "Restore", yes_msg: Msg.RestoreNow { name: name },
+                body: ["Your saves go back to how they were on $made. Close the game first.", "Your saves of now are copied before, and show up here, so you can go back. Settings are not changed."],
+            })
+        }
+        .RestoreNow { name } => s.jobs.push(Job.Restore { root: root(s), name: name })
+        .LogPick { name } => {
+            shut(mut s, mut cmds)
+            s.log_name = name.clone()
+            s.log_text = .None
+            log_job(mut s)
+        }
+        .LogBad { only } => s.log_bad = only
+        .LogCopy => s.jobs.push(Job.CopyLog { root: root(s), which: s.log_name.clone() })
+        .LogClean => s.jobs.push(Job.CleanLog { root: root(s), which: s.log_name.clone() })
+        .Words { which, text } => {
+            let cut_ = text.clone()
+            if cut_.len() > 3500 {
+                let end: u64 = 3500
+                while !cut_.is_char_boundary(end) { end -= 1 }
+                cut_ = text[0..end].clone()
+            }
+            if which == 0 { s.words = cut_ } else { s.doing = cut_ }
+        }
+        .Often { ix } => s.often = ix
+        .MakeReport { words } => {
+            s.report_busy = true
+            let all: Vec<str> = if words { [s.words.clone(), s.doing.clone(), often_word(s.often)] } else { [] }
+            s.jobs.push(Job.ReportMake { root: root(s), words: all })
+        }
+        .SaveReport => if s.report is .Some(r) { s.jobs.push(Job.ReportSave { root: root(s), report: r.clone() }) }
+        .SendReport => {
+            let .Some(r) = s.report.clone() else { return }
+            ask(mut s, mut cmds, Question {
+                title: "Send this report?", yes: "Send it", yes_msg: Msg.SendNow,
+                body: ["Your words and ${many(r.files.len(), "file")} go to the developer over the internet, to a private channel. It cannot be called back.", "Report ${r.id}"],
+            })
+        }
+        .SendNow => if s.report is .Some(r) { s.jobs.push(Job.ReportSend { root: root(s), report: r.clone() }) }
+        .DropReport => s.report = .None
+        .PickPhoto { mark } => if s.picked.contains(mark) { s.picked.retain({ m => m != mark }) } else { s.picked.push(mark.clone()) }
+        .PickAll => {
+            let .Some(all) = s.photos.clone() else { return }
+            let every = s.picked.len() == all.len()
+            s.picked = []
+            if !every { for p in all { s.picked.push(p.mark.clone()) } }
+        }
+        .ShowPhoto { ix } => {
+            show_photo(mut s, ix)
+            cmds.focus(ask_id("yes"))
+        }
+        .StepPhoto { on } => {
+            let .Some(ix) = s.shown else { return }
+            if on { show_photo(mut s, ix + 1) } else if ix > 0 { show_photo(mut s, ix - 1) }
+        }
+        .ClosePhoto => s.shown = .None
+        .ExportPhotos => {
+            let .Some(all) = s.photos.clone() else { return }
+            let some: Vec<Pair> = []
+            for p in all { if s.picked.contains(p.mark) { some.push(Pair { key: p.id.clone(), value: p.file.clone() }) } }
+            s.jobs.push(Job.PhotoOut { root: root(s), photos: some })
+        }
+        .ExportOne => {
+            let .Some(ix) = s.shown else { return }
+            let .Some(all) = s.photos.clone() else { return }
+            s.shown_said = ""
+            s.jobs.push(Job.PhotoOut { root: root(s), photos: [Pair { key: all[ix].id.clone(), value: all[ix].file.clone() }] })
+        }
+    }
+}
+
+// A choice from an open list closes it, and the focus goes back to where it was opened.
+fn shut(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    if s.open.len() == 0 { return }
+    s.open = ""
+    cmds.focus(s.open_id)
+}
+
+fn bind(mut s: State, name: str, value: str) {
+    for k in s.at.keys { if k.name == name { put(mut s.bound, name, value, k.keys) } }
+    for t in s.at.tunes { if t.name == name { put(mut s.bound, name, value, t.value) } }
+}
+
+fn use_preset(mut s: State, mut cmds: ui.Cmds<Msg>, ix: u64) {
+    if ix >= s.at.presets.len() || s.status.running { return }
+    let p = s.at.presets[ix].clone()
+    let held: u64 = 0
+    for k in 0..p.values.len() {
+        if p.values[k].len() == 0 { continue }
+        if row_at(s, PRESET_KEYS[k]) is .Some(i) {
+            if s.at.rows[i].locked.len() > 0 { held += 1 } else { set_row(mut s, PRESET_KEYS[k], p.values[k]) }
+        }
+    }
+    let box = preset_console(p)
+    if box.len() > 0 {
+        s.at.launch.series_s = box == "S"
+        set_launch(mut s)
+    }
+    say(mut s, mut cmds, if held > 0 { "${p.name} is filled in, but extra-env.txt fixes $held of its settings. Save to keep it." } else { "${p.name} is filled in. Save to keep it." }, false)
+}
+
+fn take_colour(mut s: State, value: str) {
+    if value == "off" { return }
+    let c = to_hsv(value)
+    s.hue = c.h
+    s.sat = c.s
+    s.val = std.num.max<f32>(c.v, 0.1)
+}
+
+fn pad_from_wheel(mut s: State) { pick_pad_colour(mut s, colour_words(s.hue, s.sat, s.val)) }
+
+fn cache_go_on(mut s: State, remove: bool) {
+    s.jobs.push(Job.CacheGo { root: root(s), to: s.offer.to.clone(), kind: s.offer.kind.clone(), remove: remove })
+    if s.offer.kind == "2" {
+        s.moving = true
+        s.move_step = 1
+        s.move_done = 0
+        s.move_total = s.offer.bytes
+    }
+}
+
+fn show_photo(mut s: State, ix: u64) {
+    let .Some(all) = s.photos.clone() else { return }
+    if ix >= all.len() { return }
+    s.shown = .Some(ix)
+    s.shown_said = ""
+    s.jobs.push(Job.Thumb { root: root(s), id: all[ix].id.clone(), mark: all[ix].mark.clone(), most: 2048 })
+}
+
+// The next photo that has no picture yet: one at a time, so that other work gets its turn.
+fn next_thumb(mut s: State) {
+    let .Some(all) = s.photos.clone() else { return }
+    for p in all {
+        if s.asked.contains(p.mark) { continue }
+        s.asked.push(p.mark.clone())
+        s.jobs.push(Job.Thumb { root: root(s), id: p.id.clone(), mark: p.mark.clone(), most: 360 })
+        return
+    }
+}
+
+fn poll(mut s: State) {
+    if !s.loaded || s.at.root.len() == 0 { return }
+    if !s.status_out {
+        s.status_out = true
+        s.jobs.push(Job.Status { root: root(s), handle: s.handle })
+    }
+    if s.updating && !s.update_done { s.jobs.push(Job.UpdateSize { root: root(s) }) }
+    if pad_page(s) { s.jobs.push(Job.Pad) }
+}
+
+// Is the light bar's row to be seen?
+fn pad_page(s: State) -> bool {
+    if s.find.len() > 0 { return true }
+    if row_at(s, "ds_lightbar") is .Some(i) { return s.at.cats[s.at.rows[i].cat].name == s.page || s.page == MOST }
+    false
+}
+
+// ---- What the workers answer ----
+
+fn took(mut s: State, mut cmds: ui.Cmds<Msg>, move d: Done) {
+    match move d {
+        .Failed { why, of } => refused(mut s, mut cmds, why, of)
+        .Said { words, of } => told(mut s, mut cmds, words, of)
+        .Loaded { of } => loaded(mut s, mut cmds, move of)
+        .Art { rgba, w, h } => s.out.push(Upload { kind: 0, mark: "", rgba: rgba, w: w, h: h })
+        .Saved { made, then } => {
+            drop_changes(mut s)
+            s.jobs.push(Job.Load { root: root(s) })
+            say(mut s, mut cmds, if made { "Saved. The files as they were are kept: Help & tools, Files, Copies." } else { "Saved." }, false)
+            if then == 1 { s.jobs.push(Job.Warnings { root: root(s), start: true }) }
+            if then == 2 { s.jobs.push(Job.Export { root: root(s) }) }
+        }
+        .Started { handle } => {
+            s.handle = handle
+            s.starting = false
+            s.most = 0
+            s.status = Status { running: true }
+        }
+        .Status { of } => status_came(mut s, move of)
+        .Log { which, names, facts, text } => {
+            s.log_name = which
+            s.log_names = names
+            s.log_facts = facts
+            let lines: Vec<str> = []
+            for l in text.split("\n") { lines.push(l.clone()) }
+            s.log_text = .Some(lines)
+            s.log_end = true
+        }
+        .Copy { text, words } => {
+            s.copy = text
+            say(mut s, mut cmds, words, false)
+        }
+        .Outlook { state, why, switches } => {
+            s.outlook = state
+            s.outlook_why = why
+            s.outlook_switches = switches
+        }
+        .Pad { name } => {
+            s.pad = name
+            s.pad_known = true
+        }
+        .Check { all } => s.check = .Some(all)
+        .Warnings { all, start } => if start { warned(mut s, mut cmds, all) } else { s.warns = all }
+        .Nvidia { state, why } => {
+            s.nvidia = state
+            s.nvidia_why = why
+        }
+        .NvidiaDone { state, why, remove } => {
+            say(mut s, mut cmds, if !remove { "The setting is in." } else if state == "set" { "There was nothing to put back: it was not set from here." } else { "The old value is back." }, false)
+            s.nvidia = state
+            s.nvidia_why = why
+        }
+        .Package { root } => {
+            drop_changes(mut s)
+            s.log_text = .None
+            s.photos = .None
+            s.preset = 99
+            s.jobs.push(Job.Load { root: root })
+        }
+        .Offer { of } => offered(mut s, mut cmds, move of)
+        .Moving { step, done, total } => {
+            s.move_step = step
+            s.move_done = done
+            s.move_total = total
+        }
+        .Moved { good, words } => {
+            let move_ = s.moving
+            s.moving = false
+            s.stop = false
+            say(mut s, mut cmds, if words.ends_with(".") { capital(words) } else { dotted(words) }, !good)
+            // After a move the start waits for another click; else it goes on once all is read again.
+            if move_ || !good { stop_start(mut s) }
+            s.jobs.push(Job.Load { root: root(s) })
+            if s.page == "Shaders" { look(mut s) }
+        }
+        .Newer { of } => s.newer = of
+        .UpdateSize { bytes } => if bytes > s.update_bytes { s.update_bytes = bytes }
+        .Updated => {
+            s.update_done = true
+            s.jobs.push(Job.Restart { root: root(s) })
+        }
+        .Wide => {
+            s.at.launch.wide = true
+            set_launch(mut s)
+            s.jobs.push(Job.Load { root: root(s) })
+            say(mut s, mut cmds, "Downloaded, and on at the next start.", false)
+        }
+        .Import { file, changes: new, skipped } => {
+            let left = if skipped.len() > 0 { "Left out, because this version does not know them: ${std.text.join(skipped, "; ")}" } else { "" }
+            if new.len() == 0 {
+                ask(mut s, mut cmds, Question { title: "Nothing to change", body: ["The file has the settings you have already."], tail: left, yes: "All right", no: "" })
+                return
+            }
+            s.import_file = file
+            let sums: Vec<Pair> = []
+            for c in new { sums.push(Pair { key: c.name.clone(), value: "${nice(if c.old.len() > 0 { c.old.clone() } else { "none" })} → ${nice(if c.now.len() > 0 { c.now.clone() } else { "none" })}" }) }
+            ask(mut s, mut cmds, Question { title: "Use ${many(new.len(), "setting")} of this file?", sums: sums, tail: left, yes: "Use them", yes_msg: Msg.ImportGo })
+        }
+        .Imported => {
+            drop_changes(mut s)
+            s.jobs.push(Job.Load { root: root(s) })
+            say(mut s, mut cmds, "The settings of the file are in use.", false)
+        }
+        .Copies { all } => s.copies = .Some(all)
+        .Photos { all, broken, why } => {
+            s.picked.retain({ m => all.any({ p => p.mark == m }) })
+            s.asked = []
+            for t in s.thumbs { s.asked.push(t.mark.clone()) }
+            s.photos = .Some(all)
+            s.photo_broken = broken
+            s.photo_why = why
+            next_thumb(mut s)
+        }
+        .Thumb { mark, big, rgba, w, h } => {
+            if w > 0 { s.out.push(Upload { kind: if big { 2 } else { 1 }, mark: mark, rgba: rgba, w: w, h: h }) }
+            if !big { next_thumb(mut s) }
+        }
+        .Report { of } => {
+            s.report_busy = false
+            s.report = .Some(of)
+        }
+        .Sent { id } => {
+            s.report = .None
+            s.words = ""
+            s.doing = ""
+            ask(mut s, mut cmds, Question { title: "Sent", body: ["Thank you. If you are asked for it, the report's number is $id."], yes: "All right", no: "" })
+        }
+    }
+}
+
+fn refused(mut s: State, mut cmds: ui.Cmds<Msg>, why: str, of: str) {
+    match of {
+        "save" => stop_start(mut s)
+        "play" => stop_start(mut s)
+        "cache" => {
+            stop_start(mut s)
+            s.moving = false
+        }
+        "report" => s.report_busy = false
+        "update" => s.updating = false
+        "restart" => s.updating = false
+        _ => {}
+    }
+    if why.len() == 0 { return }
+    if of == "photos" && s.shown.is_some() {
+        s.shown_said = dotted(why)
+        return
+    }
+    say(mut s, mut cmds, dotted(why), true)
+}
+
+fn told(mut s: State, mut cmds: ui.Cmds<Msg>, words: str, of: str) {
+    match of {
+        "reload" => s.jobs.push(Job.Load { root: root(s) })
+        "check" => if s.page == "Check this PC" { look(mut s) }
+        "restore" => if s.page == "Restore a save" { look(mut s) }
+        "restart" => {
+            s.quit = true
+            cmds.quit()
+        }
+        "photos" => {
+            if s.shown.is_some() {
+                s.shown_said = words.clone()
+                return
+            }
+            s.picked = []
+        }
+        _ => {}
+    }
+    if words.len() > 0 { say(mut s, mut cmds, words, false) }
+}
+
+fn loaded(mut s: State, mut cmds: ui.Cmds<Msg>, move of: Loaded) {
+    let first = !s.loaded
+    let other = of.root != s.at.root
+    s.at = of
+    s.loaded = true
+    take_colour(mut s, pad_colour(s))
+    if first || other {
+        s.page = PLAY
+        if s.at.root.len() > 0 {
+            if first {
+                s.page = first_page(s, s.first_page)
+                look(mut s)
+            }
+            poll(mut s)
+            s.jobs.push(Job.UpdateCheck { root: root(s) })
+        }
+    }
+    if s.start_after {
+        s.start_after = false
+        if s.at.cache.len() > 0 { begin(mut s, mut cmds) } else { s.starting = false }
+    }
+}
+
+fn status_came(mut s: State, move of: Status) {
+    s.status_out = false
+    let was = s.status.running
+    let new = of
+    if new.ended {
+        // The handle is closed with it: how the start ended is kept from now on.
+        s.handle = 0
+    } else if !new.running || s.handle == 0 {
+        new.ended = s.status.ended
+        new.code = s.status.code
+        new.said = s.status.said.clone()
+        new.reason = s.status.reason.clone()
+    }
+    // A start is running from its first moment on, before its program is.
+    if s.handle != 0 { new.running = true }
+    s.status = new
+    if s.status.running && s.status.has_left { s.most = std.num.max<u64>(s.most, s.status.left) }
+    if was && !s.status.running {
+        s.most = 0
+        s.jobs.push(Job.Load { root: root(s) })
+    }
+}
+
+fn offered(mut s: State, mut cmds: ui.Cmds<Msg>, move o: Offer) {
+    s.offer = o.clone()
+    let room = if o.free.len() > 0 { ", ${o.free} free there" } else { "" }
+    let no = Msg.CancelStart
+    if o.kind == "2" {
+        ask(mut s, mut cmds, Question {
+            title: "Move the shader cache?",
+            body: [
+                "${gb_words(o.bytes)} in ${many(o.files, "file")} go to ${o.to}$room.",
+                "Every file is copied and read back first. Only when all of them are right is the new folder used${if o.removable { ", and only then are the old files removed." } else { ". The old folder holds more than the cache, so it is left as it is." }}",
+                "Your saves are somewhere else and are not touched.",
+            ],
+            yes: if o.removable { "Copy, check, remove the old" } else { "Copy and check" }, yes_msg: Msg.CacheGo { remove: o.removable },
+            other: if o.removable { "Copy and keep the old" } else { "" }, other_msg: Msg.CacheGo { remove: false }, no_msg: no,
+        })
+    } else if s.at.cache.len() == 0 && s.cache_here {
+        // Just chosen, and nothing is moved.
+        cache_go_on(mut s, false)
+    } else if o.kind == "1" {
+        let body: Vec<str> = ["${o.to} has a shader cache already${if o.built { ", and it is complete" } else { "" }}. It is used as it is."]
+        if o.from.len() > 0 { body.push("The present one stays in ${o.from}.") }
+        ask(mut s, mut cmds, Question { title: "Use the cache in this folder?", body: body, yes: "Use it", yes_msg: Msg.CacheGo { remove: false }, no_msg: no })
+    } else {
+        ask(mut s, mut cmds, Question { title: "Use this folder?", body: ["The shader cache goes to ${o.to}$room. It grows to several GB."], yes: "Use it", yes_msg: Msg.CacheGo { remove: false }, no_msg: no })
+    }
+}
