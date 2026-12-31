@@ -1,0 +1,487 @@
+namespace Launcher
+
+// Updating the launcher's package and downloading the ultrawide mod: what
+// GitHub answered, fetching with Windows' curl, checking the file's sha256,
+// unpacking and swapping the files, the player's own lines kept.
+
+const DOWNLOADS: str = "https://github.com/Linox-IDK/LNX-xsp/releases/download/"
+
+// A file's sha256 in small hex letters; empty if it cannot be read.
+pub fn file_sha(path: str) -> str needs { std.sys.Fs } {
+    let fd = std.sys.Fs.open(path, .Read) catch {
+        std.sys.IoError { .. } => return ""
+    }
+    defer std.sys.Fs.close_quiet(move fd)
+    let hash = std.crypto.Sha256.new()
+    let chunk = std.bytes.Bytes.with_capacity(1048576)
+    while true {
+        chunk.clear()
+        let got = std.sys.Fs.read_some(fd, mut chunk) catch {
+            std.sys.IoError { .. } => return ""
+        }
+        if got == 0 {
+            break
+        }
+        std.crypto.Sha256.update(mut hash, chunk.view_of())
+    }
+    let sum: [u8; 32] = std.crypto.Sha256.finish(mut hash)
+    let digits: str = "0123456789abcdef"
+    let out: str = ""
+    for i in 0..32 {
+        let b = sum[i].to_u64()
+        let high = b / 16
+        let low = b % 16
+        out.push(digits[high..high + 1].clone())
+        out.push(digits[low..low + 1].clone())
+    }
+    out
+}
+
+// Runs a program and waits. "ok" and what it wrote; "no" and what it wrote as
+// errors; "gone" and why if it could not be started.
+fn run_program(program: str, args: Vec<str>) -> str needs { std.sys.Process } {
+    let cmd = std.sys.command(program)
+    for a in args {
+        std.sys.arg(mut cmd, a)
+    }
+    cmd.stdout = .Capture
+    cmd.stderr = .Capture
+    match try std.sys.Process.run_status(cmd) {
+        .Ok(o) => {
+            let good = match o.status {
+                .Code { code } => code == 0,
+                _ => false,
+            }
+            if good {
+                let said = o.stdout.clone()
+                "ok$FIELD$said"
+            } else {
+                let said = trim_all(o.stderr)
+                "no$FIELD$said"
+            }
+        }
+        .Err(e) => "gone$FIELD$e",
+    }
+}
+
+fn outcome(of: str) -> str {
+    let at = of.find(FIELD) catch {
+        std.NotFound { .. } => return of.clone()
+    }
+    of[0..at].clone()
+}
+
+fn said_by(of: str) -> str {
+    let at = of.find(FIELD) catch {
+        std.NotFound { .. } => return ""
+    }
+    of[at + 1..of.len()].clone()
+}
+
+// A release's version: numbers with points, a "v" before them allowed.
+fn has_numbers(version: str) -> bool {
+    let text = trim_all(version)
+    while text.starts_with("v") {
+        text = text[1..text.len()].clone()
+    }
+    for part in text.split(".") {
+        let digits = part.clone()
+        if digits.starts_with("+") {
+            digits = digits[1..digits.len()].clone()
+        }
+        let .Some(n) = whole(digits) else {
+            return false
+        }
+        if n > 4294967295 {
+            return false
+        }
+    }
+    true
+}
+
+fn text_field(of: std.json.Cursor, key: str) -> str {
+    match try of.get_field(key) {
+        .Ok(found) => match found {
+            .Some(value) => value.as_str() catch {
+                std.json.Bad { .. } => ""
+            },
+            .None => "",
+        },
+        .Err(_) => "",
+    }
+}
+
+fn whole_json(json: str) -> bool {
+    let all = std.json.Cursor.new(std.bytes.of_str(json))
+    all.skip_value() catch {
+        std.json.Bad { .. } => return false
+    }
+    all.at_end()
+}
+
+// GitHub's answer about the newest release. "ok", version, address, sha256,
+// size; or "no" and why.
+pub fn release_of(json: str) -> str {
+    if !whole_json(json) {
+        return "no${FIELD}GitHub's answer could not be read"
+    }
+    let answer = std.json.Cursor.new(std.bytes.of_str(json))
+    let version = text_field(answer, "tag_name")
+    while version.starts_with("v") {
+        version = version[1..version.len()].clone()
+    }
+    if !has_numbers(version) {
+        return "no${FIELD}the newest release has no version number"
+    }
+    let name = "LNX-xsp-$version-windows-x64.zip"
+    let found = false
+    let url: str = ""
+    let sum: str = ""
+    let size: u64 = 0
+    match try answer.get_field("assets") {
+        .Ok(listed) => if listed is .Some(assets) {
+            let all: std.json.Cursor = assets
+            while true {
+                let next = all.next_elem() catch {
+                    std.json.Bad { .. } => break
+                }
+                let .Some(asset) = next else {
+                    break
+                }
+                if text_field(asset, "name") != name {
+                    continue
+                }
+                found = true
+                url = text_field(asset, "browser_download_url")
+                sum = text_field(asset, "digest")
+                match try asset.get_field("size") {
+                    .Ok(there) => if there is .Some(value) {
+                        size = value.as_u64() catch {
+                            std.json.Bad { .. } => 0
+                        }
+                    }
+                    .Err(_) => {}
+                }
+                break
+            }
+        }
+        .Err(_) => {}
+    }
+    if !found {
+        return "no${FIELD}the newest release has no Windows package"
+    }
+    if !url.starts_with(DOWNLOADS) {
+        return "no${FIELD}the package is not at this project's releases"
+    }
+    let good = sum.starts_with("sha256:") && sum.len() == 71
+    if good {
+        for i in 7..71 {
+            let b = sum.byte(i)
+            if !(is_digit(b) || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')) {
+                good = false
+            }
+        }
+    }
+    if !good {
+        return "no${FIELD}the package has no checksum"
+    }
+    let small = std.text.ascii_lower_str(sum[7..71].clone())
+    "ok$FIELD$version$FIELD$url$FIELD$small$FIELD$size"
+}
+
+pub fn latest_release(curl: str, address: str) -> str needs { std.sys.Process } {
+    let args: Vec<str> = ["-q", "-sSfL", "--proto", "=https", "--max-time", "10", "-A", "LNX-xsp-launcher", address.clone()]
+    let got = run_program(curl, args)
+    if outcome(got) == "ok" {
+        release_of(said_by(got))
+    } else {
+        "no${FIELD}GitHub could not be asked for the newest release"
+    }
+}
+
+fn has_program(root: str) -> bool needs { std.sys.Fs } {
+    let bin = path_join(root, "bin")
+    is_file(path_join(bin, "lnx.exe")) || is_file(path_join(bin, "larp.exe"))
+}
+
+// Downloads the package's zip into the package, checks it and unpacks it
+// beside the zip. Empty: done.
+pub fn update_fetch(curl: str, tar: str, root: str, url: str, sum: str, protocol: str) -> str needs { std.sys.Fs, std.sys.Process } {
+    if !has_program(root) {
+        return "this folder is not a package"
+    }
+    let dir = path_join(root, "update-download")
+    let zip = path_join(dir, "package.zip")
+    let gone = remove_all(dir)
+    let made = make_dirs(dir)
+    if made.len() > 0 {
+        return "could not write in the package's folder: $made"
+    }
+    let args: Vec<str> = ["-q", "-sSfL", "--proto", protocol.clone(), "--proto-redir", protocol.clone(), "--max-time", "1800", "--max-filesize", "1000000000", "-A", "LNX-xsp-launcher", "-o", zip.clone(), url.clone()]
+    let got = run_program(curl, args)
+    if outcome(got) == "gone" {
+        let why = said_by(got)
+        return "could not start the download: $why"
+    }
+    if outcome(got) != "ok" {
+        let why = said_by(got)
+        return "the download failed: $why"
+    }
+    if file_sha(zip) != sum {
+        return "the download does not match its checksum, so it was thrown away"
+    }
+    let unpack: Vec<str> = ["-xf", zip.clone(), "-C", dir.clone()]
+    if outcome(run_program(tar, unpack)) != "ok" {
+        return "the download could not be unpacked"
+    }
+    ""
+}
+
+// Every file under `dir`, by its name from there. False if one cannot be read.
+fn files_under(dir: str, under: str, mut out: Vec<str>) -> bool needs { std.sys.Fs } {
+    let here = if under.len() == 0 { dir.clone() } else { path_join(dir, under) }
+    let entries = match try std.sys.Fs.list(here) {
+        .Ok(all) => all,
+        .Err(_) => return false,
+    }
+    for entry in entries {
+        let path = if under.len() == 0 { entry.name.clone() } else { path_join(under, entry.name) }
+        match entry.kind {
+            .Dir => {
+                if !files_under(dir, path, mut out) {
+                    return false
+                }
+            }
+            _ => out.push(path),
+        }
+    }
+    true
+}
+
+fn same_file(a: str, b: str) -> bool needs { std.sys.Fs } {
+    let x = match try std.sys.Fs.stat(a) {
+        .Ok(s) => s.len,
+        .Err(_) => return false,
+    }
+    let y = match try std.sys.Fs.stat(b) {
+        .Ok(s) => s.len,
+        .Err(_) => return false,
+    }
+    x == y && file_sha(a) == file_sha(b)
+}
+
+// Moves the package's file out of the way into the backup, remembering it.
+// Empty: done.
+fn keep_old(root: str, backup: str, rel: str, mut to_list: Vec<str>, mut old_list: Vec<str>) -> str needs { std.sys.Fs } {
+    let to = path_join(root, rel)
+    if kind_of(to) == 0 {
+        to_list.push(to)
+        old_list.push("")
+        return ""
+    }
+    let old = path_join(backup, rel)
+    let made = make_dirs(parent_of(old))
+    if made.len() > 0 {
+        return "could not replace $rel: $made"
+    }
+    let moved = rename(to, old)
+    if moved.len() > 0 {
+        return "could not replace $rel: $moved"
+    }
+    to_list.push(to)
+    old_list.push(old)
+    ""
+}
+
+// The player's file with the settings a new package brings added to it.
+// Empty: done, and `from` holds the result; "same": nothing to change.
+fn merge_into(to: str, from: str, shipped: str, rel: str) -> str needs { std.sys.Fs } {
+    let theirs = match try std.sys.Fs.read(to) {
+        .Ok(all) => all,
+        .Err(e) => return "could not replace $rel: $e",
+    }
+    let new = match try std.sys.Fs.read(from) {
+        .Ok(all) => all,
+        .Err(e) => return "could not replace $rel: $e",
+    }
+    let mine = std.text.from_utf8_lossy(theirs[0..theirs.len()])
+    let add = added_settings(mine, shipped, std.text.from_utf8_lossy(new[0..new.len()]))
+    if add.len() == 0 {
+        return "same"
+    }
+    let out: Vec<u8> = []
+    for i in 0..theirs.len() {
+        out.push(theirs[i])
+    }
+    if out.len() == 0 || out[out.len() - 1] != '\n' {
+        if mine.contains("\r\n") {
+            out.push('\r')
+        }
+        out.push('\n')
+    }
+    let more = std.bytes.of_str(add)
+    for i in 0..more.len() {
+        out.push(more[i])
+    }
+    match try std.sys.Fs.write(from, out) {
+        .Ok(_) => "",
+        .Err(e) => "could not replace $rel: $e",
+    }
+}
+
+fn swap_files(fresh: str, root: str, backup: str, edited: Vec<str>, mut to_list: Vec<str>, mut old_list: Vec<str>) -> str needs { std.sys.Fs } {
+    let new: Vec<str> = []
+    if !files_under(fresh, "", mut new) {
+        return "the download could not be read"
+    }
+    new.sort()
+    for rel in new {
+        let from = path_join(fresh, rel)
+        let to = path_join(root, rel)
+        let name = std.text.join(rel.split("\\"), "/")
+        let at: u64 = 0
+        let handled = false
+        // The files a player edits: theirs stays, with what is new added.
+        while at + 1 < edited.len() {
+            if edited[at] == name && is_file(to) {
+                let shipped = edited[at + 1].clone()
+                let merged = merge_into(to, from, shipped, rel)
+                if merged == "same" {
+                    handled = true
+                } else if merged.len() > 0 {
+                    return merged
+                }
+                break
+            }
+            at += 2
+        }
+        if handled {
+            continue
+        }
+        let is_edited = false
+        let i: u64 = 0
+        while i + 1 < edited.len() {
+            if edited[i] == name {
+                is_edited = true
+            }
+            i += 2
+        }
+        if !is_edited && is_file(to) && same_file(from, to) {
+            continue
+        }
+        let kept = keep_old(root, backup, rel, mut to_list, mut old_list)
+        if kept.len() > 0 {
+            return kept
+        }
+        let made = make_dirs(parent_of(to))
+        if made.len() > 0 {
+            return "could not replace $rel: $made"
+        }
+        let moved = rename(from, to)
+        if moved.len() > 0 {
+            return "could not replace $rel: $moved"
+        }
+    }
+    // Shaders and programs the new package no longer has.
+    let shaders = "bin\\shader-replace"
+    let old_shaders: Vec<str> = []
+    if files_under(path_join(root, shaders), "", mut old_shaders) {
+        for file in old_shaders {
+            let rel = path_join(shaders, file)
+            if !new.contains(rel) {
+                let kept = keep_old(root, backup, rel, mut to_list, mut old_list)
+                if kept.len() > 0 {
+                    return kept
+                }
+            }
+        }
+    }
+    let programs: Vec<str> = ["bin\\lnx.exe", "bin\\larp.exe"]
+    for rel in programs {
+        if is_file(path_join(root, rel)) && !new.contains(rel) {
+            let kept = keep_old(root, backup, rel, mut to_list, mut old_list)
+            if kept.len() > 0 {
+                return kept
+            }
+        }
+    }
+    ""
+}
+
+// Puts an unpacked package over the one in `root`; on any failure the old
+// files come back. `edited`: names and shipped texts in turn. Empty: done.
+pub fn update_apply(fresh: str, root: str, backup: str, edited: str) -> str needs { std.sys.Fs } {
+    if !is_file(path_join(fresh, "LNX-xsp.exe")) || !has_program(fresh) {
+        return "the download is not a whole package"
+    }
+    let to_list: Vec<str> = []
+    let old_list: Vec<str> = []
+    let why = swap_files(fresh, root, backup, fields(edited), mut to_list, mut old_list)
+    if why.len() > 0 {
+        let i = to_list.len()
+        while i > 0 {
+            i -= 1
+            let to = to_list[i].clone()
+            let old = old_list[i].clone()
+            let gone = remove_file(to)
+            if old.len() > 0 {
+                let back = rename(old, to)
+            }
+        }
+    }
+    why
+}
+
+fn is_the_file(path: str, sum: str) -> bool needs { std.sys.Fs } {
+    file_sha(path) == sum
+}
+
+// Downloads the ultrawide mod's file and keeps it if it is the known one.
+pub fn mod_fetch(curl: str, bin: str, url: str, protocol: str, sum: str) -> str needs { std.sys.Fs, std.sys.Process } {
+    let dir = path_join(bin, "ultrawide")
+    let to = path_join(dir, "dxgi.dll")
+    let part = path_join(dir, "dxgi.part")
+    let made = make_dirs(dir)
+    if made.len() > 0 {
+        return made
+    }
+    let args: Vec<str> = ["-q", "-sSfL", "--proto", protocol.clone(), "--max-time", "120", "--max-filesize", "50000000", "-o", part.clone(), url.clone()]
+    let got = run_program(curl, args)
+    let result: str = ""
+    if outcome(got) == "gone" {
+        let why = said_by(got)
+        result = "could not start the download: $why"
+    } else if outcome(got) != "ok" {
+        let why = said_by(got)
+        result = "the download failed: $why"
+    } else if !is_the_file(part, sum) {
+        result = "the downloaded file is not the known one, so it was thrown away"
+    } else {
+        result = rename(part, to)
+    }
+    let gone = remove_file(part)
+    result
+}
+
+// Turns the ultrawide mod on or off in the bin folder. Empty: done.
+pub fn mod_swap(bin: str, on: bool, sum: str) -> str needs { std.sys.Fs } {
+    let from = path_join(path_join(bin, "ultrawide"), "dxgi.dll")
+    let to = path_join(bin, "dxgi.dll")
+    let ours = is_the_file(to, sum)
+    let why: str = ""
+    if on && !ours {
+        if kind_of(to) != 0 {
+            return "another mod's dxgi.dll is in the bin folder: take it out, or turn the ultrawide mod off"
+        }
+        if !is_the_file(from, sum) {
+            return "the ultrawide mod is not downloaded: get it under Help & tools, or turn it off there"
+        }
+        why = copy_file(from, to)
+    } else if !on && ours {
+        why = remove_file(to)
+    }
+    if why.len() > 0 {
+        return "the ultrawide mod: $why"
+    }
+    ""
+}

@@ -516,3 +516,40 @@ fn package_files_as_rust_says() {
         assert_eq!(super::game_config(&xml), Some(game_config_in_rust(&xml)), "{xml:?}");
     }
 }
+
+#[test]
+#[ignore = "needs LNX_BLOOD_DLL"]
+fn releases_and_checksums_as_rust_says() {
+    use crate::update::release_in_rust;
+    assert!(on(), "no DLL");
+    let good = |v: &str, n: &str, u: &str, d: &str| {
+        format!(r#"{{"tag_name":"{v}","x":[1,{{"y":null}}],"assets":[{{"name":"other"}},{{"name":"{n}","browser_download_url":"{u}","digest":"{d}","size":123}}]}}"#)
+    };
+    let mut dice = Dice(18);
+    let pick = |dice: &mut Dice, of: &[&str]| of[dice.roll(of.len() as u64) as usize].to_owned();
+    let sum = "A0".repeat(32);
+    for _ in 0..20_000 {
+        let version = pick(&mut dice, &["v2.3.0", "2.3.0", "vv1", "1.x", "", "+4.1", " 3 "]);
+        let name = format!("LNX-xsp-{}-windows-x64.zip", pick(&mut dice, &[version.trim_start_matches('v'), "9.9.9"]));
+        let url = pick(&mut dice, &["https://github.com/Linox-IDK/LNX-xsp/releases/download/v1/a.zip", "https://evil.example/a.zip", ""]);
+        let digest = pick(&mut dice, &[&format!("sha256:{sum}"), "sha256:12", &sum, "md5:00", ""]);
+        let mut json = good(&version, &name, &url, &digest);
+        if dice.roll(4) == 0 {
+            json.truncate(dice.roll(json.len() as u64 + 1) as usize);
+        }
+        if dice.roll(8) == 0 {
+            json.push_str(&pick(&mut dice, &["x", "}", " ", "[]"]));
+        }
+        assert_eq!(super::release_of(&json), Some(release_in_rust(&json)), "{json}");
+    }
+    for json in ["", "null", "[]", "3", r#"{"tag_name":4}"#, r#"{"tag_name":"1.0","assets":{}}"#] {
+        assert_eq!(super::release_of(json), Some(release_in_rust(json)), "{json}");
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("é file");
+    for size in [0, 1, 55, 64, 1000, (1 << 20) - 1, 1 << 20, (3 << 20) + 7] {
+        std::fs::write(&file, (0..size).map(|i| (i * 7 % 251) as u8).collect::<Vec<u8>>()).unwrap();
+        assert_eq!(super::file_sha(file.to_str().unwrap()), Some(crate::ultrawide::sha_in_rust(&file)), "{size}");
+    }
+    assert_eq!(super::file_sha(dir.path().join("none").to_str().unwrap()), Some(None));
+}

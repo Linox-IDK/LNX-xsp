@@ -11,6 +11,7 @@ use crate::model::Change;
 use crate::log::Fact;
 use crate::play::{How, Launch, Shaders};
 use crate::saves::Backup;
+use crate::update::Release;
 use crate::crash::Reason;
 use crate::pcinfo::Facts;
 use crate::warn::{Level, Pc, Warning};
@@ -98,6 +99,13 @@ exports! {
     plain_name: fn(*const u8, usize, *mut u8, usize) -> u64;
     read_script: fn(*const u8, usize, *mut u8, usize) -> u64;
     game_config: fn(*const u8, usize, *mut u8, usize) -> u64;
+    release_of: fn(*const u8, usize, *mut u8, usize) -> u64;
+    latest_release: fn(*const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
+    update_fetch: fn(*const u8, usize, *const u8, usize, *const u8, usize, *const u8, usize, *const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
+    update_apply: fn(*const u8, usize, *const u8, usize, *const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
+    file_sha: fn(*const u8, usize, *mut u8, usize) -> u64;
+    mod_fetch: fn(*const u8, usize, *const u8, usize, *const u8, usize, *const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
+    mod_swap: fn(*const u8, usize, u64, *const u8, usize, *mut u8, usize) -> u64;
     saves_list: fn(*const u8, usize, *mut u8, usize) -> u64;
     saves_restore: fn(*const u8, usize, *const u8, usize, *const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
     plain_path: fn(*const u8, usize, *mut u8, usize) -> u64;
@@ -831,7 +839,7 @@ fn done(out: Option<String>) -> Result<(), String> {
 
 pub fn cache_choose(root: &str, to: &str, pick: &str) -> Result<(), String> {
     // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
-    done(answer(|b, p, n| unsafe { (b.cache_choose)(root.as_ptr(), root.len(), to.as_ptr(), to.len(), pick.as_ptr(), pick.len(), p, n) }))
+    done(once(|b, p, n| unsafe { (b.cache_choose)(root.as_ptr(), root.len(), to.as_ptr(), to.len(), pick.as_ptr(), pick.len(), p, n) }))
 }
 
 /// The files (name under `root`, size, time) and the folders.
@@ -861,13 +869,13 @@ fn lines(list: &[String]) -> String {
 pub fn copy_begin(to: &str, dirs: &[String]) -> Result<(), String> {
     let dirs = lines(dirs);
     // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
-    done(answer(|b, p, n| unsafe { (b.copy_begin)(to.as_ptr(), to.len(), dirs.as_ptr(), dirs.len(), p, n) }))
+    done(once(|b, p, n| unsafe { (b.copy_begin)(to.as_ptr(), to.len(), dirs.as_ptr(), dirs.len(), p, n) }))
 }
 
 /// One file, copied and checked. `Err` says why, and whether a file was made.
 pub fn copy_one(from: &str, to: &str, under: &str) -> Result<(), (bool, String)> {
     // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
-    let out = answer(|b, p, n| unsafe { (b.copy_one)(from.as_ptr(), from.len(), to.as_ptr(), to.len(), under.as_ptr(), under.len(), p, n) });
+    let out = once(|b, p, n| unsafe { (b.copy_one)(from.as_ptr(), from.len(), to.as_ptr(), to.len(), under.as_ptr(), under.len(), p, n) });
     let Some(out) = out else { return Err((true, STOPPED.into())) };
     match out.split(FIELD).collect::<Vec<_>>()[..] {
         ["ok"] => Ok(()),
@@ -878,13 +886,13 @@ pub fn copy_one(from: &str, to: &str, under: &str) -> Result<(), (bool, String)>
 
 pub fn copy_end(to: &str) -> Result<(), String> {
     // SAFETY: a text with its length, only read; `p` is writable for `n`.
-    done(answer(|b, p, n| unsafe { (b.copy_end)(to.as_ptr(), to.len(), p, n) }))
+    done(once(|b, p, n| unsafe { (b.copy_end)(to.as_ptr(), to.len(), p, n) }))
 }
 
 pub fn copy_undo(to: &str, made: &[String], dirs: &[String]) {
     let (made, dirs) = (lines(made), lines(dirs));
     // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
-    let _ = answer(|b, p, n| unsafe { (b.copy_undo)(to.as_ptr(), to.len(), made.as_ptr(), made.len(), dirs.as_ptr(), dirs.len(), p, n) });
+    let _ = once(|b, p, n| unsafe { (b.copy_undo)(to.as_ptr(), to.len(), made.as_ptr(), made.len(), dirs.as_ptr(), dirs.len(), p, n) });
 }
 
 pub fn clear_one(from: &str, under: &str, size: u64, time: u64) -> bool {
@@ -896,7 +904,7 @@ pub fn clear_one(from: &str, under: &str, size: u64, time: u64) -> bool {
 pub fn clear_dirs(from: &str, dirs: &[String]) {
     let dirs = lines(dirs);
     // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
-    let _ = answer(|b, p, n| unsafe { (b.clear_dirs)(from.as_ptr(), from.len(), dirs.as_ptr(), dirs.len(), p, n) });
+    let _ = once(|b, p, n| unsafe { (b.clear_dirs)(from.as_ptr(), from.len(), dirs.as_ptr(), dirs.len(), p, n) });
 }
 
 pub fn saves_list(home: &str) -> Option<Vec<Backup>> {
@@ -918,7 +926,7 @@ pub fn saves_list(home: &str) -> Option<Vec<Backup>> {
 
 pub fn saves_restore(home: &str, title: &str, name: &str, stamp: &str) -> Result<(), String> {
     // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
-    let out = answer(|b, p, n| unsafe {
+    let out = once(|b, p, n| unsafe {
         (b.saves_restore)(home.as_ptr(), home.len(), title.as_ptr(), title.len(), name.as_ptr(), name.len(), stamp.as_ptr(), stamp.len(), p, n)
     });
     match out {
@@ -926,6 +934,70 @@ pub fn saves_restore(home: &str, title: &str, name: &str, stamp: &str) -> Result
         Some(why) => Err(why),
         None => Err(format!("restoring stopped partway (Blood). Your saves from before are in save-backups\\before-restore-{stamp}")),
     }
+}
+
+fn release_in(out: &str) -> Option<Result<Release, String>> {
+    Some(verdict(out).and_then(|f| match &f[..] {
+        [version, url, sum, size] => Ok(Release { version: version.clone(), url: url.clone(), sum: sum.clone(), size: size.parse().unwrap_or(0) }),
+        _ => Err(STOPPED.into()),
+    }))
+}
+
+pub fn release_of(json: &str) -> Option<Result<Release, String>> {
+    // SAFETY: a text with its length, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.release_of)(json.as_ptr(), json.len(), p, n) })?;
+    release_in(&out)
+}
+
+pub fn latest_release(curl: &str, address: &str) -> Option<Result<Release, String>> {
+    // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.latest_release)(curl.as_ptr(), curl.len(), address.as_ptr(), address.len(), p, n) })?;
+    release_in(&out)
+}
+
+/// An answer that does the work is asked for once, with room for any message:
+/// `answer` would ask again for a longer one.
+fn once(f: impl Fn(&Blood, *mut u8, usize) -> u64) -> Option<String> {
+    let mut out = vec![0u8; 1 << 16];
+    let length = call(|b| f(b, out.as_mut_ptr(), out.len()))? as usize;
+    out.truncate(length.min(out.len()));
+    Some(String::from_utf8_lossy(&out).into_owned())
+}
+
+pub fn update_fetch(curl: &str, tar: &str, root: &str, url: &str, sum: &str, protocol: &str) -> Result<(), String> {
+    // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
+    done(once(|b, p, n| unsafe {
+        (b.update_fetch)(curl.as_ptr(), curl.len(), tar.as_ptr(), tar.len(), root.as_ptr(), root.len(), url.as_ptr(), url.len(), sum.as_ptr(), sum.len(), protocol.as_ptr(), protocol.len(), p, n)
+    }))
+}
+
+/// `None`: Blood stopped partway, and what it moved aside is in `backup`.
+pub fn update_apply(fresh: &str, root: &str, backup: &str, edited: &[(&str, &str)]) -> Option<Result<(), String>> {
+    let edited = pack(&edited.iter().flat_map(|(n, t)| [(*n).to_owned(), (*t).to_owned()]).collect::<Vec<_>>());
+    // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
+    let why = once(|b, p, n| unsafe {
+        (b.update_apply)(fresh.as_ptr(), fresh.len(), root.as_ptr(), root.len(), backup.as_ptr(), backup.len(), edited.as_ptr(), edited.len(), p, n)
+    })?;
+    Some(if why.is_empty() { Ok(()) } else { Err(why) })
+}
+
+pub fn file_sha(path: &str) -> Option<Option<String>> {
+    // SAFETY: a text with its length, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.file_sha)(path.as_ptr(), path.len(), p, n) })?;
+    Some((!out.is_empty()).then_some(out))
+}
+
+pub fn mod_fetch(curl: &str, bin: &str, url: &str, protocol: &str, sum: &str) -> Result<(), String> {
+    // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
+    done(once(|b, p, n| unsafe {
+        (b.mod_fetch)(curl.as_ptr(), curl.len(), bin.as_ptr(), bin.len(), url.as_ptr(), url.len(), protocol.as_ptr(), protocol.len(), sum.as_ptr(), sum.len(), p, n)
+    }))
+}
+
+pub fn mod_swap(bin: &str, on: bool, sum: &str) -> Result<(), String> {
+    let on = u64::from(on);
+    // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
+    done(once(|b, p, n| unsafe { (b.mod_swap)(bin.as_ptr(), bin.len(), on, sum.as_ptr(), sum.len(), p, n) }))
 }
 
 #[cfg(test)]

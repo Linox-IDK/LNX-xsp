@@ -2,6 +2,7 @@
 //! zip is checked against the sum GitHub gives for it before a file of it is
 //! used, the files it replaces are kept, and what is the player's own stays.
 
+use crate::blood;
 use crate::play;
 use crate::ultrawide;
 use crate::win;
@@ -50,6 +51,11 @@ pub(crate) fn is_newer_in_rust(other: &str, than: &str) -> bool {
 
 /// The release GitHub's answer describes.
 pub fn release(json: &str) -> Result<Release, String> {
+    // Blood's (`blood/update.blood`), here and below; the Rust without it.
+    blood::release_of(json).unwrap_or_else(|| release_in_rust(json))
+}
+
+pub(crate) fn release_in_rust(json: &str) -> Result<Release, String> {
     let answer: serde_json::Value = serde_json::from_str(json).map_err(|_| "GitHub's answer could not be read")?;
     let version = answer["tag_name"].as_str().unwrap_or_default().trim_start_matches('v').to_string();
     if numbers(&version).is_none() {
@@ -63,7 +69,17 @@ pub fn release(json: &str) -> Result<Release, String> {
 }
 
 /// Asks GitHub for the newest release.
+/// A path as the text Blood takes; none while Rust is to do the work.
+fn text(path: &Path) -> Option<&str> {
+    blood::files_on().then(|| path.to_str()).flatten()
+}
+
 pub fn latest() -> Result<Release, String> {
+    if let Some(curl) = text(&win::system("curl.exe"))
+        && let Some(answer) = blood::latest_release(curl, LATEST)
+    {
+        return answer;
+    }
     let args = ["-q", "-sSfL", "--proto", "=https", "--max-time", "10", "-A", "LNX-xsp-launcher", LATEST];
     match win::quiet(&win::system("curl.exe"), &args, None) {
         Ok(o) if o.status.success() => release(&String::from_utf8_lossy(&o.stdout)),
@@ -166,6 +182,17 @@ fn has_program(root: &Path) -> bool {
 /// Puts the unpacked package `fresh` over the package `root`. What it replaces
 /// goes to `backup`. On a failure `root` is as it was.
 pub fn apply(fresh: &Path, root: &Path, backup: &Path) -> Result<(), String> {
+    let (Some(from), Some(to), Some(old)) = (text(fresh), text(root), text(backup)) else { return apply_in_rust(fresh, root, backup) };
+    blood::update_apply(from, to, old, &EDITED).unwrap_or_else(|| {
+        // Stopped partway: what was moved aside goes back over what is there.
+        for file in files(backup).unwrap_or_default() {
+            let _ = fs::rename(backup.join(&file), root.join(&file));
+        }
+        Err(blood::STOPPED.into())
+    })
+}
+
+fn apply_in_rust(fresh: &Path, root: &Path, backup: &Path) -> Result<(), String> {
     if !fresh.join("LNX-xsp.exe").is_file() || !has_program(fresh) {
         return Err("the download is not a whole package".into());
     }
@@ -238,6 +265,20 @@ pub fn apply(fresh: &Path, root: &Path, backup: &Path) -> Result<(), String> {
 
 /// Downloads `release`'s zip, checks it, unpacks it and puts it in `root`.
 pub fn install(root: &Path, release: &Release, protocol: &str) -> Result<(), String> {
+    let (curl, tar) = (win::system("curl.exe"), win::system("tar.exe"));
+    let (Some(curl), Some(tar), Some(of)) = (text(&curl), text(&tar), text(root)) else { return install_in_rust(root, release, protocol) };
+    let dir = root.join("update-download");
+    let result = blood::update_fetch(curl, tar, of, &release.url, &release.sum, protocol).and_then(|()| {
+        // Only the last update's old files are kept, and only these go back if this one stops.
+        let backup = root.join("update-backup");
+        let _ = fs::remove_dir_all(&backup);
+        apply(&dir.join(format!("LNX-xsp-{}-windows-x64", release.version)), root, &backup)
+    });
+    let _ = fs::remove_dir_all(&dir);
+    result
+}
+
+fn install_in_rust(root: &Path, release: &Release, protocol: &str) -> Result<(), String> {
     if !has_program(root) {
         return Err("this folder is not a package".into());
     }
@@ -435,5 +476,75 @@ mod tests {
         fs::remove_file(fresh.join("bin/lnx.exe")).unwrap();
         assert!(apply(&fresh, &root, &backup).is_err());
         assert_eq!(read(&root, "LNX-xsp.exe"), "old launcher");
+    }
+
+    /// Every file under `dir` and what is in it.
+    fn contents(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+        files(dir).unwrap_or_default().into_iter().map(|f| (f.clone(), fs::read(dir.join(f)).unwrap_or_default())).collect()
+    }
+
+    /// Two packages alike with more in them: a shader no longer shipped, the older program's name.
+    #[cfg(windows)]
+    fn fuller() -> (tempfile::TempDir, PathBuf, PathBuf, PathBuf) {
+        let (dir, fresh, root, backup) = packages();
+        for (file, old) in [("bin/larp.exe", "older program"), (r"bin/shader-replace/gone.hlsl", "gone"), ("bin/same.dll", "same"), (r"deep/é file", "mine alone")] {
+            write(&root, file, old);
+        }
+        write(&fresh, "bin/same.dll", "same");
+        write(&fresh, "options.ini", "frame_rate = 60\nnew_one = 1\n");
+        write(&fresh, r"bin/added/new one.txt", "new");
+        (dir, fresh, root, backup)
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "needs LNX_BLOOD_DLL"]
+    fn blood_updates_as_rust_does() {
+        use std::os::windows::fs::OpenOptionsExt;
+        assert!(blood::files_on(), "no DLL");
+        // A file another program holds cannot be moved: each in turn.
+        for held in [None, Some("LNX-xsp.exe"), Some("bin/lnx.exe"), Some("options.ini"), Some("bin/larp.exe"), Some("bin/shader-replace/gone.hlsl")] {
+            let (ours, theirs) = (fuller(), fuller());
+            let before = contents(&ours.2);
+            let hold = |root: &Path| held.map(|f| fs::OpenOptions::new().read(true).share_mode(1).open(root.join(f)).unwrap());
+            let locks = (hold(&ours.2), hold(&theirs.2));
+            let a = apply(&ours.1, &ours.2, &ours.3);
+            let b = apply_in_rust(&theirs.1, &theirs.2, &theirs.3);
+            drop(locks);
+            assert_eq!(a.is_ok(), b.is_ok(), "{held:?}: {a:?} {b:?}");
+            assert_eq!(a.is_ok(), held.is_none(), "{held:?}: {a:?}");
+            assert_eq!(contents(&ours.2), contents(&theirs.2), "{held:?}");
+            assert_eq!(contents(&ours.3), contents(&theirs.3), "{held:?}");
+            if held.is_some() {
+                assert_eq!(contents(&ours.2), before, "{held:?}: all as it was");
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "needs LNX_BLOOD_DLL"]
+    fn blood_downloads_checks_unpacks_and_puts_in() {
+        assert!(blood::files_on(), "no DLL");
+        let (dir, fresh, root, _backup) = packages();
+        let top = dir.path().join("LNX-xsp-9.9.9-windows-x64");
+        fs::rename(&fresh, &top).unwrap();
+        let zip = dir.path().join("release.zip");
+        let made = std::process::Command::new(win::system("tar.exe")).args(["-a", "-cf"]).arg(&zip).arg("-C").arg(dir.path()).arg("LNX-xsp-9.9.9-windows-x64").status().unwrap();
+        assert!(made.success());
+        let url = format!("file:///{}", zip.display().to_string().replace('\\', "/"));
+        let mut release = Release { version: "9.9.9".into(), url, sum: "00".repeat(32), size: 0 };
+        let before = contents(&root);
+        assert!(install(&root, &release, "=file").unwrap_err().contains("checksum"));
+        assert_eq!(contents(&root), before);
+        release.sum = ultrawide::sha_in_rust(&zip).unwrap();
+        install(&root, &release, "=file").unwrap();
+        assert_eq!(read(&root, "LNX-xsp.exe"), "new launcher");
+        assert_eq!(read(&root, "bin/lnx.exe"), "new program");
+        assert!(read(&root, "options.ini").starts_with("frame_rate = 30"), "the player's value stays");
+        assert_eq!(read(&root, "update-backup/LNX-xsp.exe"), "old launcher");
+        assert!(!root.join("update-download").exists());
+        release.url.push_str(".none");
+        assert!(install(&root, &release, "=file").unwrap_err().contains("download failed"));
     }
 }

@@ -2,6 +2,7 @@
 //! someone else's mod: not in the package, fetched from its author's release
 //! when the player asks, and used only if it is the file known here.
 
+use crate::blood;
 use crate::win;
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -20,7 +21,17 @@ fn active(bin: &Path) -> PathBuf {
     bin.join("dxgi.dll")
 }
 
+/// A path as the text Blood takes; none while Rust is to do the work.
+fn text(path: &Path) -> Option<&str> {
+    blood::files_on().then(|| path.to_str()).flatten()
+}
+
 pub fn sha(path: &Path) -> Option<String> {
+    // Blood's (`blood/update.blood`), here and below; the Rust without it.
+    text(path).and_then(blood::file_sha).unwrap_or_else(|| sha_in_rust(path))
+}
+
+pub(crate) fn sha_in_rust(path: &Path) -> Option<String> {
     let mut hash = Sha256::new();
     std::io::copy(&mut fs::File::open(path).ok()?, &mut hash).ok()?;
     Some(hash.finalize().iter().map(|b| format!("{b:02x}")).collect())
@@ -44,6 +55,14 @@ pub fn download(bin: &Path) -> Result<(), String> {
 }
 
 fn fetch(bin: &Path, url: &str, protocol: &str, sum: &str) -> Result<(), String> {
+    let curl = win::system("curl.exe");
+    match (text(&curl), text(bin)) {
+        (Some(curl), Some(bin)) => blood::mod_fetch(curl, bin, url, protocol, sum),
+        _ => fetch_in_rust(bin, url, protocol, sum),
+    }
+}
+
+fn fetch_in_rust(bin: &Path, url: &str, protocol: &str, sum: &str) -> Result<(), String> {
     let to = kept(bin);
     let part = to.with_extension("part");
     fs::create_dir_all(to.parent().unwrap()).map_err(|e| e.to_string())?;
@@ -64,6 +83,13 @@ pub fn apply(bin: &Path, on: bool) -> Result<(), String> {
 }
 
 fn swap(bin: &Path, on: bool, sum: &str) -> Result<(), String> {
+    match text(bin) {
+        Some(bin) => blood::mod_swap(bin, on, sum),
+        None => swap_in_rust(bin, on, sum),
+    }
+}
+
+fn swap_in_rust(bin: &Path, on: bool, sum: &str) -> Result<(), String> {
     let (from, to) = (kept(bin), active(bin));
     let ours = is_it(&to, sum);
     let said = |e: std::io::Error| format!("the ultrawide mod: {e}");

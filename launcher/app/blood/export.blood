@@ -399,3 +399,51 @@ pub fn export_saves_restore(home: [u8], title: [u8], name: [u8], stamp: [u8], mu
     }
 }
 
+
+@export("lnx_release_of")
+pub fn export_release_of(json: [u8], mut out: [u8]) -> u64 {
+    give(release_of(text(json)), mut out)
+}
+
+@export("lnx_latest_release")
+pub fn export_latest_release(curl: [u8], address: [u8], mut out: [u8]) -> u64 {
+    provide { std.sys.SystemProcess } {
+        give(latest_release(text(curl), text(address)), mut out)
+    }
+}
+
+@export("lnx_update_fetch")
+pub fn export_update_fetch(curl: [u8], tar: [u8], root: [u8], url: [u8], sum: [u8], protocol: [u8], mut out: [u8]) -> u64 {
+    provide { std.sys.SystemFs, std.sys.SystemProcess } {
+        give(update_fetch(text(curl), text(tar), text(root), text(url), text(sum), text(protocol)), mut out)
+    }
+}
+
+@export("lnx_update_apply")
+pub fn export_update_apply(fresh: [u8], root: [u8], backup: [u8], edited: [u8], mut out: [u8]) -> u64 {
+    provide { std.sys.SystemFs } {
+        give(update_apply(text(fresh), text(root), text(backup), text(edited)), mut out)
+    }
+}
+
+@export("lnx_file_sha")
+pub fn export_file_sha(path: [u8], mut out: [u8]) -> u64 {
+    provide { std.sys.SystemFs } {
+        give(file_sha(text(path)), mut out)
+    }
+}
+
+@export("lnx_mod_fetch")
+pub fn export_mod_fetch(curl: [u8], bin: [u8], url: [u8], protocol: [u8], sum: [u8], mut out: [u8]) -> u64 {
+    provide { std.sys.SystemFs, std.sys.SystemProcess } {
+        give(mod_fetch(text(curl), text(bin), text(url), text(protocol), text(sum)), mut out)
+    }
+}
+
+@export("lnx_mod_swap")
+pub fn export_mod_swap(bin: [u8], on: u64, sum: [u8], mut out: [u8]) -> u64 {
+    provide { std.sys.SystemFs } {
+        give(mod_swap(text(bin), on != 0, text(sum)), mut out)
+    }
+}
+
