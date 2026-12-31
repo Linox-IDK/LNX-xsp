@@ -1,0 +1,27 @@
+[package]
+name = "lnx-native-menu"
+description = "The settings menu of the usual engine (F1) for this one: its pages, words, files and keys, and what this engine does with each row."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The usual engine's own: how the menu looks, its words, its settings.
+lnx-core = { path = "../../../crates/lnx-core" }
+lnx-game = { path = "../../../crates/lnx-game" }
+lnx-menu = { path = "../../../crates/lnx-menu" }
+lnx-native-game.workspace = true
+# LNX-xsp's own menu: how it looks, and the names it has for the same settings.
+lnx-native-ours.workspace = true
+tracing.workspace = true
+windows = { workspace = true, features = [
+    "Win32_Foundation", "Win32_Graphics_Direct3D12", "Win32_Graphics_Gdi", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Shell_Common",
+] }
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging",
+] }
+
+[lints]
+workspace = true

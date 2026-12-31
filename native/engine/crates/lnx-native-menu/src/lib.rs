@@ -1,0 +1,141 @@
+//! F1 with this engine: the usual engine's settings menu, its pages and its words (`crates/lnx-menu`, `locales/`), with what each row does here
+//! ([`does`]). A row this engine has nothing for yet is there too, greyed, and says so: it takes no value.
+//!
+//! What is chosen goes to this engine at once ([`Engine`]) and into the player's own files, with the usual engine's keys and words: `settings.ini`,
+//! `menu_style.ini` and `controls.ini`. Nothing here knows a window or a card: the panels (`lnx-native-pc`) give it presses and lay its picture over the
+//! game's.
+pub use lnx_menu::{hud, png, poll, settings as shown};
+
+mod choices;
+mod controls;
+pub mod does;
+/// `settings.ini` as the usual engine reads and writes it: that crate's own source.
+#[path = "../../../../crates/lnx-hle/src/settings/file.rs"]
+#[allow(dead_code, reason = "another crate's source")]
+mod file;
+mod files;
+mod looks;
+mod menu;
+mod ours;
+mod picture;
+/// What the source below asks of its crate.
+mod host {
+    pub(crate) fn on_wine() -> bool {
+        // SAFETY: a plain question about a library every program has; the name ends with a nought.
+        unsafe {
+            let module = windows_sys::Win32::System::LibraryLoader::GetModuleHandleA(c"ntdll.dll".as_ptr().cast());
+            !module.is_null() && windows_sys::Win32::System::LibraryLoader::GetProcAddress(module, c"wine_get_version".as_ptr().cast()).is_some()
+        }
+    }
+}
+/// The same. The usual engine notes the cards before a frame generation tool can give one as another; this engine loads no such tool, and a card is what
+/// Windows says it is.
+mod real_card {
+    use windows::Win32::Graphics::Dxgi::DXGI_ADAPTER_DESC1;
+
+    pub(crate) fn of(given: DXGI_ADAPTER_DESC1) -> DXGI_ADAPTER_DESC1 {
+        given
+    }
+}
+/// What this PC is: the usual engine's own look at it.
+#[allow(dead_code, clippy::all, reason = "another crate's source")]
+#[path = "../../../../crates/lnx-gpu/src/hwinfo.rs"]
+mod hwinfo;
+mod recommend;
+mod rows;
+mod share;
+#[cfg(test)]
+mod tests;
+mod usual;
+mod view;
+
+pub use controls::{Functions, Ours};
+pub use does::{Asked, given, lacking, pro_runs, turn_off, variables};
+pub use menu::{Act, Menu, Mouse};
+pub use ours::Sheet;
+pub use recommend::Measuring;
+pub use picture::{Painted, Painter, shade};
+
+/// How large the picture is on the screen, where that is known: the menu and the counter take the same room there whatever the picture's own size is.
+pub fn shown_at(size: Option<[u32; 2]>) {
+    lnx_menu::shown::set(size.map(|[w, h]| (w, h)));
+}
+
+/// What is said of an option a key has just turned on or off, in the player's language.
+pub fn words_for_a_switch(key: &str, on: bool) -> String {
+    let name = lnx_core::i18n::text;
+    let label = format!("setting.{key}.label");
+    format!("{}: {}", name(&label), name(if on { "menu.choice.on" } else { "menu.choice.off" }))
+}
+
+/// How an option stands that only this engine has.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Mine {
+    /// Its choice, by its place among them.
+    pub pick: Option<usize>,
+    /// What it is without one, as far as that is known.
+    pub usual: String,
+}
+
+/// What the menu asks of the engine around it.
+pub trait Engine: Send {
+    /// One of its settings has this value from now on, by its own key and word (`default`: as if none were chosen). An error says why not.
+    fn give(&self, key: &str, value: &str) -> Result<(), String>;
+    /// What the game has of its own for a field of its settings, once that is known.
+    fn own(&self, key: &str) -> Option<f64>;
+    /// The variable that fixes a setting, and what it says.
+    fn fixed(&self, key: &str) -> Option<(String, &'static str)>;
+    /// A row of its own by its name and word.
+    fn row(&self, key: &str, value: &str) -> bool;
+    /// Why this computer has nothing such a row could change, where another has; none: it can be chosen.
+    fn not_here(&self, _key: &str) -> Option<&'static str> {
+        None
+    }
+    fn pad(&self, what: does::Pad, value: &str) -> bool;
+    /// All the keys, as `controls.ini` would have them if it said every one.
+    fn controls(&self, whole: &str) -> Result<(), String>;
+    /// Which pictures the prompts have, from the next start on.
+    fn prompts(&self, value: &str) -> Result<(), String>;
+    /// The keys of the program itself are these.
+    fn functions(&self, keys: Functions);
+    /// The game ends, its saves whole, and begins again with what the player's files say by then (`small`: with the settings of the smaller console).
+    fn restart(&self, small: bool);
+    /// The game ends, its saves whole.
+    fn quit(&self) {}
+    /// An option only this engine has, in its own file; none: there is no such option, or it does nothing on this computer.
+    fn mine(&self, _key: &str) -> Option<Mine> {
+        None
+    }
+    /// It has this choice from now on (none: its default), and the file keeps it.
+    fn choose_mine(&self, _key: &str, _pick: Option<usize>) -> Result<(), String> {
+        Err("nobody knows it".into())
+    }
+    /// How an option of the usual engine's stands here right now, for the player to read; none: there is nothing to say.
+    fn runs(&self, key: &str) -> Option<String>;
+    /// The picture is shown without the filters of the player, to compare, or with them again.
+    fn before(&self, on: bool);
+    /// How large the menu is (1: as it is by itself).
+    fn size(&self, of: f32);
+    /// The card has more than 8 GB.
+    fn large_card(&self) -> bool;
+    /// How many pixels the screen has.
+    fn screen(&self) -> Option<(u32, u32)>;
+    /// Whether DLSS is what this card gets while no upscaler is chosen.
+    fn has_dlss(&self) -> bool;
+    /// LNX-xsp: the card is AMD's, whose drivers alone have Anti-Lag 2.
+    fn may_anti_lag(&self) -> bool {
+        false
+    }
+    /// The card is a Radeon RX 9000.
+    fn is_rx_9000(&self) -> bool {
+        false
+    }
+    /// This run has the settings of the smaller console.
+    fn small_console(&self) -> bool;
+    /// Whether the settings could be measured in the game now, but for the menu; if so, the frames a second it is held to.
+    fn can_measure(&self) -> Option<Option<f64>> {
+        None
+    }
+    /// Measures them, and says it to [`Menu::measured`].
+    fn measure(&self, _run: Measuring) {}
+}

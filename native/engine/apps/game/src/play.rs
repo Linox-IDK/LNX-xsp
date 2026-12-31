@@ -1,0 +1,895 @@
+//! `lnx-native play <the game's exe>`: everything between "the player wants this engine" and the game's own window. What this engine needs of the
+//! game is made on the player's PC and lies in the cache, never beside the programs that are given out: it is the player's own game.
+//!
+//! In this order, each a reason to stay with the other engine if it cannot be ([`CANNOT`]):
+//!
+//! 1. the parts of this engine are there; 2. the game is the one version all of it is for; 3. nobody plays already; 4. a card of this PC can do what is
+//!    asked of it; 5. the disk has room; 6. `render.pack`, the game's programs for this kind of card, is made once (minutes: `make-pack`, the one way to
+//!    what lies in `pack/`); 7. the game's program is made into one Windows starts; 8. it runs. Its own window shows how far its pipelines are.
+//!
+//! The list of those comes from the one shipped beside `lnx.exe` ([`list`]). Without it the game plays all the same, and compiles in play.
+use std::io::Write as _;
+use std::os::windows::fs::OpenOptionsExt as _;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitStatus, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use lnx_native_pc::{render, title};
+use lnx_time_left::{Countdown, Pace, Times, awake, step};
+
+/// What `play` ends with when the game did not begin: whoever asked goes on without this engine. The last line says why, behind [`WHY`].
+const CANNOT: u8 = 77;
+/// In front of the one line with the reason. (`apps/lnx/src/native.rs` of the repository looks for it.)
+const WHY: &str = "native: not here: ";
+
+/// The program made out of the game's. (NVIDIA's driver keeps its settings by this name.)
+const PROGRAM: &str = "lnx-native-game.exe";
+const LIBRARY: &str = "lnx_native.dll";
+const MAKER: &str = "make-pack.exe";
+const RUNTIME: &str = "D3D12/D3D12Core.dll";
+const PACK: &str = "render.pack";
+/// Another number, and every player's pack is made again: one more with each change of what `make-pack` makes. Which programs that is stands in
+/// `CHANGED` of the pack's `lib.rs`, and only those are made anew where a pack of the number before is there ([`earlier`]).
+/// (2: the light grid, foliage and one answer for both halves of a pair, after Mandy 2.2.2.)
+/// (3: the light on the ground behind what moves away, the clean-up of the visibility heap, and Arc A cards.)
+/// (4: fifteen programs fence what one lane writes to the group's memory for the others; eleven, of the water and of the scenery far away, have a wait
+/// of the console's back; five find the light under skin by the picture's own size; two draw the power cables of the main picture, with
+/// all of their pixels.)
+/// (5: thirty-one programs find a ray's numbers in the long list at 3840x2160 too, the reflections in narrow panes of glass are read whole,
+/// twenty compute programs run as whole console waves, as in the usual engine, and the six that cull far trees keep all of them;
+/// thirteen programs keep the shape of what they show on a picture wider than 16:9, and one leaves the interface's alpha alone in the opening credits;
+/// our own programs are exact on AMD's cards, and one of the fog is the translation, with exact floats, on the RX 9000 ones.)
+/// (6: on NVIDIA's cards the mesh programs, too, read the constants of their tables at rows the driver does not know; a second program of the fog, which rain
+/// is said to ask for, has exact floats on the RX 9000 cards; four of the lamps' shadows no longer read what other lanes have
+/// not written yet, and
+/// the indirect light is gathered over the frames at the lowest setting too; on AMD's cards three programs, painted weapons among them, no longer open
+/// the heap's last view; what water mirrors takes no light that no ray wrote, and eleven programs behind the traced reflections no colour of a ray that
+/// was not traced; three programs draw the overhead cables into the sun's shadow maps, 3 cm in radius at least;
+/// on Intel's the 64 programs that trace keep a ray that comes from or goes to infinity, or goes nowhere, from the card, and every count in a buffer the
+/// game declares with a format goes through a typed view, in 823 programs (`counted_typed_now` of the pack's `lib.rs`); on every other card these two
+/// leave each program as it is, byte for byte.)
+/// (7: the noise by which the reflections fade out on half-rough floors leaves no grain that stands, and three programs that gather the reflections over the
+/// frames draw no dark line every 8 pixels where every pixel is traced; the bridges' concrete reads its normal maps without the upscaler's finer level;
+/// on NVIDIA's cards what a program works out as a place in the heap of views ends with the game's own there, as on every other card, and two programs load
+/// elsewhere round a branch; every program of an AMD card's is cleaned up in part, `emit::set_lean_parts`, and its loops leave by their own end.)
+const PACK_IS: u32 = 7;
+/// What spares the driver of one kind of card (the word begins so), by the switch of the converter that takes it off and its name here; for every card
+/// (no word) what a player may not want in the picture. `make-pack` reads the switches itself; a pack made with one off is another pack ([`without`]).
+const SPARED: &[(&str, &str, &str)] = &[
+    ("intel-", "LNX_NATIVE_SHADER_NO_LIVE_QUADS", "-quads"),
+    ("intel-", "LNX_NATIVE_SHADER_BYTES_APART", "-bytes"),
+    ("intel-", "LNX_NATIVE_SHADER_LDS_FENCE", "-fence"),
+    ("intel-", "LNX_NATIVE_SHADER_RAY_SOUND", "-rays"),
+    ("intel-", "LNX_NATIVE_SHADER_TYPED_COUNTS", "-counts"),
+    ("intel-", "LNX_NATIVE_SHADER_JOINED_ADDITIONS", "-adds"),
+    ("amd-64-rdna3", "LNX_NATIVE_SHADER_HELPER_AT_ENTRY", "-helper"),
+    ("amd-64-rdna2", "LNX_NATIVE_SHADER_LIGHT_APART", "-light"),
+    ("amd-", "LNX_NATIVE_SHADER_DWORD_COMPARES", "-dwords"),
+    ("amd-", "LNX_NATIVE_SHADER_RAY_SOUND", "-rays"),
+    ("amd-", "LNX_NATIVE_SHADER_SPLIT_JOINS", "-joins"),
+    ("amd-", "LNX_NATIVE_SHADER_HEAP_INDICES_APART", "-places"),
+    ("amd-", "LNX_NATIVE_SHADER_EXACT_REPLACEMENTS", "-exact"),
+    ("amd-", "LNX_NATIVE_SHADER_LEAN_BOUNDS", "-bounds"),
+    ("amd-", "LNX_NATIVE_SHADER_LEAN_VALUES", "-values"),
+    ("amd-", "LNX_NATIVE_SHADER_LEAN_GUARDS", "-guards"),
+    ("amd-", "LNX_NATIVE_SHADER_LEAN_READS", "-reads"),
+    ("amd-", "LNX_NATIVE_SHADER_LEAN_WAVES", "-votes"),
+    ("amd-", "LNX_NATIVE_SHADER_SUN_TRANSLATED", "-sun"),
+    ("amd-", "LNX_NATIVE_SHADER_LOOPS_LEAVE", "-loops"),
+    ("amd-", "LNX_NATIVE_SHADER_PROBE_LOOP", "-probes"),
+    ("amd-64-later", "LNX_NATIVE_SHADER_FOG_TRANSLATED", "-fog"),
+    ("amd-64-later", "LNX_NATIVE_SHADER_FOG_EXACT", "-floats"),
+    ("amd-64-later", "LNX_NATIVE_SHADER_WHOLE_WAVES", "-waves"),
+    ("nvidia-", "LNX_NATIVE_SHADER_MESH_ROWS", "-rows"),
+    ("nvidia-", "LNX_NATIVE_SHADER_VIEW_ENDS", "-ends"),
+    ("nvidia-", "LNX_NATIVE_SHADER_VIEW_ENDS_ALL", "-hits"),
+    ("", "LNX_NATIVE_SHADER_CABLES", "-cables"),
+];
+/// The kinds of card whose packs changed when nobody else's did: with which number, and what goes behind it for them. The last ones of a number stay
+/// here behind it: a pack with them is what the next number goes on from.
+/// (AMD's: 64-bit numbers are compared by their dwords, and on RX 6000 cards the light around says that its places differ between the lanes. The RX 7000
+/// cards' packs were new with that version. With number 5 the RX 9000 cards had a program of the fog as we wrote it, before they had the translation.)
+/// (Intel's: a pack of number 6 made while that number was in the making has not the typed counts, and is made again whole. Behind one of number 5 this
+/// changes nothing: that is gone on from as by any other card. The same once more for every card: such a pack may be without the programs behind the
+/// reflections that take no colour of a ray that was not traced, and no later number would name them. The first that fits a card counts.)
+const AGAIN: &[(u32, &str, &str)] =
+    &[(3, "amd-64-rdna2", ".1"), (3, "amd-64-later", ".1"), (5, "amd-64-later", ".1"), (6, "intel-", ".2"), (6, "", ".1")];
+/// The same for the packed forms beside it (`render/packed.rs`), which are made for whoever wants them and leave the pack as it is.
+const PACKED_IS: u32 = 1;
+/// And for the mesh programs with several lanes in a thread (`render/woven.rs`).
+const WOVEN_IS: u32 = 1;
+/// In front of what the launcher shows of a start that takes minutes: `@progress <shaders | pipelines> <done> <of so many> <seconds left>`, the one
+/// form it reads. Its own process says so with this variable.
+const PROGRESS: &str = "@progress ";
+const SHOWS: &str = "LNX_NATIVE_PROGRESS";
+/// What the program's log says once all of ours is in place.
+const BEGINS: &str = "everything is in place; the game begins";
+
+const GIB: u64 = 1 << 30;
+/// The pack at the most, with what it is made from piece by piece; the pipelines with what the driver and Windows keep of them; and what is left alone.
+const ROOM: [u64; 3] = [2 * GIB, 7 * GIB, 2 * GIB];
+
+type Said<T> = Result<T, String>;
+
+/// Where everything is.
+struct Folders {
+    /// The programs that are given out: this one's.
+    here: PathBuf,
+    /// What is made for the player, in the cache.
+    made: PathBuf,
+    /// The player's settings, saves and what says that somebody plays.
+    data: PathBuf,
+    log: PathBuf,
+    config: lnx_native_core::Config,
+}
+
+/// Plays the game, or makes all that comes before it and nothing more (`only_prepares`).
+pub fn play(exe: &Path, only_prepares: bool) -> u8 {
+    match begin(exe, only_prepares) {
+        Ok(ended) => ended,
+        Err(why) => {
+            println!("{WHY}{why}");
+            CANNOT
+        }
+    }
+}
+
+fn of(path: &Path, e: impl std::fmt::Display) -> String {
+    format!("{}: {e}", path.display())
+}
+
+fn begin(exe: &Path, only_prepares: bool) -> Said<u8> {
+    let exe = &std::path::absolute(exe).map_err(|e| of(exe, e))?;
+    let at = folders()?;
+    let parts = parts(&at.here)?;
+    let build = blake3::hash(&std::fs::read(exe).map_err(|e| of(exe, e))?).to_hex();
+    if build.as_str() != title::BUILD {
+        return Err(format!("this is another version of the game than this engine is for (BLAKE3 {build})"));
+    }
+    if somebody_plays(&at.data) {
+        return Err("the game is running already".into());
+    }
+    let card = render::enough(|can| println!("native: {can}"))?;
+    for why in &card.passed {
+        println!("native: passed over: {why}");
+    }
+    println!("native: {}, programs for {}", card.name, card.kind);
+    if !card.in_place {
+        println!("native: no Resizable BAR: what the processor writes goes to the card by copies, which is slower");
+    }
+    if let Some(gib) = short_of_memory(card.memory) {
+        println!("native: this card has {gib} GB: nobody has measured this engine on so little yet");
+    }
+
+    let put = |from: &Path, name: &str| -> Said<()> {
+        let to = at.made.join(name);
+        std::fs::create_dir_all(to.parent().unwrap_or(&at.made)).map_err(|e| of(&to, e))?;
+        let is = std::fs::read(from).map_err(|e| of(from, e))?;
+        if std::fs::read(&to).ok().as_deref() != Some(&is) {
+            std::fs::write(&to, is).map_err(|e| of(&to, e))?;
+        }
+        Ok(())
+    };
+    put(&parts.library, LIBRARY)?;
+    put(&parts.runtime, RUNTIME)?;
+    let game = exe.parent().ok_or("the game's folder")?;
+    let without = without(&card.kind, |name| std::env::var(name).ok());
+    let off = again(PACK_IS, &card.kind).to_owned() + &without;
+    let made_for = made_for(build.as_str(), &card.kind, PACK_IS, &without);
+    let has_pack = pack_is_there(&at.made, &made_for);
+    let has_pipelines = at.config.cache_dir.join("pipelines").is_dir();
+    room(&at.made, u64::from(!has_pack) * ROOM[0] + u64::from(!has_pipelines) * ROOM[1])?;
+    // (Before the minutes that follow: without a copy they would be for nothing.)
+    if let Some(copy) = keep_saves(&at.data)? {
+        println!("native: the saves as they are now are kept in {}", copy.display());
+    }
+    if !has_pack {
+        // (Only where none is compiled yet is it known how many pipelines come after it: all of them.)
+        let file = at.config.cache_dir.join(Times::FILE);
+        let since = earlier(&at.made, build.as_str(), &card.kind, &without);
+        make_pack(&parts.maker, game, &at.made, [&card.kind, &off, &made_for], since, &file, !has_pipelines)?;
+    }
+    if render::woven::is_wanted_for(&card.kind) {
+        // (Without them everything runs as it did.)
+        let woven = Beside { file: render::woven::FILE, word: "--woven", switch: "LNX_NATIVE_SHADER_LANES" };
+        if let Err(why) = make_beside(&woven, &parts.maker, game, &at.made, &card.kind, &format!("{made_for} {WOVEN_IS}")) {
+            println!("native: no mesh programs with several lanes in a thread: {why}");
+        }
+    }
+    // (They are made with several lanes in a thread too, or without.)
+    let lanes = if render::woven::is_wanted_for(&card.kind) { "-lanes" } else { "" };
+    if render::packed::is_wanted_for(&card.kind)
+        && let Err(why) = make_beside(&PACKED, &parts.maker, game, &at.made, &card.kind, &format!("{made_for} {PACKED_IS}{lanes}"))
+    {
+        // (Without them everything runs as it did.)
+        println!("native: no programs with 16-bit values two to a dword: {why}");
+    }
+    let program = at.made.join(PROGRAM);
+    super::make(exe, &program, option_env!("LNX_NATIVE_BUILD_ID").unwrap_or("dev"))?;
+    settings(&at.data);
+    list(&at.here, &at.made);
+    // (Once more: somebody may have played with the other engine meanwhile.)
+    keep_saves(&at.data)?;
+    run(&at, &program, game, &format!("{}|{}|{made_for}", parts.maker.display(), game.display()), only_prepares)
+}
+
+fn folders() -> Said<Folders> {
+    let here = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.to_owned())).ok_or("this program does not know where it is")?;
+    // (`lnx.exe` says where the player keeps things; without it they are where it has them by itself.)
+    let config = lnx_native_core::Config::load().map_err(|e| format!("{e:#}"))?;
+    let made = config.cache_subdir("program").map_err(|e| format!("{e:#}"))?;
+    let data = config.data_subdir(&format!("{:08X}", title::ID)).map_err(|e| format!("{e:#}"))?;
+    let log = match std::env::var_os("LNX_NATIVE_LOG_FILE").filter(|v| !v.is_empty()) {
+        Some(log) => log.into(),
+        None => config.cache_subdir("logs").map_err(|e| format!("{e:#}"))?.join("native.log"),
+    };
+    Ok(Folders { here, made, data, log, config })
+}
+
+struct Parts {
+    library: PathBuf,
+    maker: PathBuf,
+    runtime: PathBuf,
+}
+
+/// What this engine consists of, beside this program. (Microsoft's runtime may be the one beside `lnx.exe`, one folder above.)
+fn parts(here: &Path) -> Said<Parts> {
+    let there = |all: &[PathBuf]| all.iter().find(|p| p.is_file()).cloned().ok_or_else(|| format!("{} is missing", all[0].display()));
+    Ok(Parts {
+        library: there(&[here.join(LIBRARY)])?,
+        maker: there(&[here.join(MAKER)])?,
+        runtime: there(&[here.join(RUNTIME), here.join("..").join(RUNTIME)])?,
+    })
+}
+
+/// Whether somebody plays with these saves: this engine keeps the file `playing` to itself (`system/alone.rs`), and the other one holds it open.
+fn somebody_plays(data: &Path) -> bool {
+    const HELD: i32 = 32; // ERROR_SHARING_VIOLATION
+    let playing = data.join("playing");
+    playing.is_file() && std::fs::File::options().write(true).share_mode(0).open(playing).is_err_and(|e| e.raw_os_error() == Some(HELD))
+}
+
+fn short_of_memory(bytes: u64) -> Option<u64> {
+    (bytes < 10 * GIB).then(|| bytes.div_ceil(GIB))
+}
+
+fn free(folder: &Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt as _;
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let wide: Vec<u16> = folder.as_os_str().encode_wide().chain([0]).collect();
+    let mut free = 0u64;
+    // SAFETY: a path with its end, and a place for the answer.
+    let known = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, std::ptr::null_mut(), std::ptr::null_mut()) } != 0;
+    known.then_some(free)
+}
+
+fn room(folder: &Path, needs: u64) -> Said<()> {
+    let needs = if needs == 0 { return Ok(()) } else { needs + ROOM[2] };
+    match free(folder) {
+        Some(free) if free < needs => Err(format!("getting ready takes {} GB on the disk of {}, and {} are free", needs / GIB, folder.display(), free / GIB)),
+        _ => Ok(()),
+    }
+}
+
+fn note(made: &Path) -> PathBuf {
+    made.join("render.pack.from")
+}
+
+/// A whole pack for this game and card. (Where the engine finds that it came to harm on the disk, it puts a word beside it.)
+fn pack_is_there(made: &Path, made_for: &str) -> bool {
+    let Ok(pack) = std::fs::metadata(made.join(PACK)) else { return false };
+    !made.join("render.pack.damaged").exists() && std::fs::read_to_string(note(made)).is_ok_and(|n| n.trim() == format!("{made_for} {}", pack.len()))
+}
+
+/// What a pack is noted for: the game's version, the kind of card and what it was made with.
+fn made_for(build: &str, kind: &str, number: u32, without: &str) -> String {
+    format!("{build} {kind} {number}{}{without}", again(number, kind))
+}
+
+/// The number of the pack that is there, if a version before this one made it: whole, for this game and card and with the same switches, and with all
+/// that its number had for this kind of card. None, and all of the programs are made.
+fn earlier(made: &Path, build: &str, kind: &str, without: &str) -> Option<u32> {
+    (1..PACK_IS).rev().find(|&number| pack_is_there(made, &made_for(build, kind, number, without)))
+}
+
+/// The time left of both steps that take minutes, the programs and behind them the pipelines, as they went on this PC before. `make-pack` knows only its
+/// own: how many programs are made.
+struct Left {
+    /// The seconds a program took, and those of the pipelines that come after them all, if both are known.
+    known: Option<(f64, f64)>,
+    pace: Option<Pace>,
+    said: Countdown,
+    /// So many programs it is making.
+    all: f64,
+}
+
+impl Left {
+    /// `all_due`: every pipeline of the list is to be compiled after it. (Most may be there already, as behind a pack that came to harm: their time
+    /// would be said for nothing.)
+    fn new(times: &Times, all_due: bool) -> Left {
+        let list = times.each(step::NATIVE_LIST).filter(|_| all_due).map(|part| part * step::NATIVE_LIST_PARTS);
+        Left { known: times.each(step::NATIVE_PROGRAMS).zip(list), pace: None, said: Countdown::default(), all: 0.0 }
+    }
+
+    /// A line of `make-pack`, `secs` after it was started, as the launcher is to get it: without a time (0) while one of the two is not known.
+    fn line(&mut self, line: &str, secs: f64) -> String {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let &["@progress", "shaders", done, all, _] = &words[..] else { return line.to_owned() };
+        let (Ok(done), Ok(all)) = (done.parse::<f64>(), all.parse::<f64>()) else { return line.to_owned() };
+        self.all = all;
+        let left = self.known.and_then(|(each, list)| {
+            let pace = self.pace.get_or_insert_with(|| Pace::new(Some(each), all, 0.0));
+            pace.left(secs, done, (all - done).max(0.0)).map(|own| own + list)
+        });
+        format!("@progress shaders {done} {all} {:.0}", self.said.say(secs, left))
+    }
+}
+
+/// What of [`SPARED`] is switched off for this kind of card; nothing, as with nearly everybody: the pack is the usual one.
+fn without(kind: &str, set: impl Fn(&str) -> Option<String>) -> String {
+    // (As the converter reads them.)
+    let off = |name: &str| set(name).is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "" | "0" | "off" | "false" | "no"));
+    SPARED.iter().filter(|(cards, name, _)| kind.starts_with(cards) && off(name)).map(|(_, _, short)| *short).collect()
+}
+
+/// What is behind `number` for this kind of card ([`AGAIN`]).
+fn again(number: u32, kind: &str) -> &'static str {
+    AGAIN.iter().find(|(of, cards, _)| *of == number && kind.starts_with(cards)).map_or("", |(.., again)| again)
+}
+
+/// What is begun has the number too: the next version must not go on with programs the one before translated. `off`: [`again`] and [`without`].
+fn unfinished(off: &str) -> String {
+    format!("{PACK}.part{PACK_IS}{off}")
+}
+
+/// What another version began and nobody ends any more (`make-pack` keeps its pieces in `<name>.work`).
+fn forget_older_work(made: &Path, off: &str) {
+    let (part, ours) = (format!("{PACK}.part"), unfinished(off));
+    for entry in std::fs::read_dir(made).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.starts_with(&part) || name == ours || name == format!("{ours}.work") {
+            continue;
+        }
+        let _ = if entry.path().is_dir() { std::fs::remove_dir_all(entry.path()) } else { std::fs::remove_file(entry.path()) };
+    }
+}
+
+/// The game's programs, out of the player's own files. What is begun is kept, and the next time goes on there. `since`: the number of the pack that is
+/// there, whose programs are taken where they have not changed ([`earlier`]). `times`: what it took before, and `all_due`: whether every pipeline
+/// comes after it ([`Left`]).
+fn make_pack(maker: &Path, game: &Path, made: &Path, [kind, off, made_for]: [&str; 3], since: Option<u32>, times: &Path, all_due: bool) -> Said<()> {
+    match since {
+        Some(number) => println!("native: some of the game's shaders are made ready anew for this card, once (the others are there since {number})"),
+        None => println!("native: the game's shaders are made ready for this card, once: this takes minutes"),
+    }
+    let _ = std::io::stdout().flush();
+    let (pack, new) = (made.join(PACK), made.join(unfinished(off)));
+    forget_older_work(made, off);
+    let (began, from) = (Instant::now(), awake());
+    // (One thread is left to whatever else the player does meanwhile.)
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).saturating_sub(1).max(1);
+    // (Programs a start before this one had made take no time.)
+    let goes_on = made.join(format!("{}.work", unfinished(off))).exists();
+    let mut run = Command::new(maker);
+    if let Some(number) = since {
+        run.arg("--before").arg(&pack).args(["--since", &number.to_string()]);
+    }
+    let mut run = run
+        .args([game, &new])
+        .args(["--threads", &threads.to_string(), "--card", kind])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|e| of(maker, e))?;
+    // (What a program takes that is only copied is no measure of the others.)
+    let mut left = Left::new(&if since.is_none() { Times::read(times) } else { Times::default() }, all_due);
+    if let Some(says) = run.stdout.take() {
+        lines_of(says, |line| writeln!(std::io::stdout(), "{}", left.line(line, awake() - from)));
+    }
+    let ended = run.wait().map_err(|e| of(maker, e))?;
+    if !ended.success() {
+        return Err(format!("the game's shaders were not made ready ({ended})"));
+    }
+    if !goes_on && since.is_none() {
+        // (Only an estimate's.)
+        let _ = Times::add(times, &[(step::NATIVE_PROGRAMS, awake() - from, left.all)]);
+    }
+    for old in [note(made), made.join("render.pack.damaged")] {
+        let _ = std::fs::remove_file(old);
+    }
+    std::fs::rename(&new, &pack).map_err(|e| of(&pack, e))?;
+    let bytes = std::fs::metadata(&pack).map_err(|e| of(&pack, e))?.len();
+    std::fs::write(note(made), format!("{made_for} {bytes}")).map_err(|e| of(&note(made), e))?;
+    println!("native: ready in {} s, {} MB", began.elapsed().as_secs(), bytes >> 20);
+    Ok(())
+}
+
+/// Other forms of some programs in a file beside the pack: its name, the word `make-pack` makes it for, and the switch.
+struct Beside {
+    file: &'static str,
+    word: &'static str,
+    switch: &'static str,
+}
+
+/// The packed forms of the mesh programs and of those behind them.
+const PACKED: Beside = Beside { file: render::packed::FILE, word: "--packed", switch: "LNX_NATIVE_HALF_PAIRS" };
+
+/// Makes such a file. Nothing is done where it is there already; a word that it came to harm (`render/pack.rs`) has it made again.
+fn make_beside(what: &Beside, maker: &Path, game: &Path, made: &Path, kind: &str, made_for: &str) -> Said<()> {
+    let of_it = |end: &str| made.join(format!("{}{end}", what.file));
+    let (file, note, harmed, new) = (of_it(""), of_it(".from"), of_it(".damaged"), of_it(".part"));
+    let is = |bytes: u64| format!("{made_for} {bytes}");
+    let is_there = || Some(!harmed.exists() && std::fs::read_to_string(&note).ok()?.trim() == is(std::fs::metadata(&file).ok()?.len()));
+    if is_there() == Some(true) {
+        return Ok(());
+    }
+    println!("native: more of the game's shaders are made ready for this card, once ({})", what.switch);
+    let began = Instant::now();
+    // (What a stopped start left is of no use: it takes a minute or so.)
+    let _ = std::fs::remove_dir_all(of_it(".part.work"));
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).saturating_sub(1).max(1);
+    let mut run = Command::new(maker)
+        .args([game, &new])
+        .args([what.word, "--threads", &threads.to_string(), "--card", kind])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|e| of(maker, e))?;
+    if let Some(says) = run.stdout.take() {
+        lines_of(says, |line| writeln!(std::io::stdout(), "{line}"));
+    }
+    let ended = run.wait().map_err(|e| of(maker, e))?;
+    if !ended.success() {
+        return Err(format!("they were not made ready ({ended})"));
+    }
+    for old in [&note, &harmed] {
+        let _ = std::fs::remove_file(old);
+    }
+    std::fs::rename(&new, &file).map_err(|e| of(&file, e))?;
+    let bytes = std::fs::metadata(&file).map_err(|e| of(&file, e))?.len();
+    std::fs::write(&note, is(bytes)).map_err(|e| of(&note, e))?;
+    println!("native: ready in {} s, {} MB", began.elapsed().as_secs(), bytes >> 20);
+    Ok(())
+}
+
+/// The pipelines to compile before play, out of the list shipped beside `lnx.exe` (or beside this program). One that is right already is not
+/// touched. Whatever goes wrong is said, and keeps nobody from playing: what is not listed is compiled when it is first drawn with.
+fn list(here: &Path, made: &Path) {
+    const SHIPPED: &str = "pipeline-recipes.bin";
+    let shipped = [here.join(SHIPPED), here.join("..").join(SHIPPED)].into_iter().find(|p| p.is_file());
+    let came = shipped.ok_or_else(|| format!("{SHIPPED} is missing")).and_then(|shipped| lnx_native_recipes::make(&shipped, &made.join("render.pipelines")));
+    match came {
+        Ok((turned, new)) => println!("native: the list of pipelines {}: {turned}", if new { "is made" } else { "is there" }),
+        Err(why) => println!("native: no new list of pipelines, so more of them are compiled in play: {why}"),
+    }
+}
+
+/// Says what the player set in Mandy that this engine has nothing for yet. (Its settings are Mandy's own files, which the game's process reads itself.)
+fn settings(data: &Path) {
+    let lacking = lnx_native_pc::settings::lacking(data);
+    if !lacking.is_empty() {
+        println!("native: this engine has nothing yet for: {}", lacking.join(", "));
+    }
+}
+
+/// The saves as they are before this engine has them, copied ([`super::kept`]).
+fn keep_saves(data: &Path) -> Said<Option<PathBuf>> {
+    super::kept::keep(data).map_err(|e| format!("the saves could not be copied first, and without that this engine does not touch them: {e}"))
+}
+
+/// Runs the game to its end. An error: it ended before it began. `raw_by`: how the game has the raw forms of some programs made, should the player want
+/// raw reflections (`render/rr/made.rs`).
+fn run(at: &Folders, program: &Path, game: &Path, raw_by: &str, only_prepares: bool) -> Said<u8> {
+    let _ = std::fs::create_dir_all(at.log.parent().unwrap_or(&at.made));
+    let _ = std::fs::remove_file(&at.log);
+    let mut run = Command::new(program);
+    run.current_dir(&at.made).envs([
+        ("LNX_NATIVE_GAME_DIR", game),
+        ("LNX_NATIVE_LOG_FILE", &at.log),
+        ("LNX_NATIVE_CACHE_DIR", &at.config.cache_dir),
+        ("LNX_NATIVE_DATA_DIR", &at.config.data_dir),
+    ]);
+    run.env("LNX_NATIVE_RAW_BY", raw_by);
+    if only_prepares {
+        run.env(render::ONLY_PREPARES, "1");
+    }
+    if std::env::var_os("LNX_NATIVE_DSTORAGE_CACHE_GB").is_none() {
+        // Unpacked textures are kept on the disk to save the processor work: only where there is plenty.
+        run.env("LNX_NATIVE_DSTORAGE_CACHE_GB", unpacked(free(&at.made).unwrap_or(0)).to_string());
+    }
+    println!("native: {}, its log: {}", program.display(), at.log.display());
+    let _ = std::io::stdout().flush();
+    let shows = std::env::var(SHOWS).is_ok_and(|v| v.trim() == "1");
+    let to = if shows { Stdio::piped() } else { Stdio::null() };
+    let mut child = run.stdin(Stdio::null()).stdout(to).stderr(Stdio::piped()).spawn().map_err(|e| of(program, e))?;
+    if let Some(says) = child.stdout.take() {
+        // (Until the game and all it started are gone: one that begins anew has the same place to say it.)
+        std::thread::spawn(move || progress_of(says));
+    }
+    let words = Arc::new(Mutex::new(Vec::new()));
+    if let Some(says) = child.stderr.take() {
+        let words = words.clone();
+        std::thread::spawn(move || last_words_of(says, &words));
+    }
+    let mut begun = false;
+    let ended = loop {
+        if let Some(ended) = child.try_wait().map_err(|e| of(program, e))? {
+            break ended;
+        }
+        // (Whoever started this counts the time played from here.)
+        if !begun && std::fs::read(&at.log).is_ok_and(|log| String::from_utf8_lossy(&log).contains(BEGINS)) {
+            begun = true;
+            println!("native: the game begins");
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    let said = std::fs::read(&at.log).map(|text| String::from_utf8_lossy(&text).into_owned()).unwrap_or_default();
+    if !ended.success() {
+        // (What it wrote as it ended may still be on its way.)
+        std::thread::sleep(Duration::from_millis(200));
+        let words = words.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !words.is_empty() {
+            println!("native: its last words: {}", words.join(" | "));
+        }
+    }
+    if only_prepares && ended.code() == Some(render::NOT_WHOLE as i32) {
+        println!("native: not everything is prepared: {} says why, and the next time goes on there", at.log.display());
+        return Ok(render::NOT_WHOLE as u8);
+    }
+    outcome(ended, &said)
+}
+
+/// So many of them are kept, and so much of each.
+const WORDS: usize = 4;
+const LETTERS: usize = 300;
+
+/// Keeps the last lines the game's program wrote beside its log. An end by the system's own quick way out (0xC0000409: memory that could not be had, a
+/// failure in the middle of another) passes every handler of crashes by, and this is the one place that says which it was.
+fn last_words_of(says: impl std::io::Read, words: &Mutex<Vec<String>>) {
+    lines_of(says, |line| {
+        if beside_the_log(line) {
+            let mut words = words.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if words.len() == WORDS {
+                words.remove(0);
+            }
+            words.push(line.chars().take(LETTERS).collect());
+        }
+        Ok(())
+    });
+}
+
+/// Whether a line is neither the log's (which begins with its time, in colours where it has them) nor of a crash's report, both of which are kept elsewhere,
+/// nor one of a session's first ones (`session.rs`): those name the player's folder.
+fn beside_the_log(line: &str) -> bool {
+    let time = |line: &str| line.len() > 20 && line.as_bytes()[..4].iter().all(u8::is_ascii_digit) && line.as_bytes()[10] == b'T';
+    let plain = line.trim_start_matches(|c: char| c == '\u{1b}');
+    let plain = plain.strip_prefix("[2m").unwrap_or(plain);
+    let first = ["console", "title", "exe"].iter().any(|about| line.strip_prefix(about).is_some_and(|rest| rest.starts_with(' ')) && line.len() > 15);
+    !(first || line.trim().is_empty() || line.starts_with("  ") || line.starts_with("mandy: ") || time(plain))
+}
+
+/// Hands on how far the game's program is, and nothing else it says.
+fn progress_of(says: impl std::io::Read) {
+    lines_of(says, |line| if line.starts_with(PROGRESS) { writeln!(std::io::stdout(), "{line}") } else { Ok(()) });
+}
+
+/// Each line of what a program says, until it says no more or `tell` cannot hand it on.
+fn lines_of(says: impl std::io::Read, mut tell: impl FnMut(&str) -> std::io::Result<()>) {
+    use std::io::BufRead as _;
+    let mut says = std::io::BufReader::new(says);
+    let mut line = Vec::new();
+    while says.read_until(b'\n', &mut line).is_ok_and(|n| n > 0) {
+        if tell(String::from_utf8_lossy(&line).trim_end()).is_err() {
+            return;
+        }
+        line.clear();
+    }
+}
+
+/// So many GB, of a disk with so many bytes free.
+fn unpacked(free: u64) -> u64 {
+    (free / GIB).saturating_sub(40).div_euclid(2).min(20)
+}
+
+fn outcome(ended: ExitStatus, log: &str) -> Said<u8> {
+    let why = || {
+        let after = |line: &str| ["the game cannot start: ", "the game ends here: "].iter().find_map(|mark| Some(line.split_once(mark)?.1.trim().to_owned()));
+        log.lines().rev().find_map(after)
+    };
+    match (ended.success(), log.contains(BEGINS)) {
+        (true, _) => Ok(0),
+        // (It was played: starting the other engine now would only surprise.)
+        (false, true) => {
+            println!("native: the game ended with {ended}{}", why().map_or(String::new(), |why| format!(": {why}")));
+            Ok(1)
+        }
+        (false, false) => Err(why().unwrap_or_else(|| format!("the game's program ended before it began ({ended})"))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Scratch(PathBuf);
+    impl Scratch {
+        fn new(name: &str) -> Scratch {
+            let at = std::env::temp_dir().join(format!("lnx-native-play-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&at);
+            std::fs::create_dir_all(&at).unwrap();
+            Scratch(at)
+        }
+    }
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// The launcher gets the time of both steps once this PC has been through them, and none before: the first one's alone would be a third of it. Every
+    /// other line stays as it is.
+    #[test]
+    fn the_programs_lines_have_the_time_of_the_pipelines_too() {
+        let mut first = Left::new(&Times::default(), true);
+        assert_eq!(first.line("@progress shaders 100 400 180", 60.0), "@progress shaders 100 400 0");
+        assert_eq!(first.all, 400.0);
+        let mut times = Times::default();
+        times.note(step::NATIVE_PROGRAMS, 400.0, 26_000.0);
+        let mut alone = Left::new(&times, true);
+        assert_eq!(alone.line("@progress shaders 65 26000 9", 1.0), "@progress shaders 65 26000 0");
+        times.note(step::NATIVE_LIST, 700.0, step::NATIVE_LIST_PARTS);
+        // A pack that is made again, most pipelines being there: how many come after it nobody knows here.
+        let mut again = Left::new(&times, false);
+        assert_eq!(again.line("@progress shaders 65 26000 9", 1.0), "@progress shaders 65 26000 0");
+        let mut both = Left::new(&times, true);
+        assert_eq!(both.line("@progress shaders 65 26000 9", 1.0), "@progress shaders 65 26000 1099");
+        for s in 2..400 {
+            both.line(&format!("@progress shaders {} 26000 9", 65 * s), f64::from(s));
+        }
+        let left = both.line("@progress shaders 26000 26000 0", 400.0);
+        let left: f64 = left.strip_prefix("@progress shaders 26000 26000 ").unwrap().parse().unwrap();
+        assert!((690.0..715.0).contains(&left), "{left}");
+        for other in ["26000 containers in 400 s: quad 1", "@progress shaders x 5 9", "@progress pipelines 1 2 3", ""] {
+            assert_eq!(both.line(other, 401.0), other);
+        }
+        let mut heard = Vec::new();
+        lines_of(&b"one\r\ntwo\n\xff three"[..], |line| {
+            heard.push(line.to_owned());
+            Ok(())
+        });
+        assert_eq!(heard, ["one", "two", "\u{fffd} three"]);
+    }
+
+    #[test]
+    fn a_missing_part_is_named() {
+        let at = Scratch::new("parts");
+        let here = at.0.join("native");
+        std::fs::create_dir_all(at.0.join("D3D12")).unwrap();
+        std::fs::create_dir_all(&here).unwrap();
+        assert!(parts(&here).is_err_and(|why| why.contains(LIBRARY)));
+        std::fs::write(here.join(LIBRARY), b"").unwrap();
+        std::fs::write(here.join(MAKER), b"").unwrap();
+        assert!(parts(&here).is_err_and(|why| why.contains("D3D12Core.dll")));
+        std::fs::write(at.0.join(RUNTIME), b"").unwrap();
+        assert!(parts(&here).is_ok_and(|p| p.runtime.is_file()));
+    }
+
+    /// The packed forms are made once for a game, a card and a version, and again when they came to harm; what fails leaves nothing behind that counts.
+    #[test]
+    fn packed_forms_are_made_once() {
+        let at = Scratch::new("packed");
+        let maker = |name: &str, text: &str| {
+            std::fs::write(at.0.join(name), text).unwrap();
+            at.0.join(name)
+        };
+        let (makes, fails) = (maker("makes.cmd", "@echo %3 %6 %7>\"%~2\"\r\n"), maker("fails.cmd", "@exit /b 1\r\n"));
+        let there = || std::fs::read_to_string(at.0.join(render::packed::FILE)).ok();
+        let make = |by: &Path, made_for| make_beside(&PACKED, by, Path::new("game"), &at.0, "nvidia-32", made_for);
+        assert!(make(&fails, "game nvidia-32 3 1").is_err() && there().is_none());
+        make(&makes, "game nvidia-32 3 1").unwrap();
+        assert!(there().is_some_and(|said| said.trim() == "--packed --card nvidia-32"));
+        make(&fails, "game nvidia-32 3 1").expect("they are there");
+        assert!(make(&fails, "game nvidia-32 4 1").is_err() && make(&fails, "game nvidia-32 3 2").is_err());
+        std::fs::write(at.0.join("render.packed.pack.damaged"), b"").unwrap();
+        assert!(make(&fails, "game nvidia-32 3 1").is_err());
+        make(&makes, "game nvidia-32 3 1").unwrap();
+        make(&fails, "game nvidia-32 3 1").expect("and the word is gone");
+    }
+
+    #[test]
+    fn a_pack_counts_only_whole_and_for_this_game_and_card() {
+        let at = Scratch::new("pack");
+        assert!(!pack_is_there(&at.0, "game nvidia-32 1"));
+        std::fs::write(at.0.join(PACK), b"12345").unwrap();
+        assert!(!pack_is_there(&at.0, "game nvidia-32 1"), "without a note nobody knows what it is for");
+        std::fs::write(note(&at.0), "game nvidia-32 1 5").unwrap();
+        assert!(pack_is_there(&at.0, "game nvidia-32 1") && !pack_is_there(&at.0, "game amd-64-later 1") && !pack_is_there(&at.0, "game nvidia-32 2"));
+        std::fs::write(at.0.join(PACK), b"123").unwrap();
+        assert!(!pack_is_there(&at.0, "game nvidia-32 1"), "cut short");
+        std::fs::write(at.0.join(PACK), b"12345").unwrap();
+        std::fs::write(at.0.join("render.pack.damaged"), b"").unwrap();
+        assert!(!pack_is_there(&at.0, "game nvidia-32 1"));
+    }
+
+    /// The pack of the version before is gone on from: if it is whole, for this game and card, and has all its number had for the card.
+    #[test]
+    fn a_new_number_takes_what_the_pack_of_the_one_before_has() {
+        const OF_THE_PACK: &str = include_str!("../../../pack/crates/lnx-native-pack/src/lib.rs");
+        assert!(OF_THE_PACK.contains(&format!("({PACK_IS}, ")), "`CHANGED` of the pack says which programs number {PACK_IS} changed (`|_| true`: all)");
+        let at = Scratch::new("earlier");
+        let there = |noted: &str| {
+            std::fs::write(at.0.join(PACK), b"12345").unwrap();
+            std::fs::write(note(&at.0), format!("{noted} 5")).unwrap();
+        };
+        let since = |kind: &str, without: &str| earlier(&at.0, "game", kind, without);
+        assert_eq!(since("nvidia-32", ""), None, "none is there");
+        there(&made_for("game", "nvidia-32", PACK_IS - 1, ""));
+        assert_eq!(since("nvidia-32", ""), Some(PACK_IS - 1));
+        assert_eq!([since("nvidia-32-without-rays", ""), since("intel-32", ""), since("nvidia-32", "-quads"), earlier(&at.0, "another", "nvidia-32", "")], [None; 4]);
+        std::fs::write(at.0.join("render.pack.damaged"), b"").unwrap();
+        assert_eq!(since("nvidia-32", ""), None, "it came to harm");
+        std::fs::remove_file(at.0.join("render.pack.damaged")).unwrap();
+        std::fs::write(at.0.join(PACK), b"1234").unwrap();
+        assert_eq!(since("nvidia-32", ""), None, "cut short");
+        for later in [PACK_IS, PACK_IS + 1] {
+            there(&format!("game nvidia-32 {later}"));
+            assert_eq!(since("nvidia-32", ""), None, "{later}");
+        }
+        // A number 5 these cards had with our program of the fog in it is not the one of today, and neither is it gone on from; a number 4 is.
+        there("game amd-64-later 5");
+        assert!(!pack_is_there(&at.0, &made_for("game", "amd-64-later", 5, "")) && pack_is_there(&at.0, "game amd-64-later 5"));
+        assert_eq!(since("amd-64-later", ""), None);
+        there("game amd-64-later 4");
+        assert_eq!(since("amd-64-later", ""), Some(4));
+        // The number 5 these cards have had since is: only what later numbers changed is made anew.
+        there("game amd-64-later 5.1");
+        assert_eq!(since("amd-64-later", ""), Some(5));
+        // Without what number 3 had for these cards last, more than number 4 is new.
+        there("game amd-64-rdna2 3");
+        assert_eq!(since("amd-64-rdna2", ""), None);
+        there("game amd-64-rdna2 3.1");
+        assert_eq!(since("amd-64-rdna2", ""), Some(3));
+        // How `make-pack` is told, and that the pack it went on from is the new one's behind it.
+        let maker = |name: &str, text: &str| {
+            std::fs::write(at.0.join(name), text).unwrap();
+            at.0.join(name)
+        };
+        let (makes, fails) = (maker("makes.cmd", "@echo %1 %3 %4 >\"%~6\"\r\n"), maker("fails.cmd", "@exit /b 1\r\n"));
+        let make = |by: &Path| make_pack(by, Path::new("game"), &at.0, ["amd-64-rdna2", "", "game amd-64-rdna2 4"], Some(3), &at.0.join("times"), false);
+        assert!(make(&fails).is_err());
+        assert_eq!(since("amd-64-rdna2", ""), Some(3), "what is there stays until the new one is whole");
+        make(&makes).unwrap();
+        assert_eq!(std::fs::read_to_string(at.0.join(PACK)).unwrap().trim(), "--before --since 3");
+        assert!(pack_is_there(&at.0, "game amd-64-rdna2 4") && !at.0.join("times").exists());
+    }
+
+    /// A switch of the converter's makes another pack, for the cards it is for alone; without one everybody's note is what it was.
+    #[test]
+    fn a_switch_has_the_pack_made_again_for_its_own_cards() {
+        let all = |value: &'static str| move |_: &str| Some(value.to_owned());
+        for (kind, off) in [("nvidia-32", "-rows-ends-hits-cables"), ("nvidia-32-without-rays", "-rows-ends-hits-cables"), ("other-32", "-cables")] {
+            assert_eq!((without(kind, all("0")).as_str(), again(6, kind), again(3, kind)), (off, ".1", ""), "{kind}");
+        }
+        // Another number for the kinds of card whose packs changed alone.
+        let cards = ["amd-64-rdna2", "amd-64-later-without-rays", "amd-64-rdna3", "intel-32"];
+        assert_eq!([3, 4, 5].map(|number| cards.map(|kind| again(number, kind))), [[".1", ".1", "", ""], [""; 4], ["", ".1", "", ""]]);
+        for (cards, name, short) in SPARED {
+            let kind = format!("{cards}-32");
+            assert_eq!(without(&kind, |asked| (asked == *name).then(|| " 0 ".to_owned())), *short);
+            assert!(without(&kind, |_| None).is_empty() && without(&kind, all("1")).is_empty());
+            assert!(include_str!("../../../pack/crates/lnx-native-shader/src/lib.rs").contains(&format!("\"{name}\"")), "{name} is no switch of the converter's");
+        }
+    }
+
+    /// A pack from when number 6 was in the making is not gone on from, on any card. The finished one of number 6 is, and one of number 5, on every card.
+    #[test]
+    fn a_pack_from_when_its_number_was_in_the_making_is_made_again() {
+        let at = Scratch::new("making");
+        std::fs::write(at.0.join(PACK), b"a pack").unwrap();
+        let is = |kind: &str, number: &str| {
+            std::fs::write(note(&at.0), format!("1.0 {kind} {number} 6")).unwrap();
+            (pack_is_there(&at.0, &made_for("1.0", kind, PACK_IS, "")), earlier(&at.0, "1.0", kind, ""))
+        };
+        assert_eq!(["intel-32", "nvidia-32", "amd-64-later"].map(|kind| is(kind, "7")), [(true, None); 3]);
+        for kind in ["intel-32", "intel-32-without-rays"] {
+            assert_eq!([is(kind, "6"), is(kind, "6.1"), is(kind, "6.2")], [(false, None), (false, None), (false, Some(6))], "{kind}");
+            assert_eq!(is(kind, "5"), (false, Some(5)), "{kind}");
+        }
+        for kind in ["nvidia-32", "nvidia-32-without-rays", "other-32", "amd-64-rdna2", "amd-64-rdna3", "amd-64-later"] {
+            let five = format!("5{}", again(5, kind));
+            assert_eq!([is(kind, "6"), is(kind, "6.1"), is(kind, &five)], [(false, None), (false, Some(6)), (false, Some(5))], "{kind}");
+        }
+    }
+
+    #[test]
+    fn what_another_version_began_is_not_gone_on_with() {
+        let at = Scratch::new("begun");
+        let ours = format!("{}.work", unfinished(""));
+        let without_one = format!("{}.work", unfinished("-quads"));
+        for folder in ["render.pack.part.work", "render.pack.part1.work", &without_one, &ours, "D3D12"] {
+            std::fs::create_dir_all(at.0.join(folder)).unwrap();
+            std::fs::write(at.0.join(folder).join("programs-nvidia-32"), b"1").unwrap();
+        }
+        for file in ["render.pack.part", PACK, "render.pack.from"] {
+            std::fs::write(at.0.join(file), b"1").unwrap();
+        }
+        forget_older_work(&at.0, "");
+        let mut left: Vec<String> = std::fs::read_dir(&at.0).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        left.sort();
+        let mut kept = ["D3D12".to_owned(), PACK.to_owned(), "render.pack.from".to_owned(), ours];
+        kept.sort();
+        assert_eq!(left, kept);
+    }
+
+    #[test]
+    fn two_games_do_not_play_with_the_same_saves() {
+        let at = Scratch::new("playing");
+        assert!(!somebody_plays(&at.0));
+        let playing = at.0.join("playing");
+        // As this engine holds it, and as the other one does: that one lets others of its kind in.
+        for share in [0, 3] {
+            let held = std::fs::File::options().write(true).create(true).truncate(false).share_mode(share).open(&playing).unwrap();
+            assert!(somebody_plays(&at.0), "share mode {share}");
+            drop(held);
+            assert!(!somebody_plays(&at.0), "a file that is only left over");
+        }
+    }
+
+    #[test]
+    fn a_game_that_never_began_leaves_it_to_the_other_engine() {
+        use std::os::windows::process::ExitStatusExt as _;
+        let [well, badly] = [0, 1].map(ExitStatus::from_raw);
+        assert_eq!(outcome(well, ""), Ok(0));
+        assert_eq!(outcome(badly, &format!("INFO {BEGINS}\nERROR the game ends here: the card was lost")), Ok(1));
+        assert_eq!(outcome(badly, "ERROR the game cannot start: no card.\n"), Err("no card.".into()));
+        assert!(outcome(badly, "").is_err_and(|why| why.contains("before it began")));
+    }
+
+    /// What the runtime writes as it ends a program at once is kept; the log's lines and a crash's report are not.
+    #[test]
+    fn the_last_words_are_those_that_are_nowhere_else() {
+        let words = Mutex::new(Vec::new());
+        let said = "2026-12-28T10:00:00.000000Z  INFO x: all is well\n\u{1b}[2m2026-12-28T10:00:00.000000Z\u{1b}[0m  INFO x: in colours\n\
+                    mandy: unhandled exception 0xc0000005 at a.exe+0x1\n  rax 0x0\n\nconsole        a model\n\
+                    title          0, storage C:\\Users\\somebody\\data/storage (1 MB)\nexe            game.exe 1 bytes\nmemory allocation of 1048576 bytes failed\n";
+        last_words_of(said.as_bytes(), &words);
+        assert_eq!(*words.lock().unwrap(), ["memory allocation of 1048576 bytes failed"]);
+        let many: String = (0..9).map(|n| format!("{n}{}\n", "é".repeat(400))).collect();
+        last_words_of(many.as_bytes(), &words);
+        let words = words.lock().unwrap();
+        assert_eq!((words.len(), words[0].chars().count()), (WORDS, LETTERS));
+        assert!(words[0].starts_with('5') && words[3].starts_with('8'), "the last ones");
+    }
+
+    #[test]
+    fn unpacked_textures_are_kept_only_where_there_is_plenty() {
+        assert_eq!([0, 40, 44, 60, 500].map(|gib| unpacked(gib * GIB)), [0, 0, 2, 10, 20]);
+        assert_eq!([8, 7, 10, 12].map(|gib| short_of_memory(gib * GIB)), [Some(8), Some(7), None, None]);
+    }
+
+    #[test]
+    fn without_a_list_of_pipelines_the_game_plays_all_the_same() {
+        let at = Scratch::new("list");
+        let (here, made) = (at.0.join("native"), at.0.join("made"));
+        std::fs::create_dir_all(&here).unwrap();
+        std::fs::create_dir_all(&made).unwrap();
+        std::fs::write(made.join("render.pipelines"), b"the one before").unwrap();
+        // None there, and one that is none: the list of before stays.
+        list(&here, &made);
+        std::fs::write(at.0.join("pipeline-recipes.bin"), b"no such list").unwrap();
+        list(&here, &made);
+        assert_eq!(std::fs::read(made.join("render.pipelines")).unwrap(), b"the one before");
+    }
+
+    #[test]
+    fn mandys_settings_are_only_read() {
+        let at = Scratch::new("settings");
+        let text = "resolution = 3840x1080\nmemory_warning = off\n";
+        std::fs::write(at.0.join("settings.ini"), text).unwrap();
+        settings(&at.0);
+        assert_eq!(lnx_native_pc::settings::lacking(&at.0), ["memory_warning = off"]);
+        assert_eq!(std::fs::read_to_string(at.0.join("settings.ini")).unwrap(), text);
+        assert_eq!(std::fs::read_dir(&at.0).unwrap().count(), 1, "no copy of them is made");
+    }
+}

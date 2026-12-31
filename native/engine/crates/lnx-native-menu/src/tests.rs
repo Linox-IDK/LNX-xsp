@@ -1,0 +1,682 @@
+//! What a player does in the menu, and what comes of it: with this engine ([`Heard`] writes down what it is told) and in the player's files.
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use lnx_core::i18n;
+use lnx_game::settings::SETTINGS;
+use lnx_menu::settings::{Control, Entry, Live, Tone};
+
+use crate::does::{Does, Pad};
+use crate::files::Folder;
+use crate::menu::not_yet;
+use crate::rows::{Item, Own};
+use crate::usual::{CONTROLS, FOLDS, STARTS};
+use crate::{Act, Engine, Functions, Menu, Mouse, Painter};
+
+/// The language is the program's: one test at a time has it.
+static ONE: Mutex<()> = Mutex::new(());
+
+pub(crate) fn one() -> MutexGuard<'static, ()> {
+    ONE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// An engine that takes everything and writes it down.
+#[derive(Clone, Default)]
+pub(crate) struct Heard(Arc<Mutex<Vec<String>>>, /* a processor of one part */ bool);
+
+impl Heard {
+    fn write(&self, what: String) {
+        self.0.lock().unwrap().push(what);
+    }
+
+    pub(crate) fn take(&self) -> Vec<String> {
+        std::mem::take(&mut *self.0.lock().unwrap())
+    }
+}
+
+impl Engine for Heard {
+    fn give(&self, key: &str, value: &str) -> Result<(), String> {
+        self.write(format!("{key} = {value}"));
+        Ok(())
+    }
+
+    fn own(&self, key: &str) -> Option<f64> {
+        (key == "water_quality").then_some(1.0)
+    }
+
+    fn fixed(&self, key: &str) -> Option<(String, &'static str)> {
+        (key == "reflex").then(|| ("boost".into(), "LNX_NATIVE_REFLEX"))
+    }
+
+    fn row(&self, key: &str, value: &str) -> bool {
+        self.write(format!("row {key} = {value}"));
+        true
+    }
+
+    fn not_here(&self, key: &str) -> Option<&'static str> {
+        (self.1 && key == "cores").then_some("one part")
+    }
+
+    fn pad(&self, what: Pad, value: &str) -> bool {
+        self.write(format!("pad {what:?} = {value}"));
+        true
+    }
+
+    fn controls(&self, whole: &str) -> Result<(), String> {
+        self.write(format!("controls {whole}"));
+        Ok(())
+    }
+
+    fn prompts(&self, value: &str) -> Result<(), String> {
+        self.write(format!("prompts = {value}"));
+        Ok(())
+    }
+
+    fn functions(&self, _keys: Functions) {}
+
+    fn restart(&self, small: bool) {
+        self.write(format!("restart {small}"));
+    }
+
+    fn runs(&self, key: &str) -> Option<String> {
+        (key == "upscaler").then(|| "it runs".to_owned())
+    }
+
+    fn mine(&self, key: &str) -> Option<crate::Mine> {
+        Some(crate::Mine { pick: None, usual: if key == "lens_flare" { "on".into() } else { String::new() } })
+    }
+
+    fn choose_mine(&self, key: &str, pick: Option<usize>) -> Result<(), String> {
+        self.write(format!("mine {key} = {pick:?}"));
+        Ok(())
+    }
+
+    fn before(&self, on: bool) {
+        self.write(format!("before {on}"));
+    }
+
+    fn size(&self, of: f32) {
+        self.write(format!("size {of}"));
+    }
+
+    fn large_card(&self) -> bool {
+        true
+    }
+
+    fn screen(&self) -> Option<(u32, u32)> {
+        Some((2560, 1440))
+    }
+
+    fn has_dlss(&self) -> bool {
+        true
+    }
+
+    fn small_console(&self) -> bool {
+        false
+    }
+}
+
+fn menu(at: &Folder, settings: &str) -> (Menu, Heard) {
+    std::fs::write(at.0.join("settings.ini"), settings).unwrap();
+    let heard = Heard::default();
+    let mut menu = Menu::new(&at.0, at.0.join("controls.ini"), Box::new(heard.clone()));
+    heard.take();
+    menu.open();
+    (menu, heard)
+}
+
+/// What the player's three files say, all of it.
+fn files(at: &Folder) -> [String; 3] {
+    ["settings.ini", "menu_style.ini", "controls.ini"].map(|name| std::fs::read_to_string(at.0.join(name)).unwrap_or_default())
+}
+
+/// What a key changed while playing (`[`, `]`, F8) is in the player's file, the engine is told it with the rest, and every other line stays.
+#[test]
+fn a_line_a_key_changed_is_kept_in_the_players_file() {
+    let _one = one();
+    let at = Folder::new("line");
+    std::fs::write(at.0.join("controls.ini"), "; mine\nprofile = classic\nsensitivity = 1.00\njump = B ; hits\n").unwrap();
+    let (mut menu, heard) = menu(&at, "");
+    menu.close();
+    menu.choose_line("sensitivity", "1.150");
+    // (The player edits it meanwhile.)
+    std::fs::write(at.0.join("controls.ini"), files(&at)[2].replace("; mine\n", "; mine\nlt_strength = 55\n")).unwrap();
+    menu.choose_line("vehicle_auto_center", "off");
+    assert_eq!(files(&at)[2], "; mine\nlt_strength = 55\nprofile = classic\nsensitivity = 1.150\njump = B ; hits\nvehicle_auto_center = off\n");
+    let told = heard.take().into_iter().filter(|said| said.starts_with("controls ")).last().expect("the keys are told");
+    assert!(told.contains("sensitivity = 1.15\n") && told.contains("vehicle_auto_center = off\n"), "{told}");
+}
+
+/// Every row there is, on whichever page.
+fn every_row(menu: &mut Menu) -> Vec<Item> {
+    menu.place.open = (0..FOLDS.len()).collect();
+    menu.tabs().iter().flat_map(|tab| tab.rows()).collect()
+}
+
+/// The cursor on a row.
+fn go(menu: &mut Menu, item: Item) {
+    let tabs = menu.tabs();
+    menu.place.row.resize(tabs.len(), 0);
+    let (tab, row) = tabs.iter().enumerate().find_map(|(t, tab)| Some((t, tab.rows().iter().position(|r| *r == item)?))).unwrap();
+    (menu.place.tab, menu.place.row[tab]) = (tab, row);
+}
+
+/// The entry of the view a row is.
+fn entry(menu: &Menu) -> lnx_menu::settings::Setting {
+    let view = menu.view(Live::default(), None);
+    match &view.entries[view.selected.unwrap()] {
+        Entry::Setting(setting) => setting.clone(),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Every value of a row that is not grey is heard of by this engine, or written where the next start reads it; and the player's files have it. What the
+/// engine heard is what the next start begins with, whatever else its own file says: nothing changed in the menu is undone.
+#[test]
+fn no_live_row_is_without_effect() {
+    let _one = one();
+    let at = Folder::new("live");
+    let (mut menu, heard) = menu(&at, "frame_rate = 60\n");
+    let (mut rows, mut values, mut kept) = (0, 0, 0);
+    for item in every_row(&mut menu) {
+        if !item.is_there() || menu.fixed(item).is_some() || matches!(item, Item::Fold(_)) {
+            continue;
+        }
+        rows += 1;
+        let Some(c) = menu.choices(item) else { continue };
+        for to in (0..c.list.len()).chain([0]) {
+            let (raw, now) = (c.list[to].raw, menu.choices(item).unwrap().at);
+            if !menu.has(item, raw) || now == to {
+                continue;
+            }
+            let before = files(&at);
+            menu.set_to(item, to);
+            let what = format!("{item:?} -> {}", c.list[to].name);
+            assert_eq!(menu.choices(item).unwrap().at, to, "{what}: the row does not have it");
+            assert_ne!(files(&at), before, "{what}: no file has it");
+            let said = heard.take();
+            let read_later = matches!(item.does(), Does::Variable(..)) || matches!(item, Item::Own(Own::Console | Own::See | Own::MenuOpacity)) || matches!(item, Item::Opt(o) if SETTINGS[o].key == "language");
+            assert!(!said.is_empty() || read_later, "{what}: nobody hears of it");
+            let [settings, style, _] = files(&at);
+            let next = crate::given(&settings, &style, Some((2560, 1440)), crate::Asked::default());
+            for (key, value) in said.iter().filter_map(|said| said.split_once(" = ")) {
+                if let Some((_, given)) = next.iter().rev().find(|(of, _)| *of == key) {
+                    assert_eq!(*given, value, "{what}: {key} at the next start");
+                    kept += 1;
+                }
+            }
+            values += 1;
+        }
+    }
+    assert!(rows > 180 && values > 1000 && kept > 600, "{rows} rows, {values} values, {kept} of them settings");
+}
+
+/// The rows only this engine has are on their pages, with the values `rows.rs` takes, the first its own.
+#[test]
+fn the_rows_of_this_engine_alone_are_in_the_menu() {
+    let _one = one();
+    let at = Folder::new("own-rows");
+    let (mut menu, heard) = menu(&at, "");
+    i18n::set_language(Some("en"));
+    let shown = every_row(&mut menu);
+    let want: [(&str, &[&str]); 4] = [("cores", &["free", "ccd"]), ("fog_filter", &["0", "1"]), ("water_filter", &["0", "1"]), ("path_tracing", &["off", "lite", "full"])];
+    for (key, values) in want {
+        let i = STARTS.iter().position(|s| s.key == key).unwrap();
+        let item = Item::Start(i);
+        assert_eq!(shown.iter().filter(|row| **row == item).count(), 1, "{key}");
+        assert_eq!(STARTS[i].values.iter().map(|(value, _)| *value).collect::<Vec<_>>(), values, "{key}");
+        assert!(matches!(item.does(), Does::Row(row) if row == key), "{key}");
+        menu.set_raw(item, 1);
+        assert_eq!(heard.take(), [format!("row {key} = {}", values[1])]);
+        menu.set_raw(item, 0);
+        assert_eq!(heard.take(), [format!("row {key} = {}", values[0])]);
+    }
+}
+
+/// The row of the speed limiter is on the page of the controls, off by itself, counts at once and is said again at the next start.
+#[test]
+fn the_speed_limiter_has_its_row() {
+    let _one = one();
+    let at = Folder::new("speed-limiter");
+    let (mut menu, heard) = menu(&at, "");
+    let i = STARTS.iter().position(|s| s.key == "ds_speed_limiter").unwrap();
+    let item = Item::Start(i);
+    assert_eq!(every_row(&mut menu).iter().filter(|row| **row == item).count(), 1);
+    assert_eq!((STARTS[i].values[0].0, menu.start_value(i).0), ("0", 0));
+    heard.take();
+    menu.set_raw(item, 1);
+    assert_eq!(heard.take(), ["pad Number(\"ds_speed_limiter\") = 1"]);
+    let again = Heard::default();
+    let _menu = Menu::new(&at.0, at.0.join("controls.ini"), Box::new(again.clone()));
+    assert!(again.take().contains(&"pad Number(\"ds_speed_limiter\") = 1".to_owned()));
+}
+
+/// The rows of a Steam Controller are on the page of the controls, count at once, and are said again at the next start from the menu's file.
+#[test]
+fn a_steam_controller_has_its_rows() {
+    let _one = one();
+    let at = Folder::new("steam-controller");
+    let (mut menu, heard) = menu(&at, "");
+    let shown = every_row(&mut menu);
+    for (key, usual, other) in [("sc_haptics", "1", "0"), ("sc_gyro", "0", "1.5")] {
+        let i = STARTS.iter().position(|s| s.key == key).unwrap();
+        let item = Item::Start(i);
+        assert_eq!(shown.iter().filter(|row| **row == item).count(), 1, "{key}");
+        assert!(item.is_there(), "{key}");
+        assert_eq!(STARTS[i].values[0].0, usual, "{key}");
+        heard.take();
+        menu.set_raw(item, STARTS[i].values.iter().position(|(value, _)| *value == other).unwrap());
+        assert_eq!(heard.take(), [format!("pad Number(\"{key}\") = {other}")]);
+        let again = Heard::default();
+        let _menu = Menu::new(&at.0, at.0.join("controls.ini"), Box::new(again.clone()));
+        assert!(again.take().contains(&format!("pad Number(\"{key}\") = {other}")), "{key}");
+    }
+}
+
+/// On a processor of one part the row of the cores is grey, says why, and takes nothing.
+#[test]
+fn a_row_with_nothing_to_choose_here_says_why() {
+    let _one = one();
+    let at = Folder::new("not-here");
+    let heard = Heard(Arc::default(), true);
+    let mut menu = Menu::new(&at.0, at.0.join("controls.ini"), Box::new(heard.clone()));
+    menu.open();
+    heard.take();
+    i18n::set_language(Some("en"));
+    let item = Item::Start(STARTS.iter().position(|s| s.key == "cores").unwrap());
+    every_row(&mut menu);
+    go(&mut menu, item);
+    let why = i18n::lookup("look.native.not_here.cores").unwrap().to_owned();
+    let row = entry(&menu);
+    assert_eq!((row.under, row.control, row.idle), (Some((why.clone(), Tone::Info)), Control::Info, true));
+    let before = files(&at);
+    for act in [Act::Confirm, Act::Right, Act::Left, Act::Reset] {
+        menu.act(act);
+        assert!(menu.place.choosing.is_none(), "{act:?}");
+    }
+    menu.set_to(item, 1);
+    assert_eq!((files(&at), heard.take(), menu.place.note.clone()), (before, Vec::new(), Some(why)));
+}
+
+/// No row is there that this engine has nothing for: not one is grey with "not yet" under it, and what the engine lacks has none.
+#[test]
+fn no_row_is_there_that_does_nothing() {
+    let _one = one();
+    let at = Folder::new("grey");
+    let (mut menu, _) = menu(&at, "memory_warning = off\n");
+    let rows = every_row(&mut menu);
+    for &item in &rows {
+        assert!(item.is_there() || matches!(item, Item::Fold(_)), "{item:?}");
+        go(&mut menu, item);
+        assert!(entry(&menu).under.is_none_or(|(text, _)| text != not_yet()), "{item:?}");
+    }
+    assert!(!rows.contains(&Item::Opt(Menu::option("memory_warning").unwrap())));
+    // (The usual engine's choice stays in the player's file.)
+    assert!(files(&at)[0].contains("memory_warning = off"));
+}
+
+#[test]
+fn a_change_goes_to_this_engine_in_its_words_and_into_the_file_in_mandys() {
+    let _one = one();
+    let at = Folder::new("words");
+    let (mut menu, heard) = menu(&at, "; mine\n[picture]\nupscaler_mode = performance\n");
+    i18n::set_language(Some("en"));
+    let option = |key: &str| Item::Opt(Menu::option(key).unwrap());
+    let start = |key: &str| Item::Start(STARTS.iter().position(|s| s.key == key).unwrap());
+    let pick = |menu: &mut Menu, item: Item, name: &str| {
+        let to = menu.choices(item).unwrap().list.iter().position(|c| c.name == name).unwrap_or_else(|| panic!("{name}: {:?}", menu.choices(item).unwrap().list));
+        menu.set_to(item, to);
+    };
+    pick(&mut menu, option("no_vignette"), "On");
+    assert_eq!(heard.take(), ["vignette = off", "dark_edges = off", "aim_vignette = off"]);
+    // Back at its default is what the usual engine has then, not what this one has by itself.
+    pick(&mut menu, option("upscaler_mode"), "Quality");
+    assert_eq!(heard.take(), ["upscaler_mode = quality"]);
+    pick(&mut menu, start("dlss_preset"), "M");
+    pick(&mut menu, start("ds_speaker"), "Off");
+    assert_eq!(heard.take(), ["dlss_preset = m", "pad Number(\"ds_speaker\") = 0"]);
+    let [settings, style, _] = files(&at);
+    assert_eq!(settings, "; mine\n[picture]\nupscaler_mode = default\nno_vignette = on\n");
+    assert_eq!(style, "dlss_preset = M\nds_speaker = 0\n");
+}
+
+/// By itself the sharpness of textures goes by DLSS' model, so the row says Auto, and each of its three values can be chosen and stays.
+#[test]
+fn textures_in_full_can_be_chosen_with_any_model() {
+    let _one = one();
+    let at = Folder::new("sharpness");
+    let (mut menu, heard) = menu(&at, "");
+    i18n::set_language(Some("en"));
+    let row = Item::Opt(Menu::option("texture_sharpness").unwrap());
+    let there = menu.choices(row).unwrap();
+    assert_eq!((there.list.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), there.at, there.default), (vec!["Auto", "Off", "Soft", "Full"], 0, Some(0)));
+    for (to, kept, told) in [(3, "full", "off"), (2, "soft", "auto-soft"), (1, "off", "0"), (3, "full", "off"), (0, "default", "default")] {
+        menu.set_to(row, to);
+        assert_eq!(files(&at)[0].trim_end().rsplit('\n').next(), Some(format!("texture_sharpness = {kept}").as_str()));
+        assert_eq!(heard.take(), [format!("mip_bias = {told}")]);
+        assert_eq!(menu.choices(row).unwrap().at, to);
+    }
+}
+
+#[test]
+fn what_waits_for_the_next_start_says_so_until_it_is_taken_back() {
+    let _one = one();
+    let at = Folder::new("waits");
+    let (mut menu, _) = menu(&at, "");
+    i18n::set_language(Some("en"));
+    let size = Item::Opt(Menu::option("resolution").unwrap());
+    go(&mut menu, size);
+    assert_eq!(menu.choices(size).unwrap().shown(), "2560 \u{d7} 1440", "the screen's own");
+    menu.act(Act::Right);
+    let row = entry(&menu);
+    assert_eq!(row.under.as_ref().map(|u| u.1), Some(Tone::Warn), "{:?}", row.under);
+    assert!(row.under.unwrap().0.contains("2560 \u{d7} 1440") && row.changed);
+    assert_eq!(menu.all_waiting(), 1);
+    menu.act(Act::Reset);
+    assert_eq!((menu.all_waiting(), entry(&menu).changed), (0, false));
+}
+
+#[test]
+fn a_variable_goes_before_the_menu() {
+    let _one = one();
+    let at = Folder::new("fixed");
+    let (mut menu, heard) = menu(&at, "");
+    let item = Item::Opt(Menu::option("reflex").unwrap());
+    go(&mut menu, item);
+    let row = entry(&menu);
+    assert_eq!((row.shown.as_str(), row.control), ("boost", Control::Info));
+    menu.act(Act::Right);
+    assert!(heard.take().is_empty() && menu.place.note.as_ref().unwrap().contains("LNX_NATIVE_REFLEX"));
+}
+
+/// The player's keyboard is another one, from the start or while they play: the engine has the keys of it at once, and the file is as it was.
+#[test]
+fn the_engine_hears_of_the_keys_of_another_keyboard() {
+    let _one = one();
+    let at = Folder::new("keyboards");
+    std::fs::write(at.0.join("controls.ini"), "profile = classic\n").unwrap();
+    let (mut menu, heard) = menu(&at, "");
+    heard.take();
+    menu.has_letters(*b"QBCDEFGHIJKLMNOPARSTUVZXYW");
+    let told = heard.take();
+    let [whole] = &told[..] else { panic!("once: {told:?}") };
+    for line in ["move_up = Z", "move_left = Q", "cover = A, Mouse3", "aim_key = W"] {
+        assert!(whole.lines().any(|l| l == line), "{line}: {whole}");
+    }
+    menu.has_letters(*b"QBCDEFGHIJKLMNOPARSTUVZXYW");
+    assert!(heard.take().is_empty(), "the same one says nothing");
+    let row = CONTROLS.iter().position(|m| m.key == "move_up").unwrap();
+    assert_eq!(menu.key_text(row), "Z");
+    // Either click is a key like another one while a key is waited for.
+    menu.place.rebind = Some(CONTROLS.iter().position(|m| m.key == "jump").unwrap());
+    menu.key(1);
+    let told = heard.take().concat();
+    assert!(told.contains("jump = Mouse1\n") && told.contains("move_up = Z\n"), "{told}");
+    assert_eq!(menu.key_text(CONTROLS.iter().position(|m| m.key == "shoot_key").unwrap()), "X");
+}
+
+#[test]
+fn a_key_is_bound_by_pressing_it() {
+    let _one = one();
+    let at = Folder::new("key");
+    let (mut menu, heard) = menu(&at, "");
+    i18n::set_language(Some("en"));
+    let control = |key: &str| Item::Bind(CONTROLS.iter().position(|m| m.key == key).unwrap());
+    every_row(&mut menu);
+    go(&mut menu, control("horn"));
+    menu.act(Act::Confirm);
+    assert!(menu.waits_for_key());
+    menu.key(b'N');
+    assert!(!menu.waits_for_key() && entry(&menu).shown == "N", "{:?}", menu.place.note);
+    assert!(heard.take().concat().contains("\nhorn = N\n"));
+    // Escape leaves it, Delete leaves none; and the program's own keys are function keys nobody else has.
+    for (vk, shown) in [(0x1B, "N"), (0x2E, "none")] {
+        menu.act(Act::Confirm);
+        menu.key(vk);
+        assert_eq!(entry(&menu).shown, shown);
+    }
+    go(&mut menu, control("menu_key"));
+    for (vk, shown) in [(0x2E, "F1"), (b'K', "F1"), (0x72, "F1"), (0x79, "F10")] {
+        menu.act(Act::Confirm);
+        menu.key(vk);
+        assert_eq!(entry(&menu).shown, shown, "{vk:#x}");
+    }
+    assert_eq!(menu.functions().menu, 0x79);
+}
+
+#[test]
+fn the_mouse_does_what_it_is_on() {
+    let _one = one();
+    let at = Folder::new("mouse");
+    let (mut menu, heard) = menu(&at, "");
+    i18n::set_language(Some("en"));
+    let mut painter = Painter::default();
+    let mut painted = |menu: &Menu| painter.menu(&menu.view(Live::default(), None), [2560, 1440], 1.0).unwrap().laid;
+    let middle = |r: &lnx_menu::style::Rect| ((r.x0 + r.x1) / 2.0, (r.y0 + r.y1) / 2.0);
+    // The second page, by its name; then its first slider or gauge, dragged to its end.
+    let laid = painted(&menu);
+    let (x, y) = middle(&laid.tabs[1]);
+    assert!(menu.mouse(Mouse::Click, &laid, x, y));
+    assert_eq!(menu.place.tab, 1);
+    let laid = painted(&menu);
+    let (row, value, r) = laid.choices[0];
+    let (x, y) = middle(&r);
+    menu.mouse(Mouse::Click, &laid, x, y);
+    assert!(!heard.take().is_empty(), "entry {row}, value {value}");
+    // The way out.
+    let laid = painted(&menu);
+    let (x, y) = middle(&laid.close.unwrap());
+    menu.mouse(Mouse::Click, &laid, x, y);
+    assert!(!menu.is_open());
+}
+
+#[test]
+fn a_page_goes_back_to_its_defaults_and_the_rest_stays() {
+    let _one = one();
+    let at = Folder::new("page");
+    let (mut menu, heard) = menu(&at, "upscaler_mode = performance\nframe_generation = 2x\ncolor_cine = 0.5\nwater_quality = high\n");
+    menu.act(Act::ResetPage);
+    assert!(menu.view(Live::default(), None).buttons.len() == 2 && heard.take().is_empty());
+    menu.act(Act::Back);
+    assert!(menu.is_open() && heard.take().is_empty());
+    menu.act(Act::ResetPage);
+    menu.act(Act::Confirm);
+    let said = heard.take();
+    assert!(said.contains(&"upscaler_mode = quality".to_owned()) && said.contains(&"frame_generation = off".to_owned()), "{said:?}");
+    let [settings, ..] = files(&at);
+    assert!(settings.contains("color_cine = 0.5") && settings.contains("water_quality = high") && settings.contains("upscaler_mode = default"), "{settings}");
+}
+
+/// The words are the usual engine's: every one a row needs is in the catalogue, in every language.
+#[test]
+fn every_row_has_its_words_in_every_language() {
+    let _one = one();
+    let at = Folder::new("languages");
+    let (mut menu, _) = menu(&at, "");
+    let rows = every_row(&mut menu);
+    for (tag, _) in i18n::languages() {
+        i18n::set_language(Some(tag));
+        for &item in &rows {
+            go(&mut menu, item);
+            let view = menu.view(Live::default(), None);
+            let detail = view.detail.unwrap();
+            for text in [&detail.title, &detail.text].into_iter().chain(detail.status.iter().map(|s| &s.0)).chain(detail.facts.iter().map(|f| &f.0)) {
+                let key = ["look.", "setting.", "menu.", "controls."].iter().any(|start| text.starts_with(start) && !text.contains(' '));
+                assert!(!key && !text.is_empty(), "{tag}: {item:?}: {text}");
+            }
+        }
+    }
+    i18n::set_language(Some("en"));
+}
+
+#[test]
+fn the_performance_mode_gives_back_what_was_there() {
+    let _one = one();
+    let at = Folder::new("fast");
+    let (mut menu, heard) = menu(&at, "upscaler_mode = quality\n");
+    let item = Item::Start(STARTS.iter().position(|s| s.key == "graphics_preset").unwrap());
+    menu.set_to(item, 1);
+    assert_eq!(heard.take(), ["upscaler_mode = ultra performance", "texture_detail = 2 levels down"]);
+    // The next start knows it is on, and what was there.
+    let mut menu = Menu::new(&at.0, at.0.join("controls.ini"), Box::new(heard.clone()));
+    menu.open();
+    assert_eq!(menu.choices(item).unwrap().at, 1);
+    heard.take();
+    menu.set_to(item, 0);
+    assert_eq!(heard.take(), ["upscaler_mode = quality", "texture_detail = full"]);
+    let [settings, style, _] = files(&at);
+    assert!(settings.contains("upscaler_mode = quality") && settings.contains("texture_detail = default"), "{settings}");
+    assert!(!style.contains("performance"), "{style}");
+}
+
+#[test]
+fn a_restart_is_asked_for_twice() {
+    let _one = one();
+    let at = Folder::new("restart");
+    let (mut menu, heard) = menu(&at, "");
+    go(&mut menu, Item::Own(Own::Restart));
+    menu.act(Act::Confirm);
+    menu.act(Act::Down);
+    menu.act(Act::Up);
+    menu.act(Act::Confirm);
+    assert!(heard.take().is_empty(), "the one before was forgotten");
+    menu.act(Act::Confirm);
+    assert_eq!(heard.take(), ["restart false"]);
+}
+
+/// An engine for testing performance mode with a pinned option.
+#[derive(Clone)]
+struct HeardWithPin(Arc<Mutex<Vec<String>>>, Arc<Mutex<bool>>);
+
+impl HeardWithPin {
+    fn new() -> Self {
+        Self(Arc::new(Mutex::new(Vec::new())), Arc::new(Mutex::new(false)))
+    }
+
+    fn set_pinned(&self, pinned: bool) {
+        *self.1.lock().unwrap() = pinned;
+    }
+
+    fn is_pinned(&self) -> bool {
+        *self.1.lock().unwrap()
+    }
+
+    fn write(&self, what: String) {
+        self.0.lock().unwrap().push(what);
+    }
+
+    fn take(&self) -> Vec<String> {
+        std::mem::take(&mut *self.0.lock().unwrap())
+    }
+}
+
+impl Engine for HeardWithPin {
+    fn give(&self, key: &str, value: &str) -> Result<(), String> {
+        self.write(format!("{key} = {value}"));
+        Ok(())
+    }
+
+    fn own(&self, _key: &str) -> Option<f64> {
+        None
+    }
+
+    fn fixed(&self, key: &str) -> Option<(String, &'static str)> {
+        (self.is_pinned() && key == "upscaler_mode").then(|| ("ultra performance".into(), "LNX_USUAL_UPSCALER_MODE"))
+    }
+
+    fn row(&self, key: &str, value: &str) -> bool {
+        self.write(format!("row {key} = {value}"));
+        true
+    }
+
+    fn not_here(&self, _key: &str) -> Option<&'static str> {
+        None
+    }
+
+    fn pad(&self, what: Pad, value: &str) -> bool {
+        self.write(format!("pad {what:?} = {value}"));
+        true
+    }
+
+    fn controls(&self, whole: &str) -> Result<(), String> {
+        self.write(format!("controls {whole}"));
+        Ok(())
+    }
+
+    fn prompts(&self, value: &str) -> Result<(), String> {
+        self.write(format!("prompts = {value}"));
+        Ok(())
+    }
+
+    fn functions(&self, _keys: Functions) {}
+
+    fn restart(&self, small: bool) {
+        self.write(format!("restart {small}"));
+    }
+
+    fn runs(&self, _key: &str) -> Option<String> {
+        None
+    }
+
+    fn before(&self, on: bool) {
+        self.write(format!("before {on}"));
+    }
+
+    fn size(&self, of: f32) {
+        self.write(format!("size {of}"));
+    }
+
+    fn large_card(&self) -> bool {
+        true
+    }
+
+    fn screen(&self) -> Option<(u32, u32)> {
+        Some((2560, 1440))
+    }
+
+    fn has_dlss(&self) -> bool {
+        true
+    }
+
+    fn small_console(&self) -> bool {
+        false
+    }
+}
+
+#[test]
+fn performance_mode_keeps_a_pinned_option_s_old_value_for_later() {
+    let _one = one();
+    let at = Folder::new("performance-pinned");
+    std::fs::write(at.0.join("settings.ini"), "upscaler_mode = quality\n").unwrap();
+    let heard = HeardWithPin::new();
+    let mut menu = Menu::new(&at.0, at.0.join("controls.ini"), Box::new(heard.clone()));
+    heard.take();
+    menu.open();
+
+    let item = Item::Start(STARTS.iter().position(|s| s.key == "graphics_preset").unwrap());
+
+    // Activate performance mode: upscaler_mode is backed up and set to ultra performance
+    menu.set_to(item, 1);
+    assert_eq!(heard.take(), ["upscaler_mode = ultra performance", "texture_detail = 2 levels down"]);
+    let [settings, style, _] = files(&at);
+    assert!(settings.contains("upscaler_mode = ultra performance"), "performance applied: {settings}");
+    assert!(style.contains("performance_preset_backup_upscaler_mode = quality"), "backup saved: {style}");
+
+    // Simulate that upscaler_mode becomes pinned by an environment variable
+    heard.set_pinned(true);
+
+    // Deactivate performance mode
+    heard.take();
+    menu.set_to(item, 0);
+    let said = heard.take();
+
+    // The pinned option is not applied: the pin says what runs
+    assert!(!said.contains(&"upscaler_mode = quality".to_owned()), "pinned option should not be applied: {said:?}");
+
+    // But its old value is written in settings.ini, so it is there once the pin is gone
+    let [settings, style, _] = files(&at);
+    assert!(settings.contains("upscaler_mode = quality"), "old value kept in settings.ini for after the pin: {settings}");
+    assert!(!settings.contains("upscaler_mode = ultra performance"), "the performance value does not stay: {settings}");
+
+    // The backup should be cleaned up
+    assert!(!style.contains("performance_preset_backup_upscaler_mode"), "backup removed: {style}");
+}
