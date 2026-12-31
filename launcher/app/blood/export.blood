@@ -175,3 +175,48 @@ pub fn export_export_settings(settings: [u8], bindings: [u8], mut out: [u8]) -> 
 pub fn export_added_settings(mine: [u8], shipped: [u8], new: [u8], mut out: [u8]) -> u64 {
     give(added_settings(text(mine), text(shipped), text(new)), mut out)
 }
+
+@export("lnx_parse_launch")
+pub fn export_parse_launch(of: [u8], mut out: [u8]) -> u64 {
+    give(parse_launch(text(of)), mut out)
+}
+
+@export("lnx_launch_line")
+pub fn export_launch_line(series_s: u64, size: [u8], wide: u64, intro: u64, mut out: [u8]) -> u64 {
+    give(launch_line(series_s != 0, text(size), wide != 0, intro != 0), mut out)
+}
+
+@export("lnx_arguments")
+pub fn export_arguments(script: [u8], series_s: u64, size: [u8], wide: u64, intro: u64, how: u64, has_safe: u64, mut out: [u8]) -> u64 {
+    give(arguments(text(script), series_s != 0, text(size), wide != 0, intro != 0, how, has_safe != 0), mut out)
+}
+
+@export("lnx_pipelines_left")
+pub fn export_pipelines_left(tail: [u8], mut out: [u8]) -> u64 {
+    give(pipelines_left(text(tail)), mut out)
+}
+
+@export("lnx_minutes_left")
+pub fn export_minutes_left(tail: [u8], mut out: [u8]) -> u64 {
+    give(minutes_left(text(tail)), mut out)
+}
+
+@export("lnx_shader_switches")
+pub fn export_shader_switches(env: [u8], mut out: [u8]) -> u64 {
+    give(shader_switches(text(env)), mut out)
+}
+
+@export("lnx_outlook")
+pub fn export_outlook(state: u64, env_old: u64, known: u64, before: [u8], now: [u8], mut out: [u8]) -> u64 {
+    give(outlook(state, env_old != 0, known != 0, text(before), text(now)), mut out)
+}
+
+@export("lnx_summary")
+pub fn export_summary(log: [u8], mut out: [u8]) -> u64 {
+    give(summary(text(log)), mut out)
+}
+
+@export("lnx_runtime_lines")
+pub fn export_runtime_lines(head: [u8], mut out: [u8]) -> u64 {
+    give(runtime_lines(text(head)), mut out)
+}

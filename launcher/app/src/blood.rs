@@ -6,6 +6,8 @@
 use crate::card::Family;
 use crate::docs::Switch;
 use crate::keys::{Action, Tune};
+use crate::log::Fact;
+use crate::play::{How, Launch, Shaders};
 use crate::model::Change;
 use crate::crash::Reason;
 use crate::pcinfo::Facts;
@@ -69,6 +71,15 @@ exports! {
     set_bindings: fn(*const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
     export_settings: fn(*const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
     added_settings: fn(*const u8, usize, *const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
+    parse_launch: fn(*const u8, usize, *mut u8, usize) -> u64;
+    launch_line: fn(u64, *const u8, usize, u64, u64, *mut u8, usize) -> u64;
+    arguments: fn(*const u8, usize, u64, *const u8, usize, u64, u64, u64, u64, *mut u8, usize) -> u64;
+    pipelines_left: fn(*const u8, usize, *mut u8, usize) -> u64;
+    minutes_left: fn(*const u8, usize, *mut u8, usize) -> u64;
+    shader_switches: fn(*const u8, usize, *mut u8, usize) -> u64;
+    outlook: fn(u64, u64, u64, *const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
+    summary: fn(*const u8, usize, *mut u8, usize) -> u64;
+    runtime_lines: fn(*const u8, usize, *mut u8, usize) -> u64;
 }
 
 #[cfg(windows)]
@@ -480,6 +491,95 @@ pub fn export_settings(settings: &str, bindings: &str) -> Option<String> {
 pub fn added_settings(mine: &str, shipped: &str, new: &str) -> Option<String> {
     // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
     answer(|b, p, n| unsafe { (b.added_settings)(mine.as_ptr(), mine.len(), shipped.as_ptr(), shipped.len(), new.as_ptr(), new.len(), p, n) })
+}
+
+pub fn parse_launch(text: &str) -> Option<Option<Launch>> {
+    // SAFETY: a text with its length, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.parse_launch)(text.as_ptr(), text.len(), p, n) })?;
+    Some(match out.split(FIELD).collect::<Vec<_>>()[..] {
+        [series_s, size, wide, intro] => Some(Launch { series_s: series_s == "1", size: size.into(), wide: wide == "1", intro: intro == "1" }),
+        _ => None,
+    })
+}
+
+pub fn launch_line(l: &Launch) -> Option<String> {
+    let (s, w, i) = (u64::from(l.series_s), u64::from(l.wide), u64::from(l.intro));
+    // SAFETY: a text with its length, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.launch_line)(s, l.size.as_ptr(), l.size.len(), w, i, p, n) })?;
+    (!out.is_empty()).then_some(out)
+}
+
+pub fn arguments(script: &str, l: &Launch, how: How, has_safe: bool) -> Option<Result<Vec<String>, String>> {
+    let how = match how {
+        How::Usual => 0,
+        How::Safe => 1,
+        How::Detailed => 2,
+    };
+    let (s, w, i, safe) = (u64::from(l.series_s), u64::from(l.wide), u64::from(l.intro), u64::from(has_safe));
+    // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.arguments)(script.as_ptr(), script.len(), s, l.size.as_ptr(), l.size.len(), w, i, how, safe, p, n) })?;
+    let mut parts = out.split(FIELD);
+    match parts.next()? {
+        "ok" => Some(Ok(parts.map(str::to_owned).collect())),
+        "no" => Some(Err(parts.next()?.into())),
+        _ => None,
+    }
+}
+
+pub fn pipelines_left(tail: &str) -> Option<Option<u32>> {
+    // SAFETY: a text with its length, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.pipelines_left)(tail.as_ptr(), tail.len(), p, n) })?;
+    Some(out.parse().ok())
+}
+
+pub fn minutes_left(tail: &str) -> Option<Option<u32>> {
+    // SAFETY: a text with its length, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.minutes_left)(tail.as_ptr(), tail.len(), p, n) })?;
+    Some((!out.is_empty()).then(|| out.parse().unwrap_or(u32::MAX)))
+}
+
+pub fn shader_switches(env: &str) -> Option<Vec<String>> {
+    // SAFETY: a text with its length, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.shader_switches)(env.as_ptr(), env.len(), p, n) })?;
+    Some(out.lines().map(str::to_owned).collect())
+}
+
+/// The state (as `play::Shaders`), the words, and whether to keep what the switches are now.
+pub fn outlook(state: Shaders, env_old: bool, before: Option<&str>, now: &str) -> Option<(Shaders, String, bool)> {
+    let state = match state {
+        Shaders::Cold => 0,
+        Shaders::Maybe => 1,
+        Shaders::Ready => 2,
+    };
+    let (old, known, before) = (u64::from(env_old), u64::from(before.is_some()), before.unwrap_or_default());
+    // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.outlook)(state, old, known, before.as_ptr(), before.len(), now.as_ptr(), now.len(), p, n) })?;
+    let mut parts = out.split(FIELD);
+    let state = match parts.next()? {
+        "0" => Shaders::Cold,
+        "1" => Shaders::Maybe,
+        "2" => Shaders::Ready,
+        _ => return None,
+    };
+    Some((state, parts.next()?.into(), parts.next()? == "1"))
+}
+
+pub fn summary(log: &str) -> Option<Vec<Fact>> {
+    // SAFETY: a text with its length, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.summary)(log.as_ptr(), log.len(), p, n) })?;
+    let all = records(&out)
+        .map(|f| match f[..] {
+            [what, how, problem] => Some((keep(what), how.to_owned(), problem == "1")),
+            _ => None,
+        })
+        .collect::<Option<Vec<_>>>()?;
+    (!all.is_empty()).then_some(all)
+}
+
+pub fn runtime_lines(head: &str) -> Option<Vec<String>> {
+    // SAFETY: a text with its length, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.runtime_lines)(head.as_ptr(), head.len(), p, n) })?;
+    Some(out.split_terminator(RECORD).map(str::to_owned).collect())
 }
 
 #[cfg(test)]

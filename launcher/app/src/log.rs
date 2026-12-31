@@ -89,6 +89,11 @@ pub fn head(path: &Path, lines: usize) -> std::io::Result<String> {
 /// What the last start said of the card and its upscalers, from the log's
 /// first lines.
 pub fn runtime_lines(head: &str) -> Vec<String> {
+    // Blood says (`blood/`); the Rust below without the DLL.
+    crate::blood::runtime_lines(head).unwrap_or_else(|| runtime_lines_in_rust(head))
+}
+
+pub(crate) fn runtime_lines_in_rust(head: &str) -> Vec<String> {
     let card = head.lines().find_map(|l| l.split_once("host GPU: ")).map(|(_, l)| l.split(';').next().unwrap_or(l).to_owned());
     // The program's own lines: `... lnx::run: dlss: ...` (`larp::run` while it
     // was larp.exe), and up to 2.1.1 a bare `dlss           ...`. The layer's reports (larp_gpu) are not these.
@@ -148,6 +153,11 @@ pub type Fact = (&'static str, String, bool);
 
 /// A run in a few lines: how long, how fast, its memory, what went wrong.
 pub fn summary(text: &str) -> Vec<Fact> {
+    // Blood says (`blood/`); the Rust below without the DLL.
+    crate::blood::summary(text).unwrap_or_else(|| summary_in_rust(text))
+}
+
+pub(crate) fn summary_in_rust(text: &str) -> Vec<Fact> {
     let mut out: Vec<Fact> = Vec::new();
     let mut times = text.lines().filter_map(seconds);
     if let Some(first) = times.next() {

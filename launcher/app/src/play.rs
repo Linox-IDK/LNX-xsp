@@ -36,6 +36,11 @@ impl Launch {
     /// From last-choice.txt: `console;size;ultrawide mod`, and `;1` more to
     /// keep the intro video. 0 is Series X, and the mod on.
     pub fn parse(text: &str) -> Option<Launch> {
+        // Blood says (`blood/play.blood`), here and below; the Rust without the DLL.
+        crate::blood::parse_launch(text).unwrap_or_else(|| Launch::parse_in_rust(text))
+    }
+
+    pub(crate) fn parse_in_rust(text: &str) -> Option<Launch> {
         let mut parts = text.trim_start_matches('\u{FEFF}').lines().next()?.trim().split(';');
         let (console, size) = (parts.next()?, parts.next()?);
         let (wide, intro) = (parts.next() == Some("0"), parts.next() == Some("1"));
@@ -44,6 +49,10 @@ impl Launch {
 
     /// The line for last-choice.txt.
     pub fn line(&self) -> String {
+        crate::blood::launch_line(self).unwrap_or_else(|| self.line_in_rust())
+    }
+
+    pub(crate) fn line_in_rust(&self) -> String {
         format!("{};{};{}{}", u8::from(self.series_s), self.size, u8::from(!self.wide), if self.intro { ";1" } else { "" })
     }
 
@@ -67,6 +76,11 @@ pub enum How {
 
 /// The arguments for powershell.exe.
 pub fn arguments(install: &Install, launch: &Launch, how: How) -> Result<Vec<String>, String> {
+    let script = install.root.join("bin").join("launch.ps1").display().to_string();
+    crate::blood::arguments(&script, launch, how, install.script.safe).unwrap_or_else(|| arguments_in_rust(install, launch, how))
+}
+
+pub(crate) fn arguments_in_rust(install: &Install, launch: &Launch, how: How) -> Result<Vec<String>, String> {
     if !SIZES.contains(&launch.size.as_str()) {
         return Err(format!("{} is not a size the game has", launch.size));
     }
@@ -116,12 +130,20 @@ pub fn shaders(cache: &Path, exe: &Path) -> Shaders {
 
 /// Pipelines still being made, from the log's newest lines.
 pub fn pipelines_left(tail: &str) -> Option<u32> {
+    crate::blood::pipelines_left(tail).unwrap_or_else(|| pipelines_left_in_rust(tail))
+}
+
+pub(crate) fn pipelines_left_in_rust(tail: &str) -> Option<u32> {
     tail.lines().rev().find_map(|l| l.split_once(" without a host pipeline (")?.1.split_once(" being made)")?.0.parse().ok())
 }
 
 /// The switches that change the translated shaders: another value of one
 /// builds them all again.
 fn shader_switches(env: &str) -> Vec<String> {
+    crate::blood::shader_switches(env).unwrap_or_else(|| shader_switches_in_rust(env))
+}
+
+pub(crate) fn shader_switches_in_rust(env: &str) -> Vec<String> {
     const WHOLE: [&str; 6] = ["LEGACY_MUL", "DEPTH_OF_FIELD", "DARK_EDGES", "HEAT_HAZE", "SAMPLER_ORDER", "VODKA_SHADERS"];
     const START: [&str; 4] = ["SHADER_", "F16_", "WAVE", "NO_"];
     let mut all: Vec<String> = docs::switches(env)
@@ -152,27 +174,39 @@ pub fn outlook(cache: &Path, exe: &Path, env: &Path, kept: &Path) -> Outlook {
     let switches = shader_switches(&fs::read_to_string(env).unwrap_or_default());
     let line = switches.join("\n");
     let before = fs::read_to_string(kept).ok().map(|k| k.trim().replace("\r\n", "\n"));
-    let (shaders, why) = match shaders(cache, exe) {
-        Shaders::Cold => (Shaders::Cold, "No finished build is on record in this folder. Plan about 30 minutes for the first start."),
-        Shaders::Maybe => (Shaders::Maybe, "The program is newer than the last finished build. It builds again only if the shaders changed."),
+    let state = shaders(cache, exe);
+    let env_old = time(env) <= time(&cache.join("shaders-ready.txt"));
+    let (shaders, why, keep) = crate::blood::outlook(state, env_old, before.as_deref(), &line)
+        .unwrap_or_else(|| verdict_in_rust(state, env_old, before.as_deref(), &line));
+    if keep {
+        let _ = fs::write(kept, &line);
+    }
+    Outlook { shaders, why, switches }
+}
+
+/// What the start will do, from what is on record: the state, the words, and
+/// whether to keep what the switches are now.
+pub(crate) fn verdict_in_rust(state: Shaders, env_old: bool, before: Option<&str>, line: &str) -> (Shaders, String, bool) {
+    let same = before == Some(line);
+    let built = "Every shader is built. No long wait.";
+    let (shaders, why, keep) = match state {
+        Shaders::Cold => (Shaders::Cold, "No finished build is on record in this folder. Plan about 30 minutes for the first start.", false),
+        Shaders::Maybe => (Shaders::Maybe, "The program is newer than the last finished build. It builds again only if the shaders changed.", false),
         // Unchanged since the build ended: these are the ones it was made with.
-        Shaders::Ready if time(env) <= time(&cache.join("shaders-ready.txt")) => {
-            if before.as_ref() != Some(&line) {
-                let _ = fs::write(kept, &line);
-            }
-            (Shaders::Ready, "Every shader is built. No long wait.")
-        }
-        Shaders::Ready => match before {
-            Some(k) if k == line => (Shaders::Ready, "Every shader is built. No long wait."),
-            Some(_) => (Shaders::Cold, "A switch that changes the shaders was changed, so they are all built again."),
-            None => (Shaders::Maybe, "The switches changed after the last build. If one of them changes the shaders, they are built again."),
-        },
+        Shaders::Ready if env_old => (Shaders::Ready, built, !same),
+        Shaders::Ready if same => (Shaders::Ready, built, false),
+        Shaders::Ready if before.is_some() => (Shaders::Cold, "A switch that changes the shaders was changed, so they are all built again.", false),
+        Shaders::Ready => (Shaders::Maybe, "The switches changed after the last build. If one of them changes the shaders, they are built again.", false),
     };
-    Outlook { shaders, why: why.into(), switches }
+    (shaders, why.into(), keep)
 }
 
 /// Minutes until the shaders are built, from how fast they went in the last minute or more.
 pub fn minutes_left(tail: &str) -> Option<u32> {
+    crate::blood::minutes_left(tail).unwrap_or_else(|| minutes_left_in_rust(tail))
+}
+
+pub(crate) fn minutes_left_in_rust(tail: &str) -> Option<u32> {
     let mut points = tail.lines().rev().filter_map(|l| Some((log::seconds(l)?, i64::from(pipelines_left(l)?))));
     let (now, left) = points.next()?;
     let (then, more) = points.find(|(t, _)| now - t >= 60)?;

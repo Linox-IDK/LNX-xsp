@@ -1,0 +1,212 @@
+namespace Launcher
+
+// Starting the game: what was chosen, what the start script is given, and
+// what the next start will do about shaders.
+
+// The sizes the game has.
+fn sizes() -> Vec<str> {
+    ["3840x2160", "7680x2160", "5120x2160", "5120x1440", "3440x1440", "2560x1080", "3840x2400", "2880x1800", "2560x1600", "2560x1440", "1920x1200", "1920x1080", "1664x936", "1280x720"]
+}
+
+pub fn is_size(size: str) -> bool {
+    sizes().contains(size)
+}
+
+// last-choice.txt: `console;size;ultrawide mod`, and `;1` more to keep the
+// intro video. 0 is Series X, and the mod on. Gives Series S, the size, the
+// mod and the intro; empty if the line is not one.
+pub fn parse_launch(given: str) -> str {
+    let text = given.clone()
+    while text.starts_with("\u{feff}") {
+        text = text["\u{feff}".len()..text.len()].clone()
+    }
+    let lines = lines_of(text)
+    if lines.len() == 0 {
+        return ""
+    }
+    let parts = trim_all(lines[0]).split(";")
+    if parts.len() < 2 || !is_size(parts[1]) {
+        return ""
+    }
+    let series_s: str = if parts[0] == "1" { "1" } else { "0" }
+    let wide: str = if parts.len() > 2 && parts[2] == "0" { "1" } else { "0" }
+    let intro: str = if parts.len() > 3 && parts[3] == "1" { "1" } else { "0" }
+    let size = parts[1].clone()
+    "$series_s${FIELD}$size${FIELD}$wide${FIELD}$intro"
+}
+
+pub fn launch_line(series_s: bool, size: str, wide: bool, intro: bool) -> str {
+    let console: str = if series_s { "1" } else { "0" }
+    let mod_off: str = if wide { "0" } else { "1" }
+    let tail: str = if intro { ";1" } else { "" }
+    "$console;$size;$mod_off$tail"
+}
+
+// The mod and the game's own ultrawide sizes clash: with it on, only a size
+// within 0.02 of 16:9 is passed. (Of the sizes the game has, only the 16:9
+// ones and 1664x936, which is one, are that close.)
+fn size_to_pass(size: str, wide: bool) -> bool {
+    !wide || size == "3840x2160" || size == "2560x1440" || size == "1920x1080" || size == "1664x936" || size == "1280x720"
+}
+
+// The arguments for powershell.exe. `how`: 0 as usual, 1 safe, 2 detailed.
+// "ok" and the arguments, or "no" and why not.
+pub fn arguments(script: str, series_s: bool, size: str, wide: bool, intro: bool, how: u64, has_safe: bool) -> str {
+    if !is_size(size) {
+        return "no$FIELD$size is not a size the game has"
+    }
+    let args: Vec<str> = []
+    args.push("ok")
+    args.push("-NoProfile")
+    args.push("-NonInteractive")
+    args.push("-ExecutionPolicy")
+    args.push("Bypass")
+    args.push("-File")
+    args.push(script.clone())
+    if how == 1 || size_to_pass(size, wide) {
+        args.push("-Resolution")
+        args.push(size.clone())
+    }
+    if how == 2 {
+        args.push("-Diag")
+    }
+    if intro {
+        args.push("-Intro")
+    }
+    if how == 1 {
+        if !has_safe {
+            return "no${FIELD}this package's start script has no safe start"
+        }
+        args.push("-Safe")
+    }
+    if series_s {
+        args.push("-SeriesS")
+    }
+    std.text.join(args, FIELD)
+}
+
+// Pipelines still being made, from the log's newest lines; empty if not said.
+pub fn pipelines_left(tail: str) -> str {
+    let lines = lines_of(tail)
+    let i = lines.len()
+    while i > 0 {
+        i -= 1
+        let pieces = lines[i].split(" without a host pipeline (")
+        if pieces.len() < 2 {
+            continue
+        }
+        // Everything after the first mark.
+        let at = lines[i].find(" without a host pipeline (") catch {
+            std.NotFound { .. } => continue
+        }
+        let rest = lines[i][at + " without a host pipeline (".len()..lines[i].len()].clone()
+        let end = rest.find(" being made)") catch {
+            std.NotFound { .. } => continue
+        }
+        if whole(rest[0..end].clone()) is .Some(n) {
+            if n <= 4294967295 {
+                return "$n"
+            }
+        }
+    }
+    ""
+}
+
+// A switch that changes the translated shaders: another value of one builds
+// them all again.
+fn changes_shaders(name: str) -> bool {
+    let at = name.find("_") catch {
+        std.NotFound { .. } => return false
+    }
+    let rest = name[at + 1..name.len()].clone()
+    let whole_names: Vec<str> = ["LEGACY_MUL", "DEPTH_OF_FIELD", "DARK_EDGES", "HEAT_HAZE", "SAMPLER_ORDER", "VODKA_SHADERS"]
+    whole_names.contains(rest) || rest.starts_with("SHADER_") || rest.starts_with("F16_") || rest.starts_with("WAVE") || rest.starts_with("NO_")
+}
+
+// Those switches of extra-env.txt that are on, sorted, as `NAME=value`.
+pub fn shader_switches(env: str) -> str {
+    let found: Vec<str> = []
+    let records = switches(env)
+    if records.len() > 0 {
+        for record in records.split(RECORD) {
+            let f = fields(record)
+            if f[2] == "1" && changes_shaders(f[0]) {
+                let name = f[0].clone()
+                let value = f[1].clone()
+                found.push("$name=$value")
+            }
+        }
+    }
+    found.sort()
+    std.text.join(found, "\n")
+}
+
+// What the next start will do about shaders, and why. `state`: 0 no finished
+// build on record, 1 the program is newer than it, 2 neither. `env_old`: the
+// switches' file has not changed since the build. `known`: what the switches
+// were then is kept. Gives the state, the words, and whether to keep what the
+// switches are now (1 or 0).
+pub fn outlook(state: u64, env_old: bool, known: bool, before: str, now: str) -> str {
+    let built = "Every shader is built. No long wait."
+    if state == 0 {
+        return "0${FIELD}No finished build is on record in this folder. Plan about 30 minutes for the first start.${FIELD}0"
+    }
+    if state == 1 {
+        return "1${FIELD}The program is newer than the last finished build. It builds again only if the shaders changed.${FIELD}0"
+    }
+    let same = known && before == now
+    // Unchanged since the build ended: these are the ones it was made with.
+    if env_old {
+        let keep: str = if same { "0" } else { "1" }
+        return "2$FIELD$built$FIELD$keep"
+    }
+    if same {
+        "2$FIELD$built${FIELD}0"
+    } else if known {
+        "0${FIELD}A switch that changes the shaders was changed, so they are all built again.${FIELD}0"
+    } else {
+        "1${FIELD}The switches changed after the last build. If one of them changes the shaders, they are built again.${FIELD}0"
+    }
+}
+
+// Minutes until the shaders are built, from how fast they went in the last
+// minute or more; empty if that cannot be told.
+pub fn minutes_left(tail: str) -> str {
+    let lines = lines_of(tail)
+    let i = lines.len()
+    let have = false
+    let now: i64 = 0
+    let left: i64 = 0
+    while i > 0 {
+        i -= 1
+        let line = lines[i].clone()
+        let .Some(t) = seconds_of(line) else {
+            continue
+        }
+        let found = pipelines_left(line)
+        if found.len() == 0 {
+            continue
+        }
+        let n = (whole(found) ?? 0).to_i64()
+        if !have {
+            have = true
+            now = t
+            left = n
+        } else if now - t >= 60 {
+            if n <= left {
+                return ""
+            }
+            let top = left * (now - t)
+            let bottom = (n - left) * 60
+            let minutes = (top + bottom - 1) / bottom
+            return "$minutes"
+        }
+    }
+    ""
+}
+
+test "launch line" {
+    assert parse_launch("1;1920x1080;0;1\r\n") == "1${FIELD}1920x1080${FIELD}1${FIELD}1"
+    assert parse_launch("1;1x1;0") == ""
+    assert launch_line(true, "1920x1080", false, false) == "1;1920x1080;1"
+}

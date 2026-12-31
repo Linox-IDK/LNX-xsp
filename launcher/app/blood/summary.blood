@@ -1,0 +1,304 @@
+namespace Launcher
+
+// The run in a few lines, from its log: how long, how fast, its memory, what
+// went wrong.
+
+// A whole number, a sign allowed.
+fn signed(text: str) -> Option<i64> {
+    if text.len() == 0 {
+        return .None
+    }
+    let first: u64 = 0
+    let below = text.byte(0) == '-'
+    if below || text.byte(0) == '+' {
+        first = 1
+    }
+    if first >= text.len() || text.len() > 12 {
+        return .None
+    }
+    let n: i64 = 0
+    for i in first..text.len() {
+        let b = text.byte(i)
+        if !is_digit(b) {
+            return .None
+        }
+        n = n * 10 + (b - '0').to_i64()
+    }
+    if below {
+        .Some(0 - n)
+    } else {
+        .Some(n)
+    }
+}
+
+// Days since 1970 of a date (proleptic Gregorian).
+fn day_of(year: i64, month: i64, day: i64) -> i64 {
+    let y: i64 = if month <= 2 { year - 1 } else { year }
+    let era: i64 = if y >= 0 { y / 400 } else { (y - 399) / 400 }
+    let of_era = y - era * 400
+    let shifted: i64 = if month > 2 { month - 3 } else { month + 9 }
+    let of_year = (153 * shifted + 2) / 5 + day - 1
+    era * 146097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719468
+}
+
+fn part_of(line: str, from: u64, to: u64) -> Option<i64> {
+    if !line.is_char_boundary(from) || !line.is_char_boundary(to) {
+        return .None
+    }
+    signed(line[from..to].clone())
+}
+
+// The time of a log line, `2026-01-02T03:04:05.678Z`, in seconds.
+pub fn seconds_of(line: str) -> Option<i64> {
+    if line.len() < 20 || line.byte(4) != '-' || line.byte(10) != 'T' || line.byte(13) != ':' {
+        return .None
+    }
+    let .Some(year) = part_of(line, 0, 4) else {
+        return .None
+    }
+    let .Some(month) = part_of(line, 5, 7) else {
+        return .None
+    }
+    let .Some(day) = part_of(line, 8, 10) else {
+        return .None
+    }
+    let .Some(hour) = part_of(line, 11, 13) else {
+        return .None
+    }
+    let .Some(minute) = part_of(line, 14, 16) else {
+        return .None
+    }
+    let .Some(second) = part_of(line, 17, 19) else {
+        return .None
+    }
+    .Some(((day_of(year, month, day) * 24 + hour) * 60 + minute) * 60 + second)
+}
+
+fn after(line: str, mark: str) -> Option<str> {
+    let at = line.find(mark) catch {
+        std.NotFound { .. } => return .None
+    }
+    .Some(line[at + mark.len()..line.len()].clone())
+}
+
+// A run of digits and points as a number, written the way a number is shown:
+// "060.50" is "60.5". Nothing if it is not one number.
+fn shown(run: str) -> Option<str> {
+    let points: u64 = 0
+    let digits: u64 = 0
+    for i in 0..run.len() {
+        if run.byte(i) == '.' {
+            points += 1
+        } else {
+            digits += 1
+        }
+    }
+    if points > 1 || digits == 0 {
+        return .None
+    }
+    let v = std.num.parse_f64(run) catch {
+        std.Malformed { .. } => return .None
+    }
+    let written = "$v"
+    if written.ends_with(".0") {
+        written = written[0..written.len() - 2].clone()
+    }
+    .Some(written)
+}
+
+fn value_of_number(text: str) -> f64 {
+    std.num.parse_f64(text) catch {
+        std.Malformed { .. } => 0.0
+    }
+}
+
+fn in_number(b: u8) -> bool {
+    is_digit(b) || b == '.'
+}
+
+// The number a text starts with.
+fn leading(text: str) -> Option<str> {
+    let end: u64 = 0
+    while end < text.len() && in_number(text.byte(end)) {
+        end += 1
+    }
+    shown(text[0..end].clone())
+}
+
+// The number right before `mark`.
+fn before(line: str, mark: str) -> Option<str> {
+    let at = line.find(mark) catch {
+        std.NotFound { .. } => return .None
+    }
+    let start = at
+    while start > 0 && in_number(line.byte(start - 1)) {
+        start -= 1
+    }
+    shown(line[start..at].clone())
+}
+
+fn fact(mut out: Vec<str>, what: str, how: str, problem: bool) {
+    let flag: str = if problem { "1" } else { "0" }
+    out.push("$what${FIELD}$how${FIELD}$flag")
+}
+
+// Every fact of a run: what, how it was, and whether it is a problem.
+pub fn summary(log: str) -> str {
+    let lines = lines_of(log)
+    let out: Vec<str> = []
+    let have = false
+    let first: i64 = 0
+    let final_time: i64 = 0
+    // Only frames that draw the world, and not the first minute of them.
+    let speeds: Vec<str> = []
+    let times: Vec<str> = []
+    let left: str = ""
+    let card_line: str = ""
+    let drops: u64 = 0
+    let errors: u64 = 0
+    let stalls: str = ""
+    for line in lines {
+        if seconds_of(line) is .Some(t) {
+            if !have {
+                have = true
+                first = t
+            }
+            final_time = t
+        }
+        if after(line, "larp_gpu::host: ") is .Some(rest) {
+            let draws = before(rest, " draws/frame") ?? ""
+            if draws.len() > 0 && value_of_number(draws) >= 500.0 {
+                let fps = before(rest, " fps, ") ?? ""
+                if fps.len() > 0 {
+                    speeds.push(fps)
+                    times.push(before(rest, " ms/frame") ?? "0")
+                }
+            }
+        }
+        let made = before(line, " being made") ?? ""
+        if made.len() > 0 {
+            left = made
+        }
+        if line.contains("lnx-vram (LNX_VRAM=") && line.contains("at exit") {
+            card_line = line.clone()
+        }
+        if line.contains("LARP_DYNAMIC_VRAM): streamed textures ") {
+            drops += 1
+        }
+        if line.contains(" ERROR ") && !line.contains("stock ran dry") {
+            errors += 1
+        }
+        if after(line, "stall stacks (short): summary at exit: ") is .Some(rest) {
+            let n = leading(rest) ?? ""
+            if n.len() > 0 {
+                stalls = n
+            }
+        }
+    }
+    if have {
+        let s = final_time - first
+        let minutes = s / 60
+        let rest = s % 60
+        fact(mut out, "Length", "$minutes min $rest s", false)
+    }
+    let from: u64 = 0
+    if speeds.len() > 14 {
+        from = 12
+    }
+    // Sorted by speed, equal ones in their order.
+    let order: Vec<u64> = []
+    for i in from..speeds.len() {
+        order.push(i)
+        let at = order.len() - 1
+        while at > 0 && value_of_number(speeds[order[at - 1]]) > value_of_number(speeds[i]) {
+            order[at] = order[at - 1]
+            at -= 1
+        }
+        order[at] = i
+    }
+    if order.len() > 0 {
+        let mid = order[order.len() / 2]
+        let fps = speeds[mid].clone()
+        let ms = times[mid].clone()
+        let low = speeds[order[0]].clone()
+        let high = speeds[order[order.len() - 1]].clone()
+        fact(mut out, "Frame rate", "$fps FPS most of the time ($ms ms), from $low to $high", false)
+    } else {
+        fact(mut out, "Frame rate", "Not measured: the run did not get into the world", false)
+    }
+    if left.len() > 0 && value_of_number(left) > 1000.0 {
+        fact(mut out, "Shaders", "$left were still to be built at the end", true)
+    }
+    if card_line.len() > 0 {
+        let used: str = ""
+        let of: str = ""
+        if after(card_line, "card in use ") is .Some(rest) {
+            used = leading(rest) ?? ""
+        }
+        if after(card_line, " of a budget of ") is .Some(rest) {
+            of = leading(rest) ?? ""
+        }
+        if used.len() > 0 && of.len() > 0 {
+            let over: str = ""
+            if after(card_line, "(over by ") is .Some(rest) {
+                over = leading(rest) ?? ""
+            }
+            let more: str = if over.len() > 0 { ", $over MB too much" } else { "" }
+            fact(mut out, "Card memory", "$used of $of MB at the end$more", over.len() > 0)
+        }
+    }
+    let detail: str = if drops == 0 { "Full all the time" } else { "Changed $drops times, to save memory" }
+    fact(mut out, "Texture detail", detail, drops > 0)
+    let how_many: str = if errors == 0 { "None" } else { "$errors" }
+    fact(mut out, "Errors", how_many, errors > 0)
+    if log.contains("device removed") || log.contains("DEVICE_REMOVED") {
+        fact(mut out, "Graphics card", "It was reset in the middle of the run (device removed)", true)
+    }
+    if stalls.len() > 0 {
+        fact(mut out, "Long frames", "$stalls (over 120 ms)", value_of_number(stalls) > 20.0)
+    }
+    if !log.contains("at exit") {
+        fact(mut out, "End", "No closing lines: the game may have crashed, or still runs", true)
+    }
+    std.text.join(out, RECORD)
+}
+
+// What the last start said of the card and its upscalers, from the log's first
+// lines.
+pub fn runtime_lines(head: str) -> str {
+    let lines = lines_of(head)
+    let out: Vec<str> = []
+    for line in lines {
+        if after(line, "host GPU: ") is .Some(rest) {
+            let parts = rest.split(";")
+            out.push(parts[0].clone())
+            break
+        }
+    }
+    // The program's own lines. The layer's reports (larp_gpu) are not these.
+    for line in lines {
+        if line.starts_with("dlss ") {
+            out.push(trim_all(line[5..line.len()].clone()))
+            continue
+        }
+        let at = line.find(": dlss: ") catch {
+            std.NotFound { .. } => continue
+        }
+        let front = line[0..at].clone()
+        if front.contains(" lnx::") || front.contains(" larp::") {
+            out.push(trim_all(line[at + 8..line.len()].clone()))
+        }
+    }
+    // Each line ends with a mark, so that an empty one is not lost.
+    let all: str = ""
+    for one in out {
+        all.push(one)
+        all.push(RECORD)
+    }
+    all
+}
+
+test "log times" {
+    assert (seconds_of("1970-01-02T00:00:01.000Z x") ?? 0) == 86401
+    assert seconds_of("hello").is_none()
+}

@@ -269,3 +269,77 @@ fn sharing_and_updates_as_rust_says() {
         assert!(added_settings(&a, &b, &c).is_some());
     }
 }
+
+#[test]
+#[ignore = "needs LNX_BLOOD_DLL"]
+fn starting_as_rust_says() {
+    use crate::play::*;
+    assert!(on(), "no DLL");
+    let mut dice = Dice(11);
+    let sizes: Vec<&str> = SIZES.iter().copied().chain(["1x1", "", "1920X1080"]).collect();
+    let script = crate::install::Script::read("[switch]$Safe", std::path::Path::new("x"));
+    let installs = [script.safe, false].map(|safe| {
+        let mut script = script.clone();
+        script.safe = safe;
+        crate::install::Install { root: "C:\\a b".into(), script }
+    });
+    let pieces = ["1", "0", ";", ";", ";", "1920x1080", "3440x1440", "\u{feff}", " ", "\t", "\n", "\r", "é", "x"];
+    for _ in 0..60_000 {
+        let text = dice.text(&pieces, 10);
+        assert_eq!(super::parse_launch(&text), Some(Launch::parse_in_rust(&text)), "{text:?}");
+        let l = Launch { series_s: dice.roll(2) == 1, size: sizes[dice.roll(sizes.len() as u64) as usize].into(), wide: dice.roll(2) == 1, intro: dice.roll(2) == 1 };
+        assert_eq!(super::launch_line(&l), Some(l.line_in_rust()), "{l:?}");
+        let how = [How::Usual, How::Safe, How::Detailed][dice.roll(3) as usize];
+        let install = &installs[dice.roll(2) as usize];
+        let path = install.root.join("bin").join("launch.ps1").display().to_string();
+        assert_eq!(super::arguments(&path, &l, how, install.script.safe), Some(arguments_in_rust(install, &l, how)), "{l:?} {how:?}");
+    }
+    for state in [Shaders::Cold, Shaders::Maybe, Shaders::Ready] {
+        for env_old in [false, true] {
+            for before in [None, Some(""), Some("A=1"), Some("B=2\nC=3")] {
+                for now in ["", "A=1", "B=2\nC=3"] {
+                    assert_eq!(super::outlook(state, env_old, before, now), Some(verdict_in_rust(state, env_old, before, now)), "{state:?} {env_old} {before:?} {now:?}");
+                }
+            }
+        }
+    }
+    let switches = ["LNX_", "LARP_", "SHADER_", "F16_", "WAVE", "NO_", "LEGACY_MUL", "HEAT_HAZE", "X", "=", "=", "1", "#", "\n", "\n", " "];
+    for _ in 0..60_000 {
+        let env = dice.text(&switches, 16);
+        assert_eq!(super::shader_switches(&env), Some(shader_switches_in_rust(&env)), "{env:?}");
+    }
+}
+
+#[test]
+#[ignore = "needs LNX_BLOOD_DLL"]
+fn logs_as_rust_says() {
+    use crate::log::{runtime_lines_in_rust, summary_in_rust};
+    use crate::play::{minutes_left_in_rust, pipelines_left_in_rust};
+    assert!(on(), "no DLL");
+    let pieces = [
+        "2026-01-02T03:04:05.678Z ", "2026-01-02T03:09:00.000Z ", "2026-03-01T00:00:00.000Z ", "1969-12-31T23:59:59.000Z ", "larp_gpu::host: ",
+        "600", "499", "501.5", " draws/frame", "060.50", "30", "0", ".", " fps, ", "16.7", " ms/frame", " without a host pipeline (", "5000", "1200", "7", " being made)",
+        " being made", "lnx-vram (LNX_VRAM=", "at exit", "card in use ", " of a budget of ", "(over by ", "LARP_DYNAMIC_VRAM): streamed textures ",
+        " ERROR ", "stock ran dry", "device removed", "stall stacks (short): summary at exit: ", "host GPU: ", "; ", "dlss ", " lnx::run", " larp::run", " larp_gpu", ": dlss: ",
+        " ", "é", "\n", "\n", "\n", "+",
+    ];
+    let mut dice = Dice(12);
+    for _ in 0..60_000 {
+        let log = dice.text(&pieces, 30);
+        assert_eq!(super::summary(&log), Some(summary_in_rust(&log)), "{log:?}");
+        assert_eq!(super::runtime_lines(&log), Some(runtime_lines_in_rust(&log)), "{log:?}");
+        assert_eq!(super::pipelines_left(&log), Some(pipelines_left_in_rust(&log)), "{log:?}");
+        assert_eq!(super::minutes_left(&log), Some(minutes_left_in_rust(&log)), "{log:?}");
+    }
+    // Whole runs, long enough for the first minute to be left out.
+    for _ in 0..300 {
+        let mut log = String::new();
+        for minute in 0..dice.roll(60) {
+            let (draws, fps, left) = (dice.roll(3) * 400, dice.roll(5) * 10 + 30, 6000u64.saturating_sub(minute * dice.roll(150)));
+            log += &format!("2026-01-02T03:{:02}:00.000Z larp_gpu::host: {draws} draws/frame, {fps} fps, {}.5 ms/frame\n", minute, dice.roll(40));
+            log += &format!("2026-01-02T03:{:02}:30.000Z x without a host pipeline ({left} being made)\n", minute);
+        }
+        assert_eq!(super::summary(&log), Some(summary_in_rust(&log)), "{log}");
+        assert_eq!(super::minutes_left(&log), Some(minutes_left_in_rust(&log)), "{log}");
+    }
+}
