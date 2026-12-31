@@ -1,0 +1,113 @@
+namespace Launcher
+
+// "Copy my PC info": the few lines a player pastes when asking for help.
+
+// Windows' name as a player knows it: Windows 11 still calls itself 10.
+pub fn windows_name(product: str, build: str) -> str {
+    if product.len() == 0 {
+        return "Windows"
+    }
+    if (whole(build) ?? 0) >= 22000 && (whole(build) ?? 0) <= 4294967295 {
+        let at = product.find("Windows 10") catch {
+            std.NotFound { .. } => return product.clone()
+        }
+        let head = product[0..at].clone()
+        let tail = product[at + 10..product.len()].clone()
+        return "${head}Windows 11$tail"
+    }
+    product.clone()
+}
+
+// `bytes` in GB, rounded half to even as Rust prints a number.
+fn halved_even(top: u64, bottom: u64) -> u64 {
+    let q = top / bottom
+    let twice = (top % bottom) * 2
+    if twice > bottom || (twice == bottom && q % 2 == 1) {
+        q + 1
+    } else {
+        q
+    }
+}
+
+fn gb_tenths(bytes: u64) -> str {
+    let tenths = halved_even(bytes * 10, 1073741824)
+    let all = tenths / 10
+    let part = tenths % 10
+    "$all.$part"
+}
+
+// `facts`, field by field: 0 version, 1 product, 2 build, 3 processor, 4 RAM,
+// 5 committed, 6 Series S, 7 screen size, 8 free for shaders known, 9 it,
+// 10 free on the game's drive known, 11 it, 12 there is a crash reason, 13 it,
+// then for each card: name, driver, video memory in MB.
+pub fn pc_text(facts: str) -> str {
+    let f = fields(facts)
+    if f.len() < 14 {
+        return ""
+    }
+    let version = f[0].clone()
+    let build = f[2].clone()
+    let out = "LNX-xsp $version\n"
+    out.push(windows_name(f[1], build))
+    if build.len() > 0 {
+        out.push(", build $build")
+    }
+    let cpu = trim_all(f[3])
+    if cpu.len() > 0 {
+        out.push("\nCPU: $cpu")
+    }
+    let ram = number_at(f, 4)
+    let commit = number_at(f, 5)
+    if ram > 0 {
+        let extra: u64 = if commit > ram { commit - ram } else { 0 }
+        let a = gb_tenths(ram)
+        let b = gb_tenths(extra)
+        out.push("\nRAM: $a GB, page file $b GB")
+    }
+    let at: u64 = 14
+    while at + 2 < f.len() {
+        let name = f[at].clone()
+        let driver = f[at + 1].clone()
+        let vram_mb = number_at(f, at + 2)
+        out.push("\nGPU: $name")
+        if vram_mb > 0 {
+            let gb = (vram_mb + 512) / 1024
+            out.push(", $gb GB")
+        }
+        let shown = driver.clone()
+        if name.contains("NVIDIA") {
+            if nvidia_number(driver) is .Some(n) {
+                shown = n.clone()
+            }
+        }
+        out.push(", driver $shown")
+        at += 3
+    }
+    let series: str = if number_at(f, 6) == 1 { "S" } else { "X" }
+    let size = f[7].clone()
+    out.push("\nPlay: Series $series, $size")
+    let free: str = ""
+    if number_at(f, 8) == 1 {
+        let n = halved_even(number_at(f, 9), 1073741824)
+        free = "$n GB for shaders"
+    }
+    if number_at(f, 10) == 1 {
+        let n = halved_even(number_at(f, 11), 1073741824)
+        if free.len() > 0 {
+            free.push(", ")
+        }
+        free.push("$n GB on the game's drive")
+    }
+    if free.len() > 0 {
+        out.push("\nFree space: $free")
+    }
+    let last_run: str = if number_at(f, 12) == 1 { f[13].clone() } else { "no crash noted" }
+    out.push("\nLast run: $last_run")
+    out
+}
+
+test "windows names" {
+    assert windows_name("Windows 10 Pro", "26100") == "Windows 11 Pro"
+    assert windows_name("Windows 10 Pro", "19045") == "Windows 10 Pro"
+    assert windows_name("", "26100") == "Windows"
+}

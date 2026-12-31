@@ -1,0 +1,113 @@
+namespace Launcher
+
+// Small things the other files use. Records leave as lines of fields, with
+// the separators no text of ours has.
+
+pub const FIELD: str = "\x1f"
+pub const RECORD: str = "\x1e"
+
+fn is_digit(b: u8) -> bool {
+    b >= '0' && b <= '9'
+}
+
+fn is_letter(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+// A number of digits only, a `+` allowed before them; nothing if too large.
+fn whole(text: str) -> Option<u64> {
+    let first: u64 = if text.starts_with("+") { 1 } else { 0 }
+    if first >= text.len() {
+        return .None
+    }
+    let n: u64 = 0
+    for i in first..text.len() {
+        let b = text.byte(i)
+        if !is_digit(b) || n > 1000000000000000000 {
+            return .None
+        }
+        n = n * 10 + (b - '0').to_u64()
+    }
+    .Some(n)
+}
+
+// The text's fields, as many as there are.
+fn fields(text: str) -> Vec<str> {
+    text.split(FIELD)
+}
+
+fn number_at(list: Vec<str>, at: u64) -> u64 {
+    if at < list.len() {
+        whole(list[at]) ?? 0
+    } else {
+        0
+    }
+}
+
+// The lines as the Rust side cuts them: at each new line, with one carriage
+// return before it dropped; a last new line starts no further line.
+fn lines_of(text: str) -> Vec<str> {
+    let pieces = text.split("\n")
+    let out: Vec<str> = []
+    for i in 0..pieces.len() {
+        let line = pieces[i].clone()
+        let last_one = i + 1 == pieces.len()
+        if last_one && line.len() == 0 {
+            break
+        }
+        if !last_one && line.ends_with("\r") {
+            line = line[0..line.len() - 1].clone()
+        }
+        out.push(line)
+    }
+    out
+}
+
+test "lines" {
+    assert lines_of("a\r\nb\n").len() == 2
+    assert lines_of("a\r\r\n")[0] == "a\r"
+    assert lines_of("").len() == 0
+}
+
+// What the Rust side calls white space: more than the usual ones.
+fn spaces() -> Vec<str> {
+    ["\t", "\n", "\x0b", "\x0c", "\r", " ", "", " ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " ", "　"]
+}
+
+fn trim_end_all(text: str) -> str {
+    let out = text.clone()
+    let marks = spaces()
+    let again = true
+    while again {
+        again = false
+        for i in 0..marks.len() {
+            if out.ends_with(marks[i]) {
+                out = out[0..out.len() - marks[i].len()].clone()
+                again = true
+            }
+        }
+    }
+    out
+}
+
+fn trim_all(text: str) -> str {
+    let out = trim_end_all(text)
+    let marks = spaces()
+    let again = true
+    while again {
+        again = false
+        for i in 0..marks.len() {
+            if out.starts_with(marks[i]) {
+                out = out[marks[i].len()..out.len()].clone()
+                again = true
+            }
+        }
+    }
+    out
+}
+
+test "white space" {
+    assert trim_all(" \t a b \r\n") == "a b"
+    assert trim_all(" x　") == "x"
+    assert trim_end_all("  x  ") == "  x"
+}

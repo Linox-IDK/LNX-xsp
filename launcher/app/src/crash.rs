@@ -36,6 +36,11 @@ const NO_JOB_SLOT: &str = "+0x8f67e7";
 /// exception is read). `log`: the end of play.log. `said`: what the start
 /// script said. `None`: the run did not end badly, or nothing says it did.
 pub fn explain(code: Option<i32>, log: &str, said: &str) -> Option<Reason> {
+    // Blood says (`blood/`); the Rust below without the DLL.
+    crate::blood::explain(code, log, said).unwrap_or_else(|| explain_in_rust(code, log, said))
+}
+
+pub(crate) fn explain_in_rust(code: Option<i32>, log: &str, said: &str) -> Option<Reason> {
     let code = code.or_else(|| exception(log)).or_else(|| stopped_itself(log).then_some(AT_ONCE as i32))? as u32;
     // The window was closed, or the start was refused (said elsewhere).
     if code == 0 || code == CLOSED || said.contains("NOT STARTED: ") {

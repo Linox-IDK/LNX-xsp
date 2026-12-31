@@ -4,6 +4,9 @@
 //! `LNX_BLOOD=0`: the DLL is not loaded.
 
 use crate::card::Family;
+use crate::crash::Reason;
+use crate::pcinfo::Facts;
+use crate::warn::{Level, Pc, Warning};
 use std::sync::OnceLock;
 
 /// The DLL's functions, as in the header Blood writes for its exports.
@@ -47,6 +50,12 @@ exports! {
     pool_was_full: fn(*const u8, usize) -> u64;
     exception: fn(*const u8, usize) -> u64;
     code_of_log: fn(*const u8, usize) -> u64;
+    explain: fn(u64, *const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
+    warnings: fn(*const u8, usize, *mut u8, usize) -> u64;
+    pc_text: fn(*const u8, usize, *mut u8, usize) -> u64;
+    option: fn(*const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
+    set_option: fn(*const u8, usize, *const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
+    is_switch: fn(*const u8, usize) -> u64;
 }
 
 #[cfg(windows)]
@@ -221,6 +230,143 @@ pub fn exception(text: &str) -> Option<Option<i32>> {
 pub fn code_of_log(text: &str) -> Option<Option<i32>> {
     // SAFETY: a text with its length, only read.
     call(|b| unsafe { (b.code_of_log)(text.as_ptr(), text.len()) }).map(number)
+}
+
+// ---- Answers that are texts. ----
+
+/// Between the fields of a record, and between records (`blood/shared.blood`).
+const FIELD: char = '\u{1f}';
+const RECORD: char = '\u{1e}';
+
+/// The text `f` writes. `f` gives the length it needs and writes only what
+/// fits, so a second try has room for it.
+fn answer(f: impl Fn(&Blood, *mut u8, usize) -> u64) -> Option<String> {
+    let mut out = vec![0u8; 4096];
+    let mut length = call(|b| f(b, out.as_mut_ptr(), out.len()))? as usize;
+    if length > out.len() {
+        out = vec![0u8; length];
+        length = call(|b| f(b, out.as_mut_ptr(), out.len()))? as usize;
+    }
+    out.truncate(length.min(out.len()));
+    String::from_utf8(out).ok()
+}
+
+/// Values as one text of fields.
+fn pack(values: &[String]) -> String {
+    values.iter().map(|v| v.replace(FIELD, " ")).collect::<Vec<_>>().join("\u{1f}")
+}
+
+/// The same text for good: the window's records name their fixed words so.
+/// Blood says only texts written in it or a few made of them.
+fn keep(text: &str) -> &'static str {
+    static KEPT: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    match kept.iter().find(|t| **t == text) {
+        Some(t) => t,
+        None => {
+            let new: &'static str = Box::leak(text.to_owned().into_boxed_str());
+            kept.push(new);
+            new
+        }
+    }
+}
+
+fn some(text: &str) -> Option<&'static str> {
+    (!text.is_empty()).then(|| keep(text))
+}
+
+pub fn explain(code: Option<i32>, log: &str, said: &str) -> Option<Option<Reason>> {
+    let code = code.map_or(1 << 32, |c| u64::from(c as u32));
+    // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.explain)(code, log.as_ptr(), log.len(), said.as_ptr(), said.len(), p, n) })?;
+    let mut parts = out.split(FIELD);
+    Some(match (parts.next(), parts.next(), parts.next()) {
+        (Some(title), Some(todo), Some(fix)) => Some(Reason { title: keep(title), todo: keep(todo), fix: some(fix) }),
+        _ => None,
+    })
+}
+
+pub fn warnings(pc: &Pc) -> Option<Vec<Warning>> {
+    let flag = |on: bool| u8::from(on).to_string();
+    let age = pc.driver.and_then(|d| d.age).and_then(|a| u64::try_from(a).ok());
+    let facts = pack(&[
+        pc.card.name.clone(),
+        code(pc.card.family).to_string(),
+        pc.card.vram_mb.to_string(),
+        pc.ram.to_string(),
+        pc.commit.to_string(),
+        flag(pc.rebar_off),
+        pc.cpu_lacks.join(", "),
+        flag(pc.nvidia_missing),
+        flag(pc.one_stick),
+        flag(pc.driver.is_some()),
+        pc.driver.map(|d| d.version.clone()).unwrap_or_default(),
+        flag(age.is_some()),
+        age.unwrap_or(0).to_string(),
+        pc.frame_gen.to_string(),
+        pc.refresh.to_string(),
+        flag(pc.dlss_fg),
+    ]);
+    // SAFETY: a text with its length, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.warnings)(facts.as_ptr(), facts.len(), p, n) })?;
+    out.split(RECORD)
+        .filter(|r| !r.is_empty())
+        .map(|record| {
+            let mut parts = record.splitn(3, FIELD);
+            let level = match parts.next()? {
+                "0" => Level::Low,
+                "1" => Level::Medium,
+                "2" => Level::High,
+                _ => Level::Extreme,
+            };
+            let fix = some(parts.next()?);
+            Some(Warning { level, fix, text: parts.next()?.to_owned() })
+        })
+        .collect()
+}
+
+pub fn pc_text(f: &Facts) -> Option<String> {
+    let flag = |on: bool| u8::from(on).to_string();
+    let mut facts = vec![
+        f.version.clone(),
+        f.product.clone(),
+        f.build.clone(),
+        f.cpu.clone(),
+        f.ram.to_string(),
+        f.commit.to_string(),
+        flag(f.series_s),
+        f.size.clone(),
+        flag(f.free_shaders.is_some()),
+        f.free_shaders.unwrap_or(0).to_string(),
+        flag(f.free_game.is_some()),
+        f.free_game.unwrap_or(0).to_string(),
+        flag(f.last_run.is_some()),
+        f.last_run.clone().unwrap_or_default(),
+    ];
+    for g in &f.gpus {
+        facts.extend([g.name.clone(), g.driver.clone(), g.vram_mb.to_string()]);
+    }
+    let facts = pack(&facts);
+    // SAFETY: a text with its length, only read; `p` is writable for `n`.
+    answer(|b, p, n| unsafe { (b.pc_text)(facts.as_ptr(), facts.len(), p, n) }).filter(|t| !t.is_empty())
+}
+
+pub fn option(text: &str, key: &str) -> Option<Option<String>> {
+    // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.option)(text.as_ptr(), text.len(), key.as_ptr(), key.len(), p, n) })?;
+    Some(out.strip_prefix('=').map(str::to_owned))
+}
+
+pub fn set_option(text: &str, key: &str, value: &str) -> Option<String> {
+    // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.set_option)(text.as_ptr(), text.len(), key.as_ptr(), key.len(), value.as_ptr(), value.len(), p, n) })?;
+    // A file is never emptied: it has at least the line just set.
+    (!out.is_empty()).then_some(out)
+}
+
+pub fn is_switch(name: &str) -> Option<bool> {
+    // SAFETY: a text with its length, only read.
+    call(|b| unsafe { (b.is_switch)(name.as_ptr(), name.len()) != 0 })
 }
 
 #[cfg(test)]

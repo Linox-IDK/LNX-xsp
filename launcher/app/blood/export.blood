@@ -83,3 +83,45 @@ pub fn export_exception(of: [u8]) -> u64 {
 pub fn export_code_of_log(of: [u8]) -> u64 {
     code_of_log(text(of))
 }
+
+// A text written into Rust's buffer: its length, written only if it fits, so
+// that Rust can ask again with a buffer that large.
+fn give(answer: str, mut out: [u8]) -> u64 {
+    let bytes = std.bytes.of_str(answer)
+    if bytes.len() <= out.len() {
+        for i in 0..bytes.len() {
+            out[i] = bytes[i]
+        }
+    }
+    bytes.len()
+}
+
+@export("lnx_explain")
+pub fn export_explain(code: u64, log: [u8], said: [u8], mut out: [u8]) -> u64 {
+    give(explain(code, text(log), text(said)), mut out)
+}
+
+@export("lnx_warnings")
+pub fn export_warnings(facts: [u8], mut out: [u8]) -> u64 {
+    give(warnings(text(facts)), mut out)
+}
+
+@export("lnx_pc_text")
+pub fn export_pc_text(facts: [u8], mut out: [u8]) -> u64 {
+    give(pc_text(text(facts)), mut out)
+}
+
+@export("lnx_option")
+pub fn export_option(of: [u8], key: [u8], mut out: [u8]) -> u64 {
+    give(option(text(of), text(key)), mut out)
+}
+
+@export("lnx_set_option")
+pub fn export_set_option(of: [u8], key: [u8], value: [u8], mut out: [u8]) -> u64 {
+    give(set_option(text(of), text(key), text(value)), mut out)
+}
+
+@export("lnx_is_switch")
+pub fn export_is_switch(name: [u8]) -> u64 {
+    yes(is_switch(text(name)))
+}

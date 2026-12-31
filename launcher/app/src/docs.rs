@@ -50,6 +50,11 @@ fn option_line(line: &str) -> Option<(&str, &str, &str)> {
 
 /// The last value of `key` in options.ini, as launch.ps1 reads it.
 pub fn option(text: &str, key: &str) -> Option<String> {
+    // Blood says (`blood/`); the Rust below without the DLL.
+    crate::blood::option(text, key).unwrap_or_else(|| option_in_rust(text, key))
+}
+
+pub(crate) fn option_in_rust(text: &str, key: &str) -> Option<String> {
     text.lines().filter_map(option_line).filter(|(k, ..)| k.eq_ignore_ascii_case(key)).last().map(|(_, v, _)| v.to_ascii_lowercase())
 }
 
@@ -64,6 +69,11 @@ fn joined(lines: Vec<String>) -> String {
 /// `text` with `key = value` in place of the key's last line, its comment
 /// kept; a key the file does not have goes at the end.
 pub fn set_option(text: &str, key: &str, value: &str) -> String {
+    // Blood says (`blood/`); the Rust below without the DLL.
+    crate::blood::set_option(text, key, value).unwrap_or_else(|| set_option_in_rust(text, key, value))
+}
+
+pub(crate) fn set_option_in_rust(text: &str, key: &str, value: &str) -> String {
     let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
     match lines.iter().rposition(|l| option_line(l).is_some_and(|(k, ..)| k.eq_ignore_ascii_case(key))) {
         Some(i) => {
@@ -91,6 +101,11 @@ fn switch_off_line(line: &str) -> Option<(&str, &str)> {
 
 /// Whether launch.ps1 takes a line of this name (`(?:LARP|LNX)_\w+`).
 pub fn is_switch(name: &str) -> bool {
+    // Blood says (`blood/`); the Rust below without the DLL.
+    crate::blood::is_switch(name).unwrap_or_else(|| is_switch_in_rust(name))
+}
+
+pub(crate) fn is_switch_in_rust(name: &str) -> bool {
     ["LARP_", "LNX_"].iter().any(|p| name.strip_prefix(p).is_some_and(|rest| !rest.is_empty()))
         && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }

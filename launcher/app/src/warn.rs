@@ -139,6 +139,11 @@ pub fn cpu_lacks() -> Vec<&'static str> {
 
 /// The least serious first.
 pub fn warnings(pc: &Pc) -> Vec<Warning> {
+    // Blood says (`blood/`); the Rust below without the DLL.
+    crate::blood::warnings(pc).unwrap_or_else(|| warnings_in_rust(pc))
+}
+
+pub(crate) fn warnings_in_rust(pc: &Pc) -> Vec<Warning> {
     let mut all = Vec::new();
     let mut said = |level, text| all.push(Warning { level, text, fix: None });
     if !pc.cpu_lacks.is_empty() {

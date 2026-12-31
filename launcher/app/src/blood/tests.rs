@@ -30,7 +30,7 @@ fn the_switch() {
 #[ignore = "needs LNX_BLOOD_DLL"]
 fn versions_as_rust_says() {
     assert!(on(), "no DLL");
-    let pieces = ["0", "1", "2", "9", "10", "4294967295", "4294967296", ".", ".", ".", "v", "+", "-", " ", "test"];
+    let pieces = ["0", "1", "2", "9", "10", "4294967295", "4294967296", ".", ".", ".", "v", "+", "-", " ", "\u{a0}", "\t", "test"];
     let mut dice = Dice(1);
     for _ in 0..200_000 {
         let (a, b) = (dice.text(&pieces, 7), dice.text(&pieces, 7));
@@ -101,5 +101,115 @@ fn crash_logs_as_rust_says() {
     for _ in 0..100_000 {
         let name = dice.text(&pieces, 6);
         assert_eq!(super::code_of_log(&name), Some(code_of_log_in_rust(&name)), "{name:?}");
+    }
+}
+
+#[test]
+#[ignore = "needs LNX_BLOOD_DLL"]
+fn explanations_as_rust_says() {
+    use crate::crash::explain_in_rust;
+    assert!(on(), "no DLL");
+    let pieces = [
+        "; ending the process", "larp: unimplemented import", "panicked at", "LLVM ERROR: out of memory", "Your PC ran out of memory",
+        "NOT STARTED: ", "Your game files look MODIFIED", "waits for streaming with its pool full", "the streaming pause is over",
+        "+0x8f67e7", "+0x8f67e7a", "host GPU failure: ", "device removed", "DEVICE_REMOVED", "0x8007000E", "unhandled exception 0x",
+        "c0000005", "80000003", "887a0005", " ", "\n", "é",
+    ];
+    let codes: [u32; 12] = [0, 3, 0x8000_0003, 0x887A_0005, 0x887A_0006, 0xC000_0005, 0xC000_0135, 0xC000_001D, 0xC000_013A, 0xC000_0409, 1, u32::MAX];
+    let mut dice = Dice(4);
+    for _ in 0..100_000 {
+        let (log, said) = (dice.text(&pieces, 6), dice.text(&pieces, 3));
+        let code = (dice.roll(3) > 0).then(|| codes[dice.roll(codes.len() as u64) as usize] as i32);
+        assert_eq!(super::explain(code, &log, &said), Some(explain_in_rust(code, &log, &said)), "{code:?} {log:?} {said:?}");
+    }
+}
+
+#[test]
+#[ignore = "needs LNX_BLOOD_DLL"]
+fn warnings_as_rust_says() {
+    use crate::card::Card;
+    use crate::check::Driver;
+    use crate::warn::{Pc, warnings_in_rust};
+    assert!(on(), "no DLL");
+    let names = ["NVIDIA GeForce RTX 5060 Ti", "NVIDIA GeForce RTX 4070", "NVIDIA GeForce RTX 3060", "NVIDIA GeForce RTX 2060", "NVIDIA GeForce GTX 1660", "AMD Radeon RX 7600", "Intel Arc", ""];
+    let versions = ["32.0.16.1664", "32.0.16.2105", "32.0.16.1782", "32.0.15.6355", "32.0.16.3505", "31.0.1.1", "1.2", "x", "", "32.0.16.99999", "30.0.a.1"];
+    let lacks: [&[&str]; 3] = [&[], &["AVX2"], &["AVX", "FMA"]];
+    let mut dice = Dice(5);
+    for _ in 0..100_000 {
+        let name = names[dice.roll(names.len() as u64) as usize];
+        let vendor = if name.starts_with("NVIDIA") { 0x10de } else if name.starts_with("AMD") { 0x1002 } else { 0x8086 };
+        let card = Card { name: name.into(), family: Family::of_in_rust(vendor, name), vram_mb: [0, 4096, 6144, 8192, 16000][dice.roll(5) as usize], device: None };
+        let driver = Driver {
+            card: name.into(),
+            version: versions[dice.roll(versions.len() as u64) as usize].into(),
+            age: [None, Some(-5), Some(0), Some(180), Some(181), Some(365), Some(366), Some(2000)][dice.roll(8) as usize],
+            device: None,
+        };
+        let ram = [0, 8 << 30, 12 << 30, 16 << 30, 31 << 30, 64 << 30, 8_500_000_000u64][dice.roll(7) as usize];
+        let pc = Pc {
+            card: &card,
+            ram,
+            commit: [0, ram, ram + (1 << 30) - 1, ram + (1 << 30), 2 * ram, ram / 2][dice.roll(6) as usize],
+            rebar_off: dice.roll(2) == 1,
+            cpu_lacks: lacks[dice.roll(3) as usize],
+            nvidia_missing: dice.roll(2) == 1,
+            one_stick: dice.roll(2) == 1,
+            driver: (dice.roll(4) > 0).then_some(&driver),
+            frame_gen: dice.roll(7) as u32,
+            refresh: [0, 1, 59, 60, 61, 62, 144][dice.roll(7) as usize],
+            dlss_fg: dice.roll(2) == 1,
+        };
+        assert_eq!(super::warnings(&pc), Some(warnings_in_rust(&pc)), "{name} {} {:?} {ram}", driver.version, driver.age);
+    }
+}
+
+#[test]
+#[ignore = "needs LNX_BLOOD_DLL"]
+fn pc_info_as_rust_says() {
+    use crate::pcinfo::{Facts, Gpu, text_in_rust};
+    assert!(on(), "no DLL");
+    let words = ["Windows 10", " Pro", "Windows 11", "26100", "19045", "NVIDIA ", "AMD ", "32.0.16.1664", " ", "x", "é", "1920x1080"];
+    let mut dice = Dice(6);
+    let bytes = |d: &mut Dice| match d.roll(4) {
+        0 => 0,
+        1 => d.roll(200) << 30,
+        // Right on and beside half a tenth and half a GB.
+        2 => (d.roll(100) << 29) + d.roll(3),
+        _ => d.roll(1 << 40),
+    };
+    for _ in 0..50_000 {
+        let gpus = (0..dice.roll(3)).map(|_| Gpu { name: dice.text(&words, 3), driver: dice.text(&words, 2), vram_mb: [0, 511, 512, 7891, 8192][dice.roll(5) as usize] }).collect();
+        let f = Facts {
+            version: dice.text(&words, 2),
+            product: dice.text(&words, 3),
+            build: dice.text(&words, 2),
+            cpu: dice.text(&words, 3),
+            ram: bytes(&mut dice),
+            commit: bytes(&mut dice),
+            gpus,
+            series_s: dice.roll(2) == 1,
+            size: dice.text(&words, 2),
+            free_shaders: (dice.roll(2) == 1).then(|| bytes(&mut dice)),
+            free_game: (dice.roll(2) == 1).then(|| bytes(&mut dice)),
+            last_run: (dice.roll(2) == 1).then(|| dice.text(&words, 3)),
+        };
+        assert_eq!(super::pc_text(&f), Some(text_in_rust(&f)));
+    }
+}
+
+#[test]
+#[ignore = "needs LNX_BLOOD_DLL"]
+fn option_files_as_rust_says() {
+    use crate::docs::*;
+    assert!(on(), "no DLL");
+    let pieces = ["a", "B", "key", "Key", "=", "=", " ", "\t", ";", "#", "\n", "\n", "\r", "é", "\u{a0}", "1", "LNX_", "LARP_", "_", "-"];
+    let keys = ["a", "key", "B", "", "é"];
+    let mut dice = Dice(7);
+    for _ in 0..100_000 {
+        let (text, key, value) = (dice.text(&pieces, 14), keys[dice.roll(keys.len() as u64) as usize], dice.text(&pieces, 2));
+        assert_eq!(super::option(&text, key), Some(option_in_rust(&text, key)), "{text:?} {key:?}");
+        assert_eq!(super::set_option(&text, key, &value), Some(set_option_in_rust(&text, key, &value)), "{text:?} {key:?} {value:?}");
+        let name = dice.text(&pieces, 4);
+        assert_eq!(super::is_switch(&name), Some(is_switch_in_rust(&name)), "{name:?}");
     }
 }

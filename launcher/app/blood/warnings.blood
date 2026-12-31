@@ -1,0 +1,161 @@
+namespace Launcher
+
+// What is said before a start when the PC is short of something. Each warning
+// is a level (0 low, 1 medium, 2 high, 3 extreme), a button, and the words.
+
+// A driver older than this many days is called old.
+const OLD_DAYS: u64 = 180
+
+// "32.0.16.1664" is NVIDIA's driver 616.64.
+pub fn nvidia_number(version: str) -> Option<str> {
+    let parts = version.split(".")
+    if parts.len() < 2 {
+        return .None
+    }
+    let last_part = parts[parts.len() - 1].clone()
+    let before = parts[parts.len() - 2].clone()
+    if last_part.len() == 0 || before.len() == 0 {
+        return .None
+    }
+    while last_part.len() < 4 {
+        last_part = "0$last_part"
+    }
+    if last_part.len() != 4 {
+        return .None
+    }
+    for i in 0..before.len() {
+        if !is_digit(before.byte(i)) {
+            return .None
+        }
+    }
+    for i in 0..4 {
+        if !is_digit(last_part.byte(i)) {
+            return .None
+        }
+    }
+    let first = before[before.len() - 1..before.len()].clone()
+    let middle = last_part[0..2].clone()
+    let end = last_part[2..4].clone()
+    .Some("$first$middle.$end")
+}
+
+// The series with fewer reported crashes where DLSS generates frames: on those
+// cards its age alone is no reason to hurry someone off it.
+pub fn kept_on_purpose(card: str, number: str) -> bool {
+    number.starts_with("617.") && (card.contains("RTX 50") || card.contains("RTX 40"))
+}
+
+fn said(mut all: Vec<str>, level: u64, fix: str, words: str) {
+    all.push("$level${FIELD}$fix${FIELD}$words")
+}
+
+// `facts`, field by field: 0 card name, 1 family, 2 video memory in MB, 3 RAM,
+// 4 what may be committed, 5 Resizable BAR off, 6 what the processor lacks,
+// 7 NVIDIA setting missing, 8 one stick of RAM, 9 there is a driver,
+// 10 its version, 11 its age is known, 12 its age in days,
+// 13 frame generation's multiplier, 14 the screen's refresh rate,
+// 15 DLSS generates frames.
+pub fn warnings(facts: str) -> str {
+    let f = fields(facts)
+    if f.len() < 16 {
+        return ""
+    }
+    let card = f[0].clone()
+    let family = number_at(f, 1)
+    let vram_mb = number_at(f, 2)
+    let ram = number_at(f, 3)
+    let commit = number_at(f, 4)
+    let lacks = f[6].clone()
+    let has_driver = number_at(f, 9) == 1
+    let version = f[10].clone()
+    let has_age = number_at(f, 11) == 1
+    let age = number_at(f, 12)
+    let frame_gen = number_at(f, 13)
+    let refresh = number_at(f, 14)
+    let all: Vec<str> = []
+
+    if lacks.len() > 0 {
+        said(mut all, 2, "", "This processor has no $lacks, which the program is built for: it will close at the start.")
+    }
+    // NVIDIA cards without "RTX" in their name (GTX, GT, MX) have no ray tracing.
+    if family <= 3 && card.len() > 0 && !card.contains("RTX") {
+        said(mut all, 2, "", "$card has no ray tracing hardware. GTX cards are not supported: expect crashes, a black screen or very low FPS.")
+    }
+    let vram = sold_gb(vram_mb * 1048576)
+    if vram_mb > 0 && vram <= 6 {
+        let level: u64 = if vram <= 4 { 2 } else { 1 }
+        said(mut all, level, "", "The card has $vram GB of video memory, and the game is made for about 10. Use the Low-end PC or Performance preset.")
+    }
+    if ram != 0 {
+        let gb = sold_gb(ram)
+        if gb <= 12 {
+            let level: u64 = if gb <= 8 { 2 } else { 1 }
+            said(mut all, level, "", "This PC has $gb GB of RAM. Expect stutter or a crash from running out of memory. Close other programs.")
+        }
+        // With a page file the commit limit is well above the RAM.
+        let spare: u64 = if commit > ram { commit - ram } else { 0 }
+        if gb < 31 && commit > 0 && spare < 1073741824 {
+            said(mut all, 1, "", "Windows' page file is off or very small. The game has been measured using 23 GB of memory: let Windows manage the page file.")
+        }
+    }
+    if number_at(f, 5) == 1 && has_rebar(card) {
+        said(mut all, 1, "", "Resizable BAR is off, so textures load much slower. Turn on \"Re-Size BAR Support\" and \"Above 4G Decoding\" in the BIOS (CSM must be off).")
+    }
+    if number_at(f, 8) == 1 {
+        // Extreme on purpose: the project's own choice, whatever else is listed.
+        said(mut all, 3, "", "This PC has one stick of RAM, so its memory most likely runs on one channel, with about half the bandwidth of two. This game can lose a lot of FPS and stutter from that. A second stick like it helps.")
+    }
+    let number: str = ""
+    if has_driver && card.contains("NVIDIA") {
+        number = nvidia_number(version) ?? ""
+    }
+    if has_driver {
+        let name: str = if number.len() > 0 { "NVIDIA driver $number" } else { "The graphics driver" }
+        let months = age / 30
+        if number == "635.05" {
+            said(mut all, 2, "", "$name, the developer driver, cannot build the game's ray tracing shaders. Install a normal GeForce driver.")
+        } else if number.starts_with("616.") && card.contains("RTX 50") {
+            said(mut all, 1, "", "$name can crash RTX 50 cards while shaders are built. Another version is safer.")
+        } else if has_age && age > OLD_DAYS && !kept_on_purpose(card, number) {
+            let level: u64 = if age > 365 { 1 } else { 0 }
+            said(mut all, level, "", "$name is about $months months old. Update it, above all before you report a problem.")
+        }
+    }
+    // Crash reports sent in: many PCs on a 621 driver with DLSS frame generation on.
+    if number_at(f, 15) == 1 && family <= 1 && has_driver {
+        if nvidia_number(version) is .Some(all_of_it) {
+            let major = all_of_it.split(".")
+            if (whole(major[0]) ?? 0) == 621 {
+                said(mut all, 1, "", "NVIDIA driver $all_of_it comes up in many crash reports of ports like this one with DLSS frame generation on. If the game crashes, set Frame generator to fsr, or try another driver.")
+            }
+        }
+    }
+    if number_at(f, 7) == 1 {
+        said(mut all, 2, "nvidia", "The NVIDIA driver setting the game needs is not applied, so the game will not start.")
+    }
+    // Screens say 59 for 59.94.
+    if frame_gen >= 3 && refresh >= 1 && refresh <= 61 {
+        let own = (refresh + frame_gen - 1) / frame_gen
+        said(mut all, 1, "", "Frame generation is set to ${frame_gen}x and the main screen runs at $refresh Hz: only about $own of the frames it shows each second can be the game's own, so controls can feel slower. Set frame generation to 2x or off.")
+    }
+    // The least serious first, in the order said within a level.
+    let out: str = ""
+    for level in 0..4 {
+        let mark = "$level$FIELD"
+        for i in 0..all.len() {
+            if all[i].starts_with(mark) {
+                if out.len() > 0 {
+                    out.push(RECORD)
+                }
+                out.push(all[i])
+            }
+        }
+    }
+    out
+}
+
+test "driver numbers" {
+    assert (nvidia_number("32.0.16.1664") ?? "") == "616.64"
+    assert (nvidia_number("31.0.1.1") ?? "") == "100.01"
+    assert nvidia_number("abc").is_none()
+}

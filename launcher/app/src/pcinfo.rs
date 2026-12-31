@@ -42,6 +42,11 @@ pub fn windows_name(product: &str, build: &str) -> String {
 }
 
 pub fn text(f: &Facts) -> String {
+    // Blood says (`blood/`); the Rust below without the DLL.
+    crate::blood::pc_text(f).unwrap_or_else(|| text_in_rust(f))
+}
+
+pub(crate) fn text_in_rust(f: &Facts) -> String {
     let gb = |b: u64| b as f64 / (1u64 << 30) as f64;
     let mut out = vec![format!("LNX-xsp {}", f.version), windows_name(&f.product, &f.build)];
     if !f.build.is_empty() {

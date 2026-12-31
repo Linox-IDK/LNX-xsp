@@ -25,7 +25,7 @@ fn part(text: str) -> Option<u64> {
 
 // "v2.10.0" as [2, 10]. Nothing if a part is not a number ("2.2-test").
 fn numbers(version: str) -> Option<Vec<u64>> {
-    let text = version.trim().clone()
+    let text = trim_all(version)
     while text.starts_with("v") {
         text = text[1..text.len()].clone()
     }

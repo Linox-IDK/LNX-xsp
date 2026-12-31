@@ -2,5 +2,5 @@ Package {
     name: "launcher"
     version: "0.1.0"
     entry: "launcher.main"
-    ffi: Ffi { symbols: ["lnx_is_newer", "lnx_family", "lnx_has_rebar", "lnx_sold_gb", "lnx_suggested", "lnx_series_s", "lnx_preset_value", "lnx_stopped_itself", "lnx_out_of_memory", "lnx_was_removed", "lnx_pool_was_full", "lnx_exception", "lnx_code_of_log"] }
+    ffi: Ffi { symbols: ["lnx_is_newer", "lnx_family", "lnx_has_rebar", "lnx_sold_gb", "lnx_suggested", "lnx_series_s", "lnx_preset_value", "lnx_stopped_itself", "lnx_out_of_memory", "lnx_was_removed", "lnx_pool_was_full", "lnx_exception", "lnx_code_of_log", "lnx_explain", "lnx_warnings", "lnx_pc_text", "lnx_option", "lnx_set_option", "lnx_is_switch"] }
 }

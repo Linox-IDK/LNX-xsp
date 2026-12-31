@@ -1,0 +1,105 @@
+namespace Launcher
+
+// Why a run ended badly, in words: the title, what to do, and the button the
+// window offers. Nothing (an empty text) if nothing says it did end badly.
+
+const CLOSED: u64 = 3221225786
+const AT_ONCE: u64 = 3221226505
+const CARD_LOST: u64 = 2289696773
+const CARD_FAILED: str = "host GPU failure: "
+const NO_JOB_SLOT: str = "+0x8f67e7"
+
+fn reason(title: str, todo: str, fix: str) -> str {
+    "$title${FIELD}$todo${FIELD}$fix"
+}
+
+fn reset() -> str {
+    reason("Your graphics card was reset.", "Update the driver, and remove any overclock.", "driver")
+}
+
+// Where the game stops when none of its slots for a batch of work is free:
+// the mark, not followed by another hex digit.
+fn no_job_slot(log: str) -> bool {
+    let pieces = log.split(NO_JOB_SLOT)
+    for i in 1..pieces.len() {
+        let rest = pieces[i].clone()
+        if rest.len() == 0 {
+            return true
+        }
+        if hex(rest.byte(0)).is_none() {
+            return true
+        }
+    }
+    false
+}
+
+// `code`: the exit code as its 32 bits, or `NO_NUMBER` where it is not known.
+pub fn explain(code: u64, log: str, said: str) -> str {
+    let number = code
+    if number == NO_NUMBER {
+        number = exception(log)
+    }
+    if number == NO_NUMBER && stopped_itself(log) {
+        number = AT_ONCE
+    }
+    if number == NO_NUMBER {
+        return ""
+    }
+    // The window was closed, or the start was refused (said elsewhere).
+    if number == 0 || number == CLOSED || said.contains("NOT STARTED: ") {
+        return ""
+    }
+    if said.contains("Your game files look MODIFIED") {
+        return reason("Your game files were changed.", "Put back the original files, or reinstall the game.", "")
+    }
+    // Out of memory ends the game with the same numbers as other faults.
+    if out_of_memory(log) || said.contains("Your PC ran out of memory") {
+        return reason("Your PC ran out of memory.", "Close browsers and big programs, make the Windows page file 32768 MB, then restart the PC.", "memory")
+    }
+    if number == 0x80000003 {
+        if pool_was_full(log) {
+            return reason("The game ran out of room for textures while loading an area.", "Pick a lighter preset. If you lowered the texture budget, set it back to default.", "presets")
+        }
+        if no_job_slot(log) {
+            return reason("Your processor could not keep up with the game.", "Close other programs, pick a lighter preset, and leave \"Overloaded processor\" in Fixes on.", "presets")
+        }
+        return reason("The game stopped itself on an internal check.", "Turn the ultrawide mod off, then try Series X.", "check")
+    }
+    if number == CARD_LOST {
+        let .Some(at) = last(log, CARD_FAILED) else {
+            return reset()
+        }
+        let what = log[at + CARD_FAILED.len()..log.len()].clone()
+        if was_removed(what) {
+            return reset()
+        }
+        // E_OUTOFMEMORY.
+        if what.contains("0x8007000E") {
+            return reason("The game ran out of video memory.", "Pick a lighter preset, and close other programs that use the graphics card.", "presets")
+        }
+        return reason("The program could not finish a step on the graphics card, and stopped.", "This is likely a fault of the program, not of your PC. Make a report and send it to the developer.", "report")
+    }
+    if number == 0x887A0006 {
+        return reason("Your graphics card stopped responding.", "Update the driver, remove any overclock and lower the settings.", "driver")
+    }
+    if number == 0xC0000005 {
+        return reason("The game crashed on a bad memory access. This is not your RAM being full.", "Apply the NVIDIA setting, close overlays (Afterburner, ReShade, recorders), turn the ultrawide mod off, then try a safe start.", "nvidia")
+    }
+    if number == AT_ONCE {
+        if stopped_itself(log) || log.contains("panicked at") {
+            return reason("The program hit an error of its own and stopped.", "This is not your PC's fault. Make a report and send it to the developer.", "report")
+        }
+        return reason("Something in the game stopped it at once, without saying what.", "Close overlays (Afterburner, ReShade, recorders) and try again. If it comes back, make a report and send it to the developer.", "report")
+    }
+    if number == 0xC0000135 {
+        return reason("A file the game needs is missing.", "Unzip the whole download again, and check that your antivirus did not remove files.", "check")
+    }
+    // What a processor without AVX2 does with the game's code (and ours).
+    if number == 0xC000001D {
+        return reason("The game used an instruction your processor does not have.", "It needs a processor with AVX2 (Intel 2013 or newer, any AMD Ryzen). If yours has it, make a report.", "check")
+    }
+    if log.contains("device removed") || log.contains("DEVICE_REMOVED") {
+        return reset()
+    }
+    reason("The game crashed, and the cause is not known.", "Make a report and send it to the developer.", "report")
+}

@@ -1,0 +1,93 @@
+namespace Launcher
+
+// The text files the game and its scripts read, edited a line at a time:
+// every other line, comment and unknown key stays as it was.
+
+// Where a line's comment begins.
+fn comment_at(line: str) -> u64 {
+    for i in 0..line.len() {
+        let b = line.byte(i)
+        if b == ';' || b == '#' {
+            return i
+        }
+    }
+    line.len()
+}
+
+// The key and the value of a line of options.ini, or nothing.
+fn option_line(line: str) -> Option<Vec<str>> {
+    let at = comment_at(line)
+    let head = line[0..at].clone()
+    let sign = head.find("=") catch {
+        std.NotFound { .. } => return .None
+    }
+    let parts: Vec<str> = []
+    parts.push(trim_all(head[0..sign].clone()))
+    parts.push(trim_all(head[sign + 1..head.len()].clone()))
+    parts.push(line[at..line.len()].clone())
+    .Some(parts)
+}
+
+fn lower(text: str) -> str {
+    std.text.ascii_lower_str(text)
+}
+
+// The last value of `key`, as launch.ps1 reads it, after a `=`. Nothing (an
+// empty text) if no line has the key.
+pub fn option(text: str, key: str) -> str {
+    let found: str = ""
+    let wanted = lower(key)
+    for line in lines_of(text) {
+        if option_line(line) is .Some(parts) {
+            if lower(parts[0]) == wanted {
+                let value = lower(parts[1])
+                found = "=$value"
+            }
+        }
+    }
+    found
+}
+
+fn joined(lines: Vec<str>) -> str {
+    let out = std.text.join(lines, "\n")
+    out.push("\n")
+    out
+}
+
+// `text` with `key = value` in place of the key's last line, its comment kept;
+// a key the file does not have goes at the end.
+pub fn set_option(text: str, key: str, value: str) -> str {
+    let lines = lines_of(text)
+    let wanted = lower(key)
+    let at: u64 = lines.len()
+    let comment: str = ""
+    for i in 0..lines.len() {
+        if option_line(lines[i]) is .Some(parts) {
+            if lower(parts[0]) == wanted {
+                at = i
+                comment = trim_end_all(parts[2])
+            }
+        }
+    }
+    let new = "$key = $value $comment"
+    if at < lines.len() {
+        lines[at] = trim_end_all(new)
+    } else {
+        lines.push("$key = $value")
+    }
+    joined(lines)
+}
+
+// Whether launch.ps1 takes a line of this name (`(?:LARP|LNX)_\w+`).
+pub fn is_switch(name: str) -> bool {
+    if !((name.starts_with("LARP_") && name.len() > 5) || (name.starts_with("LNX_") && name.len() > 4)) {
+        return false
+    }
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        if !is_digit(b) && !is_letter(b) && b != '_' {
+            return false
+        }
+    }
+    true
+}
