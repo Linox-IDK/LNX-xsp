@@ -163,7 +163,10 @@ unsafe fn start(
         replace_picture,
         show_low,
         hide_low,
-        kinds: api::LENS,
+        kinds: api::SHADOW,
+        reserved: 0,
+        show_low_right,
+        hide_low_right,
     }));
     let mut plugin = api::Plugin::default();
     // SAFETY: the version is this one, so this is its signature.
@@ -327,6 +330,21 @@ extern "C" fn hide_low() {
     overlay::hide_low();
 }
 
+extern "C" fn show_low_right(panel: *const api::Panel, right: f32, bottom: f32) {
+    // SAFETY: as in `show`.
+    let Some(panel) = (unsafe { panel.as_ref() }) else {
+        return;
+    };
+    // SAFETY: as above.
+    let panel = unsafe { of_plugin(panel, &pictures()) };
+    let away = |v: f32| v.max(0.0).min(LARGEST);
+    overlay::show_low_right(panel, away(right), away(bottom));
+}
+
+extern "C" fn hide_low_right() {
+    overlay::hide_low_right();
+}
+
 fn pictures() -> MutexGuard<'static, Vec<(u32, Art)>> {
     PICTURES.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -412,6 +430,7 @@ fn face(face: u32) -> Face {
         api::NAME => Face::Name,
         api::STRONG => Face::Strong,
         api::KANJI => Face::Kanji,
+        api::DIAL => Face::Dial,
         _ => Face::Body,
     }
 }
@@ -517,6 +536,25 @@ unsafe fn of_plugin(panel: &api::Panel, pictures: &[(u32, Art)]) -> overlay::Pan
                 at,
                 paint: (ink(item.ink[0]), bound(item.much[0], 0.0, 1.0)),
             },
+            api::SHAPE => overlay::Item::Shape {
+                // SAFETY: the caller's.
+                corners: unsafe { corners(item.text) }
+                    .into_iter()
+                    .map(|c| c.map(place))
+                    .collect(),
+                paint: (ink(item.ink[0]), bound(item.much[0], 0.0, 1.0)),
+            },
+            api::SOFT if at[2] > at[0] && at[3] > at[1] => overlay::Item::Soft {
+                at,
+                soft: size,
+                paint: (ink(item.ink[0]), bound(item.much[0], 0.0, 1.0)),
+            },
+            api::SHADOW => overlay::Item::Shadow {
+                by: [at[0], at[1]],
+                // (No more than makes sense: the wider, the longer it takes.)
+                soft: size.min(40.0),
+                much: bound(item.much[0], 0.0, 1.0),
+            },
             api::GLASS => {
                 p.glass = true;
                 continue;
@@ -530,6 +568,20 @@ unsafe fn of_plugin(panel: &api::Panel, pictures: &[(u32, Art)]) -> overlay::Pan
         .map(|h| (h.at, h.number))
         .collect();
     p
+}
+
+/// The corners of a [`api::SHAPE`], which need not lie on even addresses.
+///
+/// # Safety
+/// `of` is readable.
+unsafe fn corners(of: api::Text) -> Vec<[f32; 2]> {
+    let len = (of.len / 8).min(api::MOST_CORNERS);
+    if of.at.is_null() {
+        return Vec::new();
+    }
+    // SAFETY: the caller's, and `len` corners of eight bytes are in it.
+    let at = |n: usize| unsafe { of.at.cast::<[f32; 2]>().add(n).read_unaligned() };
+    (0..len).map(at).collect()
 }
 
 extern "C" fn measure(text: api::Text, of: u32, size: f32, track: f32) -> f32 {
@@ -631,6 +683,228 @@ mod tests {
     }
 
     #[test]
+    fn shapes_and_soft_things() {
+        let corners = [[1.0f32, 2.0], [30.0, 4.0], [5.0, 20.0]];
+        let mut shape = item(api::SHAPE);
+        shape.much[0] = 0.5;
+        // Not at an even address, and four bytes too many.
+        let mut bytes = vec![0u8];
+        bytes.extend(corners.as_flattened().iter().flat_map(|v| v.to_ne_bytes()));
+        bytes.extend([1; 4]);
+        shape.text = api::Text {
+            at: bytes[1..].as_ptr(),
+            len: bytes.len() - 1,
+        };
+        let p = panel(&[item(api::SOFT), item(api::SHADOW), shape], 9);
+        let paint = |much| (Ink::Accent, much);
+        assert_eq!(
+            p.items[0],
+            overlay::Item::Soft {
+                at: [10.0, 10.0, 50.0, 30.0],
+                soft: 12.0,
+                paint: paint(1.0)
+            }
+        );
+        assert_eq!(
+            p.items[1],
+            overlay::Item::Shadow {
+                by: [10.0; 2],
+                soft: 12.0,
+                much: 1.0
+            }
+        );
+        assert_eq!(
+            p.items[2],
+            overlay::Item::Shape {
+                corners: corners.to_vec(),
+                paint: paint(0.5)
+            }
+        );
+        // No corners, far too many, and no numbers: no harm.
+        let many = vec![[f32::NAN, 1e30]; 9 * api::MOST_CORNERS];
+        let mut odd = [
+            item(api::SHAPE),
+            item(api::SHAPE),
+            item(api::SOFT),
+            item(api::SHADOW),
+        ];
+        odd[0].text = api::Text {
+            at: std::ptr::null(),
+            len: 80,
+        };
+        odd[1].text = api::Text {
+            at: many.as_ptr().cast(),
+            len: size_of_val(&many[..]),
+        };
+        (odd[2].size, odd[3].size, odd[3].at[0]) = (f32::NAN, 1e30, f32::NEG_INFINITY);
+        let p = panel(&odd, 9);
+        let overlay::Item::Shape { corners, .. } = &p.items[1] else {
+            panic!()
+        };
+        assert_eq!((p.items.len(), corners.len()), (4, api::MOST_CORNERS));
+        assert_eq!(overlay::see_through(&p, 1.0).0, [100, 50]);
+    }
+
+    /// The two small panels do not take each other's place, and neither is
+    /// seen while a panel is in the middle.
+    #[test]
+    fn both_low_panels_show_at_once_and_not_under_a_menu() {
+        let _one = DRIVE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut square = item(api::ROUND);
+        (square.at, square.size, square.align) = ([20.0, 20.0, 80.0, 40.0], 0.0, 0);
+        let panel = api::Panel {
+            width: 100.0,
+            height: 50.0,
+            items: &square,
+            items_len: 1,
+            ground: 0,
+            hot: std::ptr::null(),
+            hot_len: 0,
+        };
+        let file = std::env::temp_dir().join(format!("lnx-low-{}.bmp", std::process::id()));
+        let seen = || {
+            overlay::save_output(400, 1080, &file);
+            let bytes = std::fs::read(&file).unwrap();
+            // The middle of the square of each, and a corner of each.
+            [(60, 1000), (340, 1000), (12, 978), (292, 978)].map(|(x, y): (usize, usize)| {
+                <[u8; 3]>::try_from(&bytes[54 + y * 1200 + x * 3..][..3]).unwrap()
+            })
+        };
+        let (title, square) = ([80, 70, 60], [62, 38, 198]);
+        show_low(&panel, 10.0, 60.0);
+        show_low_right(&panel, 10.0, 60.0);
+        let [left, right, left_ground, right_ground] = seen();
+        assert_eq!([left, right], [square; 2]);
+        assert_eq!(right_ground, title, "see-through where nothing is on it");
+        assert_ne!(left_ground, title, "the other one has a ground");
+        hide_low();
+        assert_eq!(seen()[..2], [title, square], "each goes on its own");
+        show(&panel);
+        assert_eq!(seen()[1], title, "a menu shows");
+        hide();
+        assert_eq!(seen()[1], square, "and it is back");
+        hide_low_right();
+        std::fs::remove_file(file).unwrap();
+    }
+
+    /// An older layer's `Host` is shorter, and a plugin sees what it lacks.
+    #[test]
+    fn a_plugin_sees_which_functions_are_there() {
+        use std::mem::offset_of;
+        let mut host = [0u64; size_of::<api::Host>() / 8];
+        let at = host.as_mut_ptr().cast::<api::Host>();
+        let mut of = |size: usize, kinds: u32| {
+            // SAFETY: a whole one, of which only the numbers are looked at.
+            unsafe {
+                (&raw mut (*at).size).write(size as u32);
+                (&raw mut (*at).kinds).write(kinds);
+                (
+                    api::Host::has_low(at),
+                    [api::ROUND, api::LENS, api::SHADOW].map(|k| api::Host::draws(at, k)),
+                    api::Host::has_low_right(at),
+                )
+            }
+        };
+        let first = offset_of!(api::Host, title_picture);
+        assert_eq!(of(first, 99), (false, [false; 3], false));
+        assert_eq!(
+            of(offset_of!(api::Host, kinds), 99),
+            (true, [false; 3], false)
+        );
+        // The one from before the panel low on the right, 192 bytes.
+        assert_eq!(of(192, api::LENS), (true, [true, true, false], false));
+        assert_eq!(
+            of(size_of::<api::Host>(), api::SHADOW),
+            (true, [true; 3], true)
+        );
+    }
+
+    /// `LNX_PANEL_FILES=<folder>` makes pictures of the panels a plugin's own
+    /// test has written there (`*.panel`: the width, the height, how many
+    /// items; then for each its numbers in their order, the length of its text
+    /// or its corners, and those). For each at 1080 and 1440 rows a file
+    /// `<name>-<width>x<height>.rgba` of its pixels, their colour times their
+    /// cover and their cover; and a bitmap of a whole picture with it.
+    #[test]
+    fn a_kept_panel_is_drawn() {
+        let Some(folder) = std::env::var_os("LNX_PANEL_FILES").map(PathBuf::from) else {
+            return;
+        };
+        let _one = DRIVE.lock().unwrap_or_else(|e| e.into_inner());
+        let files = std::fs::read_dir(&folder)
+            .unwrap()
+            .map(|f| f.unwrap().path());
+        let mut made = 0;
+        for file in files.filter(|f| f.extension().is_some_and(|e| e == "panel")) {
+            let bytes = std::fs::read(&file).unwrap();
+            let mut rest = &bytes[..];
+            let mut word = |rest: &mut &[u8]| {
+                let (word, after) = rest.split_first_chunk::<4>().unwrap();
+                *rest = after;
+                u32::from_le_bytes(*word)
+            };
+            let [width, height] = [0; 2].map(|_| f32::from_bits(word(&mut rest)));
+            let mut items = Vec::new();
+            for _ in 0..word(&mut rest) {
+                let kind = word(&mut rest);
+                let mut number = |rest: &mut &[u8]| f32::from_bits(word(rest));
+                let at = [0; 4].map(|_| number(&mut rest));
+                let lean = [0; 2].map(|_| number(&mut rest));
+                let ink = [0; 2].map(|_| word(&mut rest));
+                let [m0, m1, size, track] = [0; 4].map(|_| f32::from_bits(word(&mut rest)));
+                let [face, align, len] = [0; 3].map(|_| word(&mut rest));
+                let (text, after) = rest.split_at(len as usize);
+                rest = after;
+                let text = api::Text {
+                    at: text.as_ptr(),
+                    len: text.len(),
+                };
+                items.push(api::Item {
+                    kind,
+                    at,
+                    lean,
+                    ink,
+                    much: [m0, m1],
+                    size,
+                    track,
+                    text,
+                    face,
+                    align,
+                    picture: 0,
+                    fit: api::FILL,
+                });
+            }
+            assert!(rest.is_empty());
+            let panel = api::Panel {
+                width,
+                height,
+                items: items.as_ptr(),
+                items_len: items.len(),
+                ground: 0,
+                hot: std::ptr::null(),
+                hot_len: 0,
+            };
+            let name = file.file_stem().unwrap().to_string_lossy().into_owned();
+            // SAFETY: the lists above.
+            let drawn = unsafe { of_plugin(&panel, &[]) };
+            for (w, h) in [(1920, 1080), (2560, 1440)] {
+                let ([pw, ph], pixels) = overlay::see_through(&drawn, h as f32 / 1080.0);
+                std::fs::write(
+                    folder.join(format!("{name}-{pw}x{ph}.rgba")),
+                    pixels.as_flattened(),
+                )
+                .unwrap();
+                show_low_right(&panel, 0.0, 0.0);
+                overlay::save_output(w, h, &folder.join(format!("{name}-{h}.bmp")));
+                hide_low_right();
+            }
+            made += 1;
+        }
+        eprintln!("{made} panels drawn");
+        assert!(made > 0);
+    }
+
+    #[test]
     fn round_things_and_lenses() {
         let mut square = item(api::ROUND);
         square.align = 0;
@@ -708,7 +982,7 @@ mod tests {
         std::fs::remove_file(text).unwrap();
     }
 
-    /// Held by a test that says where the title's drive is: there is one for all.
+    /// Held by a test that says where the title's drive is, or shows panels: there is one for all.
     static DRIVE: Mutex<()> = Mutex::new(());
 
     #[test]
@@ -754,7 +1028,12 @@ mod tests {
             let image = larp_loader::load(&title, &folder).unwrap();
             assert!(larp_loader::title_tls_index().is_some_and(|i| i != 0));
             // SAFETY: just mapped, and it stays for good.
-            unsafe { std::slice::from_raw_parts(image.base() as *const u8, image.info().size_of_image as usize) }
+            unsafe {
+                std::slice::from_raw_parts(
+                    image.base() as *const u8,
+                    image.info().size_of_image as usize,
+                )
+            }
         });
         if let Some(f) = larp_game::hooks::hooks(&hash).and_then(|h| h.script_interpreter) {
             assert_eq!(&image[f.rva..][..f.entry.len()], f.entry);
@@ -762,7 +1041,10 @@ mod tests {
         // SAFETY: the tester's own plugin, and an image that stays.
         let plugin = unsafe { start(&file, &hash, image.as_ptr() as usize, image.len(), true) }
             .expect("it starts");
-        eprintln!("MEASURED {} pictures replaced", crate::modules::dstorage::stand_in::count());
+        eprintln!(
+            "MEASURED {} pictures replaced",
+            crate::modules::dstorage::stand_in::count()
+        );
         assert_eq!(plugin.key, 0x73);
         let input = plugin.input.expect("a menu");
         let poll = |held: u32, flags: u32| {
@@ -806,7 +1088,9 @@ mod tests {
             {
                 let size = std::env::var("LNX_PANEL_SIZE").ok();
                 let size = size.as_deref().and_then(|s| s.split_once('x'));
-                let (w, h) = size.map_or((1920, 1080), |(w, h)| (w.parse().unwrap(), h.parse().unwrap()));
+                let (w, h) = size.map_or((1920, 1080), |(w, h)| {
+                    (w.parse().unwrap(), h.parse().unwrap())
+                });
                 overlay::save_output(w, h, &folder.join(format!("{name}.bmp")));
             }
         }

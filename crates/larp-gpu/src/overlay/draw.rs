@@ -94,6 +94,16 @@ pub enum Item {
     /// A round piece of thicker glass in the middle of `at`. The glass panel's
     /// shader makes it (`super::glass`); on a plain panel it is a disc.
     Lens { at: [f32; 4], paint: (Ink, f32) },
+    /// What is inside these corners, whose last is joined to the first. Its
+    /// sides do not cross.
+    Shape { corners: Vec<[f32; 2]>, paint: (Ink, f32) },
+    /// The circle in the middle of `at`, blurred: `soft` is how far (a
+    /// Gaussian's deviation).
+    Soft { at: [f32; 4], soft: f32, paint: (Ink, f32) },
+    /// All that comes after it throws a soft shadow, so far right and down, on
+    /// what came before it. Only on a see-through panel ([`super::clear`]), and
+    /// once.
+    Shadow { by: [f32; 2], soft: f32, much: f32 },
     /// A line of text; `y` is the middle of its capitals.
     Text { x: f32, y: f32, text: String, face: Face, size: f32, track: f32, ink: Ink, align: Align },
 }
@@ -157,15 +167,22 @@ impl Panel {
     }
 }
 
-struct Canvas {
+/// Of [`raster`] a pixel is a colour; on a panel without a ground it has a
+/// fourth byte, how much of it is covered, and its colour is times that.
+struct Canvas<const N: usize> {
     width: usize,
     height: usize,
-    pixels: Vec<[u8; 3]>,
+    pixels: Vec<[u8; N]>,
     /// [`Item::Lens`]es are drawn as discs.
     discs: bool,
 }
 
-fn mix(under: [u8; 3], over: [u8; 3], by: f32) -> [u8; 3] {
+/// A colour as what is laid on a pixel: all of it covered.
+fn whole<const N: usize>(colour: [u8; 3]) -> [u8; N] {
+    std::array::from_fn(|n| colour.get(n).copied().unwrap_or(255))
+}
+
+fn mix<const N: usize>(under: [u8; N], over: [u8; N], by: f32) -> [u8; N] {
     std::array::from_fn(|n| (f32::from(under[n]) + (f32::from(over[n]) - f32::from(under[n])) * by + 0.5) as u8)
 }
 
@@ -215,7 +232,7 @@ pub(super) fn circle([l, t, r, b]: [f32; 4]) -> [f32; 3] {
     [(l + r) / 2.0, (t + b) / 2.0, ((r - l).min(b - t) / 2.0).max(0.0)]
 }
 
-impl Canvas {
+impl<const N: usize> Canvas<N> {
     fn draw(&mut self, items: &[Item], scale: f32) {
         for item in items {
             match item {
@@ -227,7 +244,9 @@ impl Canvas {
                     let [x, y, r] = circle(*at).map(|v| v * scale);
                     self.round([x - r, y - r, x + r, y + r], r, Form::Box, *paint);
                 }
-                Item::Lens { .. } => {}
+                Item::Lens { .. } | Item::Shadow { .. } => {}
+                Item::Shape { corners, paint } => self.shape(corners, scale, *paint),
+                Item::Soft { at, soft, paint } => self.soft(circle(*at).map(|v| v * scale), soft * scale, *paint),
                 Item::Whole { at: [l, t, r, b], art } => {
                     let ([w, h], [x, y]) = art.within([r - l, b - t]);
                     self.art([l + x, t + y, l + x + w, t + y + h].map(|v| v * scale), art, 0.5, 0.0);
@@ -246,7 +265,7 @@ impl Canvas {
 
     fn slab(&mut self, at: [f32; 4], lean: [f32; 2], paint: [(Ink, f32); 2]) {
         let [x0, y0, x1, y1] = at;
-        let [from, to] = paint.map(|(ink, much)| (ink.rgb(), much));
+        let [from, to] = paint.map(|(ink, much)| (whole(ink.rgb()), much));
         for y in y0.max(0.0) as usize..(y1.ceil().max(0.0) as usize).min(self.height) {
             let tall = within(y, y0, y1);
             let up = 1.0 - ((y as f32 + 0.5 - y0) / (y1 - y0)).clamp(0.0, 1.0);
@@ -277,7 +296,7 @@ impl Canvas {
     }
 
     fn round(&mut self, at: [f32; 4], radius: f32, form: Form, (ink, much): (Ink, f32)) {
-        let colour = ink.rgb();
+        let colour = whole(ink.rgb());
         let [x0, y0, x1, y1] = at;
         for y in y0.max(0.0) as usize..(y1.ceil().max(0.0) as usize).min(self.height) {
             for x in x0.max(0.0) as usize..(x1.ceil().max(0.0) as usize).min(self.width) {
@@ -285,6 +304,85 @@ impl Canvas {
                 if cover > 0.0 {
                     let pixel = &mut self.pixels[y * self.width + x];
                     *pixel = mix(*pixel, colour, cover * much);
+                }
+            }
+        }
+    }
+
+    /// For each pixel exactly as much as the shape covers of it: each side adds
+    /// what lies right of it in its rows, or takes it away, by whether it goes
+    /// down or up; the sum along a row is the cover.
+    fn shape(&mut self, corners: &[[f32; 2]], scale: f32, (ink, much): (Ink, f32)) {
+        let Some(last) = corners.last() else { return };
+        let bounds = |n: usize, most: usize| {
+            let (least, far) = corners.iter().fold((f32::MAX, f32::MIN), |(l, f), c| (l.min(c[n] * scale), f.max(c[n] * scale)));
+            (least.floor().max(0.0) as usize, (far.ceil().max(0.0) as usize).min(most))
+        };
+        let ((left, right), (top, bottom)) = (bounds(0, self.width), bounds(1, self.height));
+        if left >= right || top >= bottom {
+            return;
+        }
+        let (wide, high) = (right - left, bottom - top);
+        let stride = wide + 2;
+        let mut sums = vec![0.0f32; stride * high];
+        let on = |c: &[f32; 2]| [c[0] * scale - left as f32, c[1] * scale - top as f32];
+        let mut from = on(last);
+        for corner in corners {
+            let to = on(corner);
+            let (sign, a, b) = if from[1] < to[1] { (1.0, from, to) } else { (-1.0, to, from) };
+            from = to;
+            if a[1] >= b[1] {
+                continue;
+            }
+            let slope = (b[0] - a[0]) / (b[1] - a[1]);
+            for y in a[1].max(0.0) as usize..(b[1].ceil().max(0.0) as usize).min(high) {
+                let (y0, y1) = (a[1].max(y as f32), b[1].min(y as f32 + 1.0));
+                if y0 >= y1 {
+                    continue;
+                }
+                let tall = (y1 - y0) * sign;
+                // (Past the panel's sides it counts as on them.)
+                let [x0, x1] = [y0, y1].map(|y| (a[0] + (y - a[1]) * slope).clamp(0.0, wide as f32));
+                let (x0, x1) = (x0.min(x1), x0.max(x1));
+                let row = &mut sums[y * stride..(y + 1) * stride];
+                // What of the pixels up to `x` is right of the side: grows with the square, then evenly.
+                let area = |x: f32| if x <= x0 { 0.0 } else if x >= x1 { x - (x0 + x1) / 2.0 } else { (x - x0).powi(2) / (2.0 * (x1 - x0)) };
+                let mut before = 0.0;
+                let mut filled = 0.0;
+                for (x, sum) in row.iter_mut().enumerate().take(x1 as usize + 2).skip(x0 as usize) {
+                    let now = area(x as f32 + 1.0);
+                    let cover = now - before;
+                    *sum += (cover - filled) * tall;
+                    (before, filled) = (now, cover);
+                }
+            }
+        }
+        let colour = whole(ink.rgb());
+        for (y, sums) in sums.chunks(stride).enumerate() {
+            let at = (top + y) * self.width + left;
+            let mut cover = 0.0;
+            for (pixel, sum) in self.pixels[at..at + wide].iter_mut().zip(sums) {
+                cover += sum;
+                let much = f32::abs(cover).min(1.0) * much;
+                if much > 0.002 {
+                    *pixel = mix(*pixel, colour, much);
+                }
+            }
+        }
+    }
+
+    fn soft(&mut self, [x, y, radius]: [f32; 3], soft: f32, (ink, much): (Ink, f32)) {
+        let (colour, soft) = (whole(ink.rgb()), soft.max(0.3));
+        let reach = radius + 3.0 * soft;
+        let side = |middle: f32, most: usize| (middle - reach).max(0.0) as usize..((middle + reach).ceil().max(0.0) as usize).min(most);
+        for py in side(y, self.height) {
+            for px in side(x, self.width) {
+                // The edge is as good as straight, so it falls as a Gaussian's sum does.
+                let out = ((px as f32 + 0.5 - x).hypot(py as f32 + 0.5 - y) - radius) / soft;
+                let much = much * (1.0 - normal(out));
+                if much > 0.002 {
+                    let pixel = &mut self.pixels[py * self.width + px];
+                    *pixel = mix(*pixel, colour, much);
                 }
             }
         }
@@ -312,13 +410,14 @@ impl Canvas {
                     much *= (0.5 - beyond([x as f32 + 0.5, y as f32 + 0.5], at, round, Form::Box)).clamp(0.0, 1.0);
                 }
                 let pixel = &mut self.pixels[y as usize * self.width + x as usize];
+                let colour = whole(colour);
                 *pixel = if much >= 1.0 { colour } else { mix(*pixel, colour, much) };
             }
         }
     }
 
     fn cut(&mut self, from: [f32; 2], to: [f32; 2], thick: f32, ink: Ink) {
-        let colour = ink.rgb();
+        let colour = whole(ink.rgb());
         let (dx, dy) = (to[0] - from[0], to[1] - from[1]);
         if dx <= 0.0 {
             return;
@@ -335,7 +434,7 @@ impl Canvas {
     }
 
     fn text(&mut self, x: f32, y: f32, text: &str, face: Face, px: f32, track: f32, ink: Ink) {
-        let colour = ink.rgb();
+        let colour = whole(ink.rgb());
         // Capitals are 0.7 of the em: the baseline is half that below their middle.
         let base = (y + px * 0.35).round() as i32;
         for (pen, glyph) in face::glyphs(text, face, px, track) {
@@ -364,6 +463,17 @@ impl Canvas {
     }
 }
 
+/// How much of a Gaussian is below `x` deviations (to some ten-thousandths; 0 and 1 past three).
+fn normal(x: f32) -> f32 {
+    if x.abs() >= 3.0 {
+        return if x > 0.0 { 1.0 } else { 0.0 };
+    }
+    let a = x.abs();
+    let t = 1.0 + a * (0.196854 + a * (0.115194 + a * (0.000344 + a * 0.019527)));
+    let above = 0.5 / t.powi(4);
+    if x > 0.0 { 1.0 - above } else { above }
+}
+
 /// The pixels across and down of `panel`, `scale` for a length of one.
 pub(super) fn size(panel: &Panel, scale: f32) -> [u32; 2] {
     [panel.width, panel.height].map(|v| (v * scale).round().max(1.0) as u32)
@@ -372,15 +482,54 @@ pub(super) fn size(panel: &Panel, scale: f32) -> [u32; 2] {
 /// What is on `panel` without a ground under it: for each pixel its colour
 /// times how much of it is covered, and how much that is. Lenses are left to the shader.
 pub(super) fn raster_clear(panel: &Panel, scale: f32) -> Vec<[u8; 4]> {
-    let [width, height] = size(panel, scale).map(|v| v as usize);
-    // Drawn over black and over white: what differs is what shines through.
-    let [black, white] = [0, 255].map(|ground| {
-        let mut c = Canvas { width, height, pixels: vec![[ground; 3]; width * height], discs: false };
-        c.draw(&panel.items, scale);
-        c.pixels
+    clear(&panel.items, size(panel, scale), scale, false)
+}
+
+fn clear(items: &[Item], size: [u32; 2], scale: f32, discs: bool) -> Vec<[u8; 4]> {
+    let [width, height] = size.map(|v| v as usize);
+    let mut c = Canvas { width, height, pixels: vec![[0; 4]; width * height], discs };
+    c.draw(items, scale);
+    c.pixels
+}
+
+/// `over` laid on `under`, both colours times their cover, and their cover.
+pub(super) fn laid(under: [u8; 4], over: [u8; 4]) -> [u8; 4] {
+    let left = 255 - u32::from(over[3]);
+    std::array::from_fn(|n| (u32::from(over[n]) + (u32::from(under[n]) * left + 127) / 255).min(255) as u8)
+}
+
+/// A see-through panel, as [`raster_clear`] has it, with the shadow it asks
+/// for ([`Item::Shadow`]) in it, and its lenses as discs.
+pub(super) fn raster_see_through(panel: &Panel, scale: f32) -> Vec<[u8; 4]> {
+    let of = size(panel, scale);
+    let asks = panel.items.iter().enumerate().find_map(|(n, i)| match i {
+        Item::Shadow { by, soft, much } => Some((n, *by, *soft, *much)),
+        _ => None,
     });
-    let through = |b: [u8; 3], w: [u8; 3]| (0..3).map(|n| u32::from(w[n].saturating_sub(b[n]))).sum::<u32>() / 3;
-    black.into_iter().zip(white).map(|(b, w)| [b[0], b[1], b[2], 255 - through(b, w) as u8]).collect()
+    let Some((n, by, soft, much)) = asks else {
+        return clear(&panel.items, of, scale, true);
+    };
+    let mut pixels = clear(&panel.items[..n], of, scale, true);
+    let over = clear(&panel.items[n + 1..], of, scale, true);
+    let [width, height] = of.map(|v| v as usize);
+    let shadow = shadow(&over, width, soft * scale);
+    let (wide, high) = (width.div_ceil(2), height.div_ceil(2));
+    // Where a pixel's shadow is read, in its places of two by two: the lower of the two, and how much of the next.
+    let place = |at: usize, by: f32, most: usize| {
+        let p = ((at as f32 + 0.5 - by * scale) / 2.0 - 0.5).clamp(0.0, (most - 1) as f32);
+        (p as usize, (p as usize + 1).min(most - 1), p.fract())
+    };
+    let columns: Vec<_> = (0..width).map(|x| place(x, by[0], wide)).collect();
+    for (y, (row, over)) in pixels.chunks_mut(width).zip(over.chunks(width)).enumerate() {
+        let (above, below, down) = place(y, by[1], high);
+        let [above, below] = [above, below].map(|y| &shadow[y * wide..(y + 1) * wide]);
+        for ((pixel, over), &(l, r, along)) in row.iter_mut().zip(over).zip(&columns) {
+            let [a, b, c, d] = [above[l], above[r], below[l], below[r]].map(f32::from);
+            let dark = (a + (b - a) * along) * (1.0 - down) + (c + (d - c) * along) * down;
+            *pixel = laid(laid(*pixel, [0, 0, 0, (dark * much + 0.5) as u8]), *over);
+        }
+    }
+    pixels
 }
 
 /// The soft shadow of `pixels` ([`raster_clear`]'s, `width` to a row): how much
@@ -564,6 +713,86 @@ mod tests {
         assert!(at(9, 9) > 100 && at(0, 0) == 0 && at(20, 9) == 0);
         assert_eq!([at(6, 9), at(9, 6), at(9, 13)], [at(13, 9); 3], "the same to every side");
         assert!((9..20).all(|x| at(x, 9) >= at(x + 1, 9)), "less and less");
+    }
+
+    /// How much of each pixel white things cover.
+    fn cover(items: Vec<Item>, [width, height]: [f32; 2], scale: f32) -> Vec<u8> {
+        let panel = Panel { items, ..Panel::new(width, height) };
+        raster_see_through(&panel, scale).iter().map(|p| p[3]).collect()
+    }
+
+    const WHITE: (Ink, f32) = (Ink::Rgb([255; 3]), 1.0);
+
+    #[test]
+    fn a_shape_covers_what_is_inside_its_corners_and_no_more() {
+        let shape = |corners: &[[f32; 2]], much| Item::Shape { corners: corners.to_vec(), paint: (WHITE.0, much) };
+        // A box between pixels: a half, a quarter at its corners.
+        let square = [[1.5, 1.5], [4.5, 1.5], [4.5, 4.5], [1.5, 4.5]];
+        let mut other_way = square;
+        other_way.reverse();
+        for corners in [square, other_way] {
+            let c = cover(vec![shape(&corners, 1.0)], [6.0, 6.0], 1.0);
+            let near = |x: usize, y: usize, want: u8| assert!(c[y * 6 + x].abs_diff(want) <= 1, "({x}, {y}): {}", c[y * 6 + x]);
+            for (x, y, want) in [(0, 0, 0), (1, 1, 64), (2, 1, 128), (4, 3, 128), (2, 2, 255), (3, 3, 255), (5, 3, 0), (3, 5, 0)] {
+                near(x, y, want);
+            }
+        }
+        // Whatever leans: as much in all as it is large, at any scale, also with a hole and a bay.
+        let area = |corners: &[[f32; 2]]| {
+            let next = corners.iter().cycle().skip(1);
+            (corners.iter().zip(next).map(|(a, b)| a[0] * b[1] - b[0] * a[1]).sum::<f32>() / 2.0).abs()
+        };
+        let ring: Vec<[f32; 2]> = (0..=60).map(|n| (n, 18.0)).chain((0..=60).rev().map(|n| (n, 11.0)))
+            .map(|(n, r)| { let a = n as f32 * std::f32::consts::TAU / 60.0; [20.3 + r * a.cos(), 20.7 + r * a.sin()] }).collect();
+        let needle = vec![[2.0, 3.3], [30.0, 20.0], [39.0, 38.0], [28.0, 21.5]];
+        let bay = vec![[3.0, 3.0], [37.0, 5.0], [20.0, 12.0], [36.0, 36.0], [5.0, 30.0]];
+        for corners in [ring, needle, bay] {
+            for scale in [0.7, 1.0, 4.0 / 3.0, 2.0] {
+                let sum = cover(vec![shape(&corners, 1.0)], [41.0, 41.0], scale).iter().map(|c| f32::from(*c) / 255.0).sum::<f32>();
+                let want = area(&corners) * scale * scale;
+                assert!((sum - want).abs() < want * 0.01 + 1.0, "{sum} for {want} at {scale}");
+            }
+        }
+        assert_eq!(cover(vec![shape(&square, 0.5)], [6.0, 6.0], 1.0)[14].abs_diff(128), 0, "half laid on");
+    }
+
+    #[test]
+    fn a_shape_past_the_panel_is_cut() {
+        let shape = |corners: Vec<[f32; 2]>| Item::Shape { corners, paint: WHITE };
+        let all = cover(vec![shape(vec![[-50.0, -50.0], [90.0, -50.0], [90.0, 90.0], [-50.0, 90.0]])], [20.0, 10.0], 1.3);
+        assert!(all.iter().all(|c| *c == 255));
+        // Half of it, from corner to corner and beyond.
+        let half = cover(vec![shape(vec![[-10.0, -10.0], [40.0, 40.0], [-10.0, 40.0]])], [20.0, 20.0], 1.0);
+        assert!((0..400).all(|i| { let (x, y) = (i % 20, i / 20); half[i] == if x < y { 255 } else if x > y { 0 } else { half[i] } }));
+        assert!((0..20).all(|n| half[n * 21].abs_diff(128) <= 1));
+        for corners in [vec![], vec![[3.0, 3.0]], vec![[3.0, 3.0], [9.0, 9.0]], vec![[-9.0, 2.0], [-3.0, 2.0], [-3.0, 8.0]], vec![[4.0, 30.0], [8.0, 30.0], [8.0, 40.0]]] {
+            assert!(cover(vec![shape(corners.clone())], [20.0, 20.0], 1.0).iter().all(|c| *c == 0), "{corners:?}");
+        }
+    }
+
+    #[test]
+    fn a_soft_disc_fades_evenly() {
+        let c = cover(vec![Item::Soft { at: [10.0, 10.0, 90.0, 90.0], soft: 6.0, paint: (WHITE.0, 0.6) }], [100.0, 100.0], 1.0);
+        let along: Vec<u8> = (50..100).map(|x| c[50 * 100 + x]).collect();
+        assert_eq!((along[0], along[20]), (153, 153));
+        assert!(along[39].abs_diff(79) <= 5 && along[40].abs_diff(74) <= 5, "half at the edge: {along:?}");
+        assert!(along.windows(2).all(|w| w[0] >= w[1] && w[0] - w[1] < 12), "{along:?}");
+        assert!([0.0f32, 0.5, 1.0, 2.0, 2.99].iter().zip([0.5, 0.6915, 0.8413, 0.9772, 0.9986]).all(|(x, want)| (normal(*x) - want).abs() < 0.0005 && (normal(-x) - 1.0 + want).abs() < 0.0005));
+    }
+
+    #[test]
+    fn only_what_comes_after_it_throws_the_shadow() {
+        let block = |x: f32| Item::Slab { at: [x, 10.0, x + 8.0, 30.0], lean: [0.0; 2], paint: [WHITE; 2] };
+        let of = |items: Vec<Item>| { let panel = Panel { items, ..Panel::new(80.0, 41.0) }; raster_see_through(&panel, 1.0) };
+        let p = of(vec![block(8.0), Item::Shadow { by: [4.0, 6.0], soft: 2.0, much: 0.5 }, block(50.0)]);
+        let at = |x: usize, y: usize| p[y * 80 + x];
+        assert_eq!([at(12, 20), at(54, 20)], [[255; 4]; 2], "both are as they were");
+        assert_eq!(at(12, 34), [0; 4], "no shadow of the first");
+        let dark = at(58, 33);
+        assert!(dark[..3] == [0; 3] && dark[3] > 90 && dark[3] <= 128, "{dark:?}");
+        assert_eq!([at(54, 4), at(44, 20), at(70, 20)], [[0; 4]; 3], "right of it and below it only");
+        // On another panel there is none, and nothing is hurt.
+        raster(&Panel { items: vec![Item::Shadow { by: [4.0; 2], soft: 2.0, much: 0.5 }, block(5.0)], ..Panel::new(20.0, 20.0) }, 1.0);
     }
 
     #[test]

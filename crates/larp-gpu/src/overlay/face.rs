@@ -20,10 +20,12 @@ pub enum Face {
     Name,
     /// The kanji accents. Nothing is drawn where Windows has no such font.
     Kanji,
+    /// Plain and even, as on road signs and dials.
+    Dial,
 }
 
 #[cfg(test)]
-const FACES: [Face; 4] = [Face::Body, Face::Strong, Face::Name, Face::Kanji];
+const FACES: [Face; 5] = [Face::Body, Face::Strong, Face::Name, Face::Kanji, Face::Dial];
 
 impl Face {
     /// The font's name, weight, and whether it leans.
@@ -33,6 +35,7 @@ impl Face {
             Face::Strong => ("Segoe UI Semibold", 600, false),
             Face::Name => ("Segoe UI Black", 900, true),
             Face::Kanji => ("Yu Gothic", 700, false),
+            Face::Dial => ("Bahnschrift", 400, false),
         }
     }
 }

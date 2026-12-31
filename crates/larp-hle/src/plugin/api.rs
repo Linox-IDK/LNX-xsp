@@ -117,6 +117,16 @@ pub struct Host {
     // And later ([`Host::draws`]).
     /// The highest [`Item::kind`] this layer draws.
     pub kinds: u32,
+    pub reserved: u32,
+
+    // And later ([`Host::has_low_right`]).
+    /// Shows a panel on the right of the picture, or in place of the one
+    /// there: its bottom right corner is `right` and `bottom` away from the
+    /// picture's. It is see-through: the title's picture is as it was
+    /// wherever nothing is on it, and [`Item::much`] counts against it. For
+    /// the rest it is as [`Host::show_low`]'s, and both can show at once.
+    pub show_low_right: extern "C" fn(panel: *const Panel, right: f32, bottom: f32),
+    pub hide_low_right: extern "C" fn(),
 }
 
 pub const MOST_PICTURES: usize = 64;
@@ -159,8 +169,19 @@ impl Host {
         // SAFETY: the caller's; the field is only read where it is.
         unsafe {
             kind <= TEXT
-                || Host::reaches(host, std::mem::size_of::<Host>()) && kind <= (*host).kinds
+                || Host::reaches(host, std::mem::offset_of!(Host, show_low_right))
+                    && kind <= (*host).kinds
         }
+    }
+
+    /// Whether [`Host::show_low_right`] and [`Host::hide_low_right`] are there,
+    /// and with them [`SHAPE`], [`SOFT`], [`SHADOW`] and [`DIAL`].
+    ///
+    /// # Safety
+    /// As [`Host::has_previews`].
+    pub unsafe fn has_low_right(host: *const Host) -> bool {
+        // SAFETY: the caller's.
+        unsafe { Host::reaches(host, std::mem::size_of::<Host>()) }
     }
 
     /// # Safety
@@ -245,23 +266,27 @@ pub struct Hot {
 pub struct Item {
     /// [`SLAB`] and the others; one the layer does not know is left out.
     pub kind: u32,
-    /// Slab, picture, round, lens: left, top, right, bottom. Cut: from x, y to
-    /// x, y. Text: x, and y the middle of its capitals.
+    /// Slab, picture, round, lens, soft: left, top, right, bottom. Cut: from
+    /// x, y to x, y. Text: x, and y the middle of its capitals. Shadow: how far
+    /// right and down it falls.
     pub at: [f32; 4],
     /// Slab: how far right of `at` its top's left and right ends are.
     pub lean: [f32; 2],
     /// Slab: the colours at its left and right. The others: the first. A
     /// colour of the layer's set ([`WHITE`] and the others), or 0x01RRGGBB.
     pub ink: [u32; 2],
-    /// Slab: how much of each is laid on, 0 to 1. Round, lens: the first.
+    /// Slab: how much of each is laid on, 0 to 1. Round, lens, shape, soft,
+    /// shadow: the first.
     pub much: [f32; 2],
     /// Cut: its thickness. Text: its size. Picture: what part of its height,
     /// from the top, is in the middle where not all fits. Round: the radius of
-    /// its corners.
+    /// its corners. Soft, shadow: how soft, a Gaussian's deviation.
     pub size: f32,
     /// Text: more room between the letters. A picture that fills its box: the
     /// radius of its corners (a layer without [`ROUND`] leaves them square).
     pub track: f32,
+    /// Text: what it says. Shape: not a text but its corners, an x and a y in
+    /// `f32` for each, [`MOST_CORNERS`] at the most; `len` is in bytes too.
     pub text: Text,
     /// Text: [`NAME`] and the others.
     pub face: u32,
@@ -289,6 +314,15 @@ pub const ROUND: u32 = 6;
 /// A round piece of thicker glass on a panel of [`GLASS`], two at the most: it
 /// fills the box as far as a circle does. On a plain panel it is a disc of its colour.
 pub const LENS: u32 = 7;
+/// What is inside its corners, the last joined to the first. Its sides do not cross.
+pub const SHAPE: u32 = 8;
+/// The circle in the middle of a box, blurred.
+pub const SOFT: u32 = 9;
+/// All that comes after it throws a soft shadow on what came before. Only on
+/// [`Host::show_low_right`]'s, and once.
+pub const SHADOW: u32 = 10;
+
+pub const MOST_CORNERS: usize = 512;
 
 /// It fills the box, and what does not fit is cut.
 pub const FILL: u32 = 0;
@@ -299,6 +333,8 @@ pub const NAME: u32 = 0;
 pub const STRONG: u32 = 1;
 pub const BODY: u32 = 2;
 pub const KANJI: u32 = 3;
+/// Plain and even, as on road signs and dials. An older layer takes [`BODY`].
+pub const DIAL: u32 = 4;
 
 /// The background so many steps lighter: `SHADE + n`, n up to 255.
 pub const SHADE: u32 = 0;
@@ -319,8 +355,9 @@ const _: () = {
     use std::mem::{offset_of, size_of};
     assert!(size_of::<Text>() == 16 && size_of::<Hot>() == 20 && size_of::<Input>() == 12);
     assert!(size_of::<Plugin>() == 24 && offset_of!(Plugin, step) == 8);
-    assert!(size_of::<Host>() == 192 && offset_of!(Host, log) == 56);
+    assert!(size_of::<Host>() == 208 && offset_of!(Host, log) == 56);
     assert!(offset_of!(Host, title_picture) == 120 && offset_of!(Host, kinds) == 184);
+    assert!(offset_of!(Host, show_low_right) == 192);
     assert!(offset_of!(Host, replace_picture) == 160 && offset_of!(Host, show_low) == 168);
     assert!(size_of::<Panel>() == 48 && offset_of!(Panel, items) == 8);
     assert!(

@@ -110,7 +110,7 @@ fn what_is_on_the_panel_is_told_from_what_is_not() {
 }
 
 /// A bright sky, dark ground and coloured things: what is hard to read text over.
-fn scene(width: u32, height: u32) -> Picture {
+pub(in super::super) fn scene(width: u32, height: u32) -> Picture {
     let pixels = (0..width * height)
         .map(|i| {
             let (x, y) = (i % width, i / width);
@@ -144,7 +144,7 @@ fn cover() -> Art {
 
 /// An evening road: a sky, a low sun, hills, a road with its lines, lamps and their light.
 /// Its own edges are smooth, so that a hard one in the picture is the card's.
-fn view(width: u32, height: u32) -> Picture {
+pub(in super::super) fn view(width: u32, height: u32) -> Picture {
     let mix = |a: [f32; 3], b: [f32; 3], t: f32| -> [f32; 3] { std::array::from_fn(|n| a[n] + (b[n] - a[n]) * t.clamp(0.0, 1.0)) };
     let soft = |v: f32| (v * height as f32 + 0.5).clamp(0.0, 1.0);
     let colour = |x: f32, y: f32| {
@@ -342,11 +342,18 @@ fn check(got: &Picture, scale: f32, name: &str) {
 
 /// `picture` with the card on it, drawn on `device` twice over (as two frames are) and read back.
 fn drawn(device: &ID3D12Device, panel: &Panel, picture: &Picture, scale: f32, format: DXGI_FORMAT, texel: Texel, hdr: Option<f32>) -> Picture {
-    let size = draw::size(panel, scale);
+    let pass = Pass::new(device, format, windows::core::s!("card")).unwrap();
+    let look = Look::new(panel, [MARGIN; 2], scale, texel, hdr);
+    run(device, &pass, &look, &content_of(panel, scale), picture, format, texel, hdr)
+}
+
+/// `picture` with what `pass` draws of `pixels` on it. `hdr` is the white of the picture.
+#[allow(clippy::too_many_arguments)]
+pub(in super::super) fn run(device: &ID3D12Device, pass: &Pass, look: &Look, pixels: &[u8], picture: &Picture, format: DXGI_FORMAT, texel: Texel, hdr: Option<f32>) -> Picture {
+    let size = look.size.map(|v| v as u32);
     let (width, height) = (picture.width, picture.height);
     let pitch = (width * texel.bytes() as u32).next_multiple_of(256);
     let bytes = u64::from(pitch * height);
-    let pass = Pass::new(device, format).unwrap();
     let textures = Textures::new(device, size, format).unwrap();
     let make = |heap, desc: D3D12_RESOURCE_DESC, state| {
         let heap = D3D12_HEAP_PROPERTIES { Type: heap, ..Default::default() };
@@ -376,16 +383,14 @@ fn drawn(device: &ID3D12Device, panel: &Panel, picture: &Picture, scale: f32, fo
     };
     let up = buffer(D3D12_HEAP_TYPE_UPLOAD, bytes, D3D12_RESOURCE_STATE_GENERIC_READ);
     let down = buffer(D3D12_HEAP_TYPE_READBACK, bytes, D3D12_RESOURCE_STATE_COPY_DEST);
-    let pixels = content_of(panel, scale);
-    let content = buffer(D3D12_HEAP_TYPE_UPLOAD, size_of_val(&pixels[..]) as u64, D3D12_RESOURCE_STATE_GENERIC_READ);
+    let content = buffer(D3D12_HEAP_TYPE_UPLOAD, pixels.len() as u64, D3D12_RESOURCE_STATE_GENERIC_READ);
     let mut target = description([width, height], format);
     target.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
     let back = make(D3D12_HEAP_TYPE_DEFAULT, target, D3D12_RESOURCE_STATE_COPY_DEST);
-    let look = Look::new(panel, [MARGIN; 2], scale, texel, hdr);
     // SAFETY: everything is ours, as large as what is written to it, and alive until the queue is done.
     unsafe {
         super::super::encode_with_pq(picture, texel, hdr, mapped(&up), pitch as usize);
-        std::ptr::copy_nonoverlapping(pixels.as_ptr().cast(), mapped(&content), size_of_val(&pixels[..]));
+        std::ptr::copy_nonoverlapping(pixels.as_ptr(), mapped(&content), pixels.len());
         let queue: ID3D12CommandQueue = device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC::default()).unwrap();
         let allocator: ID3D12CommandAllocator = device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT).unwrap();
         let list: ID3D12GraphicsCommandList = device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocator, None).unwrap();
@@ -408,7 +413,7 @@ fn drawn(device: &ID3D12Device, panel: &Panel, picture: &Picture, scale: f32, fo
         let times = std::env::var("GLASS_TIMES").ok().and_then(|v| v.parse().ok()).unwrap_or(2);
         for _ in 0..times {
             list.CopyTextureRegion(&texture, 0, 0, 0, &rows(&up), None);
-            draw_card(device, &list, &pass, &textures, &content, &back, &look);
+            draw_card(device, &list, pass, &textures, &content, &back, look);
         }
         list.ResourceBarrier(&[change(&back, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COPY_SOURCE)]);
         list.CopyTextureRegion(&rows(&down), 0, 0, 0, &texture, None);

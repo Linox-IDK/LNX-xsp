@@ -259,12 +259,39 @@ float4 card(float4 p : SV_Position) : SV_Target {
     c = lerp(c, 1.0, edge_bright * max(lit * pow(line_, 0.7), rim));
     return float4(encoded(c), saturate(inside + 0.5));
 }
+
+// The see-through panel ([`super::clear`]): only its pixels over the picture, neither bent nor blurred.
+// They are mixed as display values, as the panel was drawn. Unlike `decoded` this keeps what is brighter
+// than the panels' white, or a bright sky would end where the panel begins.
+static const float3x3 WIDER = { 0.6274039, 0.3292830, 0.0433131, 0.0690973, 0.9195404, 0.0113623, 0.0163914, 0.0880133, 0.8955953 };
+float3 shown(float3 c) {
+    if (kind == 1) {
+        float3 p = pow(saturate(c), 1.0 / 78.84375);
+        return pow(pow(max(p - 0.8359375, 0.0) / max(18.8515625 - 18.6875 * p, 1e-6), 1.0 / 0.1593017578125) * 10000.0 / paper_white, 1.0 / 2.2);
+    }
+    if (kind == 2) return sign(c) * (abs(c) <= 0.0031308 ? abs(c) * 12.92 : 1.055 * pow(max(abs(c), 1e-6), 1.0 / 2.4) - 0.055);
+    return c;
+}
+float4 see_through(float4 p : SV_Position) : SV_Target {
+    int2 q = int2(p.xy - at);
+    float4 on = content_at(q);
+    if (on.a <= 0.0) discard;
+    // In HDR10 the panel's own colour is to be in the back buffer's wider primaries.
+    if (kind == 1) on.rgb = pow(saturate(mul(WIDER, pow(saturate(on.rgb / on.a), 2.2))), 1.0 / 2.2) * on.a;
+    float3 c = on.rgb + shown(behind.Load(int3(q, 0)).rgb) * (1.0 - on.a);
+    if (kind == 1) {
+        float3 l = pow(saturate(pow(c, 2.2) * paper_white / 10000.0), 0.1593017578125);
+        c = pow((0.8359375 + 18.8515625 * l) / (1.0 + 18.6875 * l), 78.84375);
+    }
+    if (kind == 2) c = sign(c) * (abs(c) <= 0.04045 ? abs(c) / 12.92 : pow((abs(c) + 0.055) / 1.055, 2.4));
+    return float4(c, 1.0);
+}
 "#;
 
 /// The shader's `Look`, field for field.
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct Look {
+pub(super) struct Look {
     size: [f32; 2],
     at: [f32; 2],
     tint: [f32; 3],
@@ -288,6 +315,13 @@ struct Look {
 const LOOK_WORDS: u32 = (size_of::<Look>() / 4) as u32;
 
 impl Look {
+    /// Of a see-through panel, which only asks where it is and what the back buffer holds.
+    pub(super) fn see_through(size: [u32; 2], at: [u32; 2], texel: Texel, hdr: Option<f32>) -> Look {
+        let mut look = Look::new(&Panel::default(), at, 1.0, texel, hdr);
+        look.size = size.map(|v| v as f32);
+        look
+    }
+
     /// The look of `panel` at `scale`, over a back buffer of `texel`s.
     fn new(panel: &Panel, at: [u32; 2], scale: f32, texel: Texel, hdr: Option<f32>) -> Look {
         let size = draw::size(panel, scale).map(|v| v as f32);
@@ -335,7 +369,7 @@ fn on() -> bool {
     })
 }
 
-fn off(set: Option<&str>) -> bool {
+pub(super) fn off(set: Option<&str>) -> bool {
     set.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"))
 }
 
@@ -351,14 +385,15 @@ fn failed(what: &str, error: Option<windows::core::Error>) {
 
 /// What the glass is drawn with, for one back buffer format. It takes no video
 /// memory worth naming, and stays once made.
-struct Pass {
+pub(super) struct Pass {
     format: DXGI_FORMAT,
     root: ID3D12RootSignature,
     card: ID3D12PipelineState,
 }
 
 impl Pass {
-    fn new(device: &ID3D12Device, format: DXGI_FORMAT) -> windows::core::Result<Pass> {
+    /// `entry` is the function of [`SOURCE`] that draws the panel.
+    pub(super) fn new(device: &ID3D12Device, format: DXGI_FORMAT, entry: windows::core::PCSTR) -> windows::core::Result<Pass> {
         use windows::core::s;
         let range = D3D12_DESCRIPTOR_RANGE {
             RangeType: D3D12_DESCRIPTOR_RANGE_TYPE_SRV,
@@ -409,7 +444,7 @@ impl Pass {
         };
         let corner = crate::host::compile(SOURCE, s!("corner"), s!("vs_5_1"))?;
         let card = {
-            let pixel = crate::host::compile(SOURCE, s!("card"), s!("ps_5_1"))?;
+            let pixel = crate::host::compile(SOURCE, entry, s!("ps_5_1"))?;
             let code = |bytes: &[u8]| D3D12_SHADER_BYTECODE { pShaderBytecode: bytes.as_ptr().cast(), BytecodeLength: bytes.len() };
             let mut blending = D3D12_BLEND_DESC::default();
             // The cover is only for the corners; the target's own alpha stays.
@@ -464,7 +499,7 @@ fn pass(device: &ID3D12Device, format: DXGI_FORMAT) -> Option<Arc<Pass>> {
     if kept.0 != format.0 {
         *kept = (format.0, None);
         let device = device.clone();
-        let made = std::thread::Builder::new().name("glass panel".into()).spawn(move || match Pass::new(&device, format) {
+        let made = std::thread::Builder::new().name("glass panel".into()).spawn(move || match Pass::new(&device, format, windows::core::s!("card")) {
             Ok(pass) => {
                 let mut kept = PASS.lock().unwrap_or_else(|e| e.into_inner());
                 if kept.0 == format.0 {
@@ -481,9 +516,9 @@ fn pass(device: &ID3D12Device, format: DXGI_FORMAT) -> Option<Arc<Pass>> {
 }
 
 /// The texture for a panel of one size over one back buffer format, and the views.
-struct Textures {
-    size: [u32; 2],
-    format: DXGI_FORMAT,
+pub(super) struct Textures {
+    pub(super) size: [u32; 2],
+    pub(super) format: DXGI_FORMAT,
     behind: ID3D12Resource,
     /// How the shader reads it.
     view: ID3D12DescriptorHeap,
@@ -506,13 +541,18 @@ fn description([width, height]: [u32; 2], format: DXGI_FORMAT) -> D3D12_RESOURCE
 }
 
 /// The video memory it takes.
-fn video_memory(device: &ID3D12Device, size: [u32; 2], format: DXGI_FORMAT) -> u64 {
+pub(super) fn video_memory(device: &ID3D12Device, size: [u32; 2], format: DXGI_FORMAT) -> u64 {
     // SAFETY: a plain query.
     unsafe { device.GetResourceAllocationInfo(0, &[description(size, format)]) }.SizeInBytes
 }
 
 impl Textures {
-    fn new(device: &ID3D12Device, size: [u32; 2], format: DXGI_FORMAT) -> windows::core::Result<Textures> {
+    /// What a list that draws with them reads. (A cast to what they all are cannot fail.)
+    pub(super) fn kept(&self) -> impl Iterator<Item = ID3D12Pageable> {
+        [self.behind.cast(), self.view.cast(), self.target.cast()].into_iter().flatten()
+    }
+
+    pub(super) fn new(device: &ID3D12Device, size: [u32; 2], format: DXGI_FORMAT) -> windows::core::Result<Textures> {
         let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() };
         let mut made: Option<ID3D12Resource> = None;
         // In the state it is in between two frames.
@@ -632,15 +672,12 @@ pub(super) fn record(
     let hdr = (texel == Texel::Rgb10a2 && crate::hdr::hdr_active()).then(crate::hdr::paper_white);
     let look = Look::new(panel, [x, y], scale, texel, hdr);
     draw_card(&host.device, list, &pass, &card.textures, &card.content, back, &look);
-    let t = &card.textures;
-    // (A cast to what they all are cannot fail.)
-    let keep = [t.behind.cast(), t.view.cast(), t.target.cast(), card.content.cast()];
-    Some(keep.into_iter().flatten().collect())
+    Some(card.textures.kept().chain(card.content.cast().ok()).collect())
 }
 
 /// Records the two steps. `look.at` and `look.size` are inside `back`, which
 /// is a copy destination before and after.
-fn draw_card(
+pub(super) fn draw_card(
     device: &ID3D12Device,
     list: &ID3D12GraphicsCommandList,
     pass: &Pass,
@@ -714,4 +751,4 @@ fn change(resource: &ID3D12Resource, from: D3D12_RESOURCE_STATES, to: D3D12_RESO
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
