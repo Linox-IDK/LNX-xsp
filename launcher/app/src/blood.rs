@@ -10,6 +10,7 @@ use crate::check::{Driver, Finding, Mark, PcFacts};
 use crate::model::Change;
 use crate::log::Fact;
 use crate::play::{How, Launch, Shaders};
+use crate::saves::Backup;
 use crate::crash::Reason;
 use crate::pcinfo::Facts;
 use crate::warn::{Level, Pc, Warning};
@@ -97,6 +98,8 @@ exports! {
     plain_name: fn(*const u8, usize, *mut u8, usize) -> u64;
     read_script: fn(*const u8, usize, *mut u8, usize) -> u64;
     game_config: fn(*const u8, usize, *mut u8, usize) -> u64;
+    saves_list: fn(*const u8, usize, *mut u8, usize) -> u64;
+    saves_restore: fn(*const u8, usize, *const u8, usize, *const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
     plain_path: fn(*const u8, usize, *mut u8, usize) -> u64;
     is_cache: fn(*const u8, usize) -> u64;
     cache_plan: fn(*const u8, usize, *const u8, usize, *const u8, usize, *const u8, usize, *const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
@@ -894,6 +897,35 @@ pub fn clear_dirs(from: &str, dirs: &[String]) {
     let dirs = lines(dirs);
     // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
     let _ = answer(|b, p, n| unsafe { (b.clear_dirs)(from.as_ptr(), from.len(), dirs.as_ptr(), dirs.len(), p, n) });
+}
+
+pub fn saves_list(home: &str) -> Option<Vec<Backup>> {
+    // SAFETY: a text with its length, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe { (b.saves_list)(home.as_ptr(), home.len(), p, n) })?;
+    records(&out)
+        .map(|f| match f[..] {
+            [name, before, files, bytes, changed] => Some(Backup {
+                name: name.into(),
+                before_restore: before == "1",
+                files: files.parse().ok()?,
+                bytes: bytes.parse().ok()?,
+                changed: changed.parse().ok(),
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
+pub fn saves_restore(home: &str, title: &str, name: &str, stamp: &str) -> Result<(), String> {
+    // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
+    let out = answer(|b, p, n| unsafe {
+        (b.saves_restore)(home.as_ptr(), home.len(), title.as_ptr(), title.len(), name.as_ptr(), name.len(), stamp.as_ptr(), stamp.len(), p, n)
+    });
+    match out {
+        Some(why) if why.is_empty() => Ok(()),
+        Some(why) => Err(why),
+        None => Err(format!("restoring stopped partway (Blood). Your saves from before are in save-backups\\before-restore-{stamp}")),
+    }
 }
 
 #[cfg(test)]

@@ -108,3 +108,74 @@ pub fn file_name_of(path: str) -> str {
     }
     path[start..end].clone()
 }
+
+// The names in a folder; none if it cannot be listed.
+pub fn names_in(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    match try std.sys.Fs.list(dir) {
+        .Ok(all) => for entry in all {
+            out.push(entry.name.clone())
+        }
+        .Err(_) => {}
+    }
+    out
+}
+
+// Copies a file, the copy keeping the original's time as Windows' own copy
+// does. Empty: done.
+pub fn copy_file(from: str, to: str) -> str needs { std.sys.Fs } {
+    let stat = match try std.sys.Fs.stat(from) {
+        .Ok(s) => s,
+        .Err(e) => return "$e",
+    }
+    match try std.sys.Fs.copy_file_with(from, to, std.sys.CopyOptions {}) {
+        .Ok(_) => {}
+        .Err(e) => return "$e",
+    }
+    // A link's own time is not the file's: then the copy keeps the new one.
+    match stat.kind {
+        .File => {
+            let written = stat.modified.ns
+            match try std.sys.Fs.set_times(to, .At(std.time.Timestamp { ns: written }), .At(std.time.Timestamp { ns: written })) {
+                .Ok(_) => "",
+                .Err(e) => "$e",
+            }
+        }
+        _ => "",
+    }
+}
+
+// Copies a folder with all in it, over what is there. Empty: done.
+pub fn copy_tree(from: str, to: str) -> str needs { std.sys.Fs } {
+    let made = make_dirs(to)
+    if made.len() > 0 {
+        return made
+    }
+    let entries = match try std.sys.Fs.list(from) {
+        .Ok(all) => all,
+        .Err(e) => return "$e",
+    }
+    for entry in entries {
+        let name = entry.name.clone()
+        let source = path_join(from, name)
+        let target = path_join(to, name)
+        let why: str = ""
+        if is_dir(source) {
+            why = copy_tree(source, target)
+        } else {
+            why = copy_file(source, target)
+        }
+        if why.len() > 0 {
+            return why
+        }
+    }
+    ""
+}
+
+// A folder and all in it, or a file. Empty: done.
+pub fn remove_all(path: str) -> str needs { std.sys.Fs } {
+    match try std.sys.Fs.remove_tree(path) {
+        .Ok(_) => "",
+        .Err(e) => "$e",
+    }
+}

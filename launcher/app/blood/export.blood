@@ -384,3 +384,18 @@ pub fn export_clear_dirs(from: [u8], dirs: [u8], mut out: [u8]) -> u64 {
     }
 }
 
+
+@export("lnx_saves_list")
+pub fn export_saves_list(home: [u8], mut out: [u8]) -> u64 {
+    provide { std.sys.SystemFs } {
+        give(saves_list(text(home)), mut out)
+    }
+}
+
+@export("lnx_saves_restore")
+pub fn export_saves_restore(home: [u8], title: [u8], name: [u8], stamp: [u8], mut out: [u8]) -> u64 {
+    provide { std.sys.SystemFs } {
+        give(saves_restore(text(home), text(title), text(name), text(stamp)), mut out)
+    }
+}
+

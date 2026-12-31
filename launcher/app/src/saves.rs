@@ -54,6 +54,12 @@ fn count(dir: &Path, of: &mut Backup) {
 
 /// The copies there are, the newest first.
 pub fn list(home: &Path) -> Vec<Backup> {
+    // Blood's (`blood/saves.blood`), here and below; the Rust without it.
+    let ours = home.to_str().filter(|_| crate::blood::files_on()).and_then(crate::blood::saves_list);
+    ours.unwrap_or_else(|| list_in_rust(home))
+}
+
+fn list_in_rust(home: &Path) -> Vec<Backup> {
     let dir = home.join("save-backups");
     let mut all: Vec<Backup> = fs::read_dir(&dir)
         .into_iter()
@@ -117,7 +123,14 @@ fn put(from: &Path, title: &Path, parts: &[&str]) -> io::Result<()> {
 
 /// Puts the copy `name` back into `title`, after copying what is there now.
 pub fn restore(home: &Path, title: &Path, name: &str, stamp: &str) -> Result<(), String> {
-    if !list(home).iter().any(|b| b.name == name) {
+    match (home.to_str().filter(|_| crate::blood::files_on()), title.to_str()) {
+        (Some(home), Some(title)) => crate::blood::saves_restore(home, title, name, stamp),
+        _ => restore_in_rust(home, title, name, stamp),
+    }
+}
+
+fn restore_in_rust(home: &Path, title: &Path, name: &str, stamp: &str) -> Result<(), String> {
+    if !list_in_rust(home).iter().any(|b| b.name == name) {
         return Err("there is no such copy".into());
     }
     let all = home.join("save-backups");
@@ -142,7 +155,7 @@ pub fn restore(home: &Path, title: &Path, name: &str, stamp: &str) -> Result<(),
             Err(_) => format!("could not restore ({e}). Your saves from before are in {}", now.display()),
         });
     }
-    for old in list(home).into_iter().filter(|b| b.before_restore).skip(KEPT) {
+    for old in list_in_rust(home).into_iter().filter(|b| b.before_restore).skip(KEPT) {
         if old.name != name {
             let _ = fs::remove_dir_all(all.join(old.name));
         }
@@ -302,5 +315,85 @@ mod tests {
         restore(&home, &title, "20261226-120000", "20261227-100000").unwrap();
         assert!(fs::symlink_metadata(title.join("saves")).unwrap().is_symlink());
         assert_eq!(got(elsewhere.join("slot.bin")).as_deref(), Some("old"));
+    }
+
+    /// Every file and folder under `dir`, with a file's bytes and time.
+    fn tree(dir: &Path, under: &str, out: &mut Vec<(String, Vec<u8>, Option<std::time::SystemTime>)>) {
+        for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+            let name = format!("{under}/{}", e.file_name().to_string_lossy());
+            if e.path().is_dir() {
+                out.push((name.clone(), Vec::new(), None));
+                tree(&e.path(), &name, out);
+            } else {
+                out.push((name, fs::read(e.path()).unwrap(), e.metadata().unwrap().modified().ok()));
+            }
+        }
+        out.sort();
+    }
+
+    fn all_of(dir: &Path) -> Vec<(String, Vec<u8>, Option<std::time::SystemTime>)> {
+        let mut out = Vec::new();
+        tree(dir, "", &mut out);
+        out
+    }
+
+    /// Two made-up homes alike: copies of saves, some empty or oddly named.
+    fn homes(at: &Path, seed: u64) -> Vec<std::path::PathBuf> {
+        let past = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+        ["blood", "rust"]
+            .map(|who| {
+                let home = at.join(format!("{who} {seed}"));
+                let mut n = seed;
+                let mut roll = |upto: u64| {
+                    n = n.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                    (n >> 33) % upto
+                };
+                let names = ["20260101-000000", "20260301-101010", "before-restore-20260201-000000", "before-restore-20260401-000000",
+                    "before-restore-20260501-000000", "before-restore-20260102-000000", "before-restore-20260103-000000", "not a copy", "20260701-000000"];
+                let write = |path: std::path::PathBuf, what: String, secs: u64| {
+                    fs::create_dir_all(path.parent().unwrap()).unwrap();
+                    fs::write(&path, what).unwrap();
+                    fs::File::options().write(true).open(&path).unwrap().set_modified(past + std::time::Duration::from_secs(secs)).unwrap();
+                };
+                for name in names {
+                    if roll(3) == 0 {
+                        continue;
+                    }
+                    let copy = home.join("save-backups").join(name);
+                    fs::create_dir_all(&copy).unwrap();
+                    for part in ["saves", "storage", "other"] {
+                        for f in 0..roll(3) {
+                            write(copy.join(part).join(if roll(2) == 0 { format!("é {f}") } else { format!("deep/{f}") }), format!("{name} {part} {f}"), roll(9999));
+                        }
+                    }
+                }
+                for part in ["saves", "storage"] {
+                    for f in 0..roll(4) {
+                        write(home.join("title").join(part).join(format!("now {f}/x")), format!("now {part} {f}"), roll(9999));
+                    }
+                }
+                home
+            })
+            .into()
+    }
+
+    #[test]
+    #[ignore = "needs LNX_BLOOD_DLL"]
+    fn blood_restores_saves_as_rust_does() {
+        assert!(crate::blood::files_on(), "no DLL");
+        let dir = tempfile::tempdir().unwrap();
+        let mut restored = 0;
+        for seed in 0..60 {
+            let both = homes(dir.path(), seed);
+            let (ours, theirs) = (&both[0], &both[1]);
+            assert_eq!(list(ours), list_in_rust(theirs), "seed {seed}");
+            let pick = list(ours).get(seed as usize % 3).map_or("20260101-000000".to_owned(), |b| b.name.clone());
+            let a = restore(ours, &ours.join("title"), &pick, "20261231-120000");
+            let b = restore_in_rust(theirs, &theirs.join("title"), &pick, "20261231-120000");
+            assert_eq!(a, b, "seed {seed}");
+            restored += usize::from(a.is_ok());
+            assert_eq!(all_of(ours), all_of(theirs), "seed {seed}");
+        }
+        assert!(restored > 20, "{restored}");
     }
 }

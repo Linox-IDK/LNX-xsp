@@ -1,0 +1,177 @@
+namespace Launcher
+
+// The copies of the saves: listing them and putting one back.
+
+// What a copy holds, and what is put back.
+fn save_parts() -> Vec<str> {
+    ["saves", "storage"]
+}
+
+const BEFORE_RESTORE: str = "before-restore-"
+// How many copies taken before a restore stay.
+const KEPT_BEFORE: u64 = 3
+
+struct Counted {
+    files: u64,
+    bytes: u64,
+    changed: u64,
+    seen: bool,
+}
+
+fn count_in(dir: str, mut of: Counted) needs { std.sys.Fs } {
+    let entries = match try std.sys.Fs.list(dir) {
+        .Ok(all) => all,
+        .Err(_) => return,
+    }
+    for entry in entries {
+        let path = path_join(dir, entry.name)
+        match try std.sys.Fs.stat(path) {
+            .Ok(s) => match s.kind {
+                .Dir => count_in(path, mut of),
+                _ => {
+                    of.files += 1
+                    of.bytes += s.len
+                    let ns = s.modified.ns
+                    let seconds = whole("${ns / 1000000000}") ?? 0
+                    if !of.seen || seconds > of.changed {
+                        of.changed = seconds
+                        of.seen = true
+                    }
+                }
+            },
+            .Err(_) => {}
+        }
+    }
+}
+
+// The copies, newest first: name, whether taken before a restore, files,
+// bytes, when last changed (empty: not known).
+pub fn saves_list(home: str) -> str needs { std.sys.Fs } {
+    let dir = path_join(home, "save-backups")
+    // Sorted by "stamp|name", both downwards.
+    let keys: Vec<str> = []
+    for name in names_in(dir) {
+        let stamp = backup_stamp(name)
+        if stamp.len() > 0 && is_dir(path_join(path_join(dir, name), "saves")) {
+            keys.push("$stamp$FIELD$name")
+        }
+    }
+    keys.sort()
+    let out: Vec<str> = []
+    let i = keys.len()
+    while i > 0 {
+        i -= 1
+        let both = fields(keys[i])
+        let name = both[1].clone()
+        let of = Counted { files: 0, bytes: 0, changed: 0, seen: false }
+        for part in save_parts() {
+            count_in(path_join(path_join(dir, name), part), mut of)
+        }
+        let before: str = if name.starts_with(BEFORE_RESTORE) { "1" } else { "0" }
+        let changed: str = ""
+        if of.seen {
+            changed = "${of.changed}"
+        }
+        let files = of.files
+        let bytes = of.bytes
+        out.push("$name$FIELD$before$FIELD$files$FIELD$bytes$FIELD$changed")
+    }
+    std.text.join(out, RECORD)
+}
+
+// Takes all out of a folder, the folder itself staying. Empty: done.
+fn empty_folder(dir: str) -> str needs { std.sys.Fs } {
+    if !is_dir(dir) {
+        return ""
+    }
+    let entries = match try std.sys.Fs.list(dir) {
+        .Ok(all) => all,
+        .Err(e) => return "$e",
+    }
+    for entry in entries {
+        let path = path_join(dir, entry.name)
+        let why = if kind_of(path) == 2 { remove_all(path) } else { remove_file(path) }
+        if why.len() > 0 {
+            return why
+        }
+    }
+    ""
+}
+
+// Makes `title`'s parts what `from`'s are. Empty: done.
+fn put_parts(from: str, title: str, parts: Vec<str>) -> str needs { std.sys.Fs } {
+    for part in parts {
+        let source = path_join(from, part)
+        let target = path_join(title, part)
+        let emptied = empty_folder(target)
+        if emptied.len() > 0 {
+            return emptied
+        }
+        if is_dir(source) {
+            let why = copy_tree(source, target)
+            if why.len() > 0 {
+                return why
+            }
+        }
+    }
+    ""
+}
+
+fn listed_names(home: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let all = saves_list(home)
+    if all.len() > 0 {
+        for record in all.split(RECORD) {
+            let f = fields(record)
+            out.push(f[0].clone())
+        }
+    }
+    out
+}
+
+// Puts the copy `name` back, first copying the saves of now. Empty: done.
+pub fn saves_restore(home: str, title: str, name: str, stamp: str) -> str needs { std.sys.Fs } {
+    if !listed_names(home).contains(name) {
+        return "there is no such copy"
+    }
+    let all = path_join(home, "save-backups")
+    let picked = path_join(all, name)
+    let now = path_join(all, "$BEFORE_RESTORE$stamp")
+    if kind_of(now) != 0 {
+        return "a copy of this second is there already: try again"
+    }
+    let parts: Vec<str> = []
+    for part in save_parts() {
+        if is_dir(path_join(picked, part)) {
+            parts.push(part.clone())
+        }
+    }
+    for part in parts {
+        let from = path_join(title, part)
+        if is_dir(from) {
+            let why = copy_tree(from, path_join(now, part))
+            if why.len() > 0 {
+                let gone = remove_all(now)
+                return "could not copy the saves of now, so nothing was changed: $why"
+            }
+        }
+    }
+    let why = put_parts(picked, title, parts)
+    if why.len() > 0 {
+        let back = put_parts(now, title, parts)
+        if back.len() == 0 {
+            return "could not restore, and your saves are as they were: $why"
+        }
+        return "could not restore ($why). Your saves from before are in $now"
+    }
+    let taken: u64 = 0
+    for old in listed_names(home) {
+        if old.starts_with(BEFORE_RESTORE) {
+            taken += 1
+            if taken > KEPT_BEFORE && old != name {
+                let gone = remove_all(path_join(all, old))
+            }
+        }
+    }
+    ""
+}
