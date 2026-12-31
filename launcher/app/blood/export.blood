@@ -505,3 +505,31 @@ pub fn export_dlss_frame_gen(of: [u8], mut out: [u8]) -> u64 {
 pub fn export_start_rows(options: [u8], keys: [u8], start: [u8], mut out: [u8]) -> u64 {
     give(start_rows(text(options), text(keys), text(start)), mut out)
 }
+
+@export("lnx_read_file")
+pub fn export_read_file(path: [u8], mut out: [u8]) -> u64 {
+    let all: Vec<u8> = []
+    provide { std.sys.SystemFs } {
+        read_file(text(path), mut all)
+    }
+    for i in 0..all.len() {
+        if i < out.len() {
+            out[i] = all[i]
+        }
+    }
+    all.len()
+}
+
+@export("lnx_write_file")
+pub fn export_write_file(path: [u8], bytes: [u8], folders: u64, mut out: [u8]) -> u64 {
+    provide { std.sys.SystemFs } {
+        give(write_file(text(path), bytes, folders != 0), mut out)
+    }
+}
+
+@export("lnx_commit")
+pub fn export_commit(backups: [u8], stamp: [u8], files: [u8], mut out: [u8]) -> u64 {
+    provide { std.sys.SystemFs } {
+        give(commit(text(backups), text(stamp), text(files)), mut out)
+    }
+}

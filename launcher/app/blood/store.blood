@@ -1,0 +1,201 @@
+namespace Launcher
+
+// Reading and writing the launcher's files. A save copies what was there into
+// `backups\<stamp>` first, then puts each new text in its place in one step.
+
+// Copies kept from the launcher's saves.
+const KEPT: u64 = 20
+
+// A file's bytes after "1"; after "0", "NotFound" or why not.
+pub fn read_file(path: str, mut out: Vec<u8>) needs { std.sys.Fs } {
+    match try std.sys.Fs.read(path) {
+        .Ok(all) => {
+            out.push('1')
+            for i in 0..all.len() {
+                out.push(all[i])
+            }
+        }
+        .Err(e) => {
+            out.push('0')
+            let why = match e {
+                std.sys.IoError { kind: .NotFound, .. } => "NotFound",
+                _ => "$e",
+            }
+            let said = std.bytes.of_str(why)
+            for i in 0..said.len() {
+                out.push(said[i])
+            }
+        }
+    }
+}
+
+// Writes a file, its folder made first if `folders`. Empty: done.
+pub fn write_file(path: str, bytes: [u8], folders: bool) -> str needs { std.sys.Fs } {
+    if folders {
+        let made = make_dirs(parent_of(path))
+        if made.len() > 0 {
+            return made
+        }
+    }
+    write_bytes(path, bytes)
+}
+
+// A text as the file's bytes: its byte order mark, its line ends, and for a
+// file that was not UTF-8, one byte a character.
+fn encoded(text: str, bom: bool, crlf: bool, bytes: bool) -> Vec<u8> {
+    let lines: str = if crlf { std.text.join(text.split("\n"), "\r\n") } else { text.clone() }
+    let out: Vec<u8> = []
+    if bom {
+        out.push(239)
+        out.push(187)
+        out.push(191)
+    }
+    if bytes {
+        for c in lines.chars() {
+            if c < 256 {
+                out.push((c % 256).to_u8())
+            } else {
+                out.push('?')
+            }
+        }
+    } else {
+        let all = std.bytes.of_str(lines)
+        for i in 0..all.len() {
+            out.push(all[i])
+        }
+    }
+    out
+}
+
+fn same_bytes(a: Vec<u8>, b: Vec<u8>) -> bool {
+    if a.len() != b.len() {
+        return false
+    }
+    for i in 0..a.len() {
+        if a[i] != b[i] {
+            return false
+        }
+    }
+    true
+}
+
+fn file_name_part(path: str) -> str {
+    let parts = std.text.join(path.split("/"), "\\").split("\\")
+    parts[parts.len() - 1].clone()
+}
+
+// Whether a folder's name is one of our stamps: `20260101-000000`, or with `-1` after it.
+fn is_stamp(name: str) -> bool {
+    if name.len() < 15 || name.byte(8) != '-' {
+        return false
+    }
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        if !(is_digit(c) || (c == '-' && (i == 8 || i == 15))) {
+            return false
+        }
+    }
+    true
+}
+
+fn drop_old(backups: str) needs { std.sys.Fs } {
+    let ours: Vec<str> = []
+    for name in names_in(backups) {
+        if is_stamp(name) && is_dir(path_join(backups, name)) {
+            ours.push(name.clone())
+        }
+    }
+    ours.sort()
+    if ours.len() > KEPT {
+        for i in 0..ours.len() - KEPT {
+            let gone = remove_all(path_join(backups, ours[i]))
+        }
+    }
+}
+
+// Writes the files that change. `files`: a record each of path, "1" or "0" for
+// a byte order mark, for Windows line ends and for one byte a character, then
+// the text. "ok" and the folder of the copies (empty: none made), or "no" and why.
+pub fn commit(backups: str, stamp: str, files: str) -> str needs { std.sys.Fs } {
+    let paths: Vec<str> = []
+    let news: Vec<str> = []
+    let records = files.split(RECORD)
+    // The ones that change, by their place in `records`.
+    let changed: Vec<u64> = []
+    let had: Vec<bool> = []
+    let any_old = false
+    for n in 0..records.len() {
+        let f = fields(records[n])
+        if f.len() < 5 {
+            continue
+        }
+        let new = encoded(f[4], f[1] == "1", f[2] == "1", f[3] == "1")
+        let there = kind_of(f[0]) != 0
+        if there {
+            let old = match try std.sys.Fs.read(f[0]) {
+                .Ok(all) => all,
+                .Err(e) => {
+                    let path = f[0].clone()
+                    return "no${FIELD}could not read $path: $e"
+                }
+            }
+            if same_bytes(old, new) {
+                continue
+            }
+            any_old = true
+        }
+        changed.push(n)
+        had.push(there)
+    }
+    let folder: str = ""
+    if any_old {
+        let dir = path_join(backups, stamp)
+        let n: u64 = 0
+        while kind_of(dir) != 0 {
+            n += 1
+            dir = path_join(backups, "$stamp-$n")
+        }
+        let made = make_dirs(dir)
+        if made.len() > 0 {
+            return "no${FIELD}could not make $dir: $made"
+        }
+        for i in 0..changed.len() {
+            if had[i] {
+                let path = fields(records[changed[i]])[0].clone()
+                let copy = path_join(dir, file_name_part(path))
+                let why = match try std.sys.Fs.read(path) {
+                    .Ok(old) => write_bytes(copy, old[0..old.len()]),
+                    .Err(e) => "$e",
+                }
+                if why.len() > 0 {
+                    return "no${FIELD}nothing saved: no copy at $copy: $why"
+                }
+            }
+        }
+        folder = dir
+    }
+    for i in 0..changed.len() {
+        let f = fields(records[changed[i]])
+        let path = f[0].clone()
+        let up = parent_of(path)
+        if up.len() > 0 {
+            let made = make_dirs(up)
+            if made.len() > 0 {
+                return "no${FIELD}could not make $up: $made"
+            }
+        }
+        let new = encoded(f[4], f[1] == "1", f[2] == "1", f[3] == "1")
+        let part = "$path.new"
+        let why = write_bytes(part, new[0..new.len()])
+        if why.len() == 0 {
+            why = rename(part, path)
+        }
+        if why.len() > 0 {
+            return "no${FIELD}could not write $path: $why"
+        }
+    }
+    if folder.len() > 0 {
+        drop_old(backups)
+    }
+    "ok$FIELD$folder"
+}

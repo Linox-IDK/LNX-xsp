@@ -1,6 +1,8 @@
 //! Writing the files: a copy of what was there first, then the new text put
 //! in its place in one step.
 
+use crate::blood;
+use crate::docs::Text;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -11,6 +13,27 @@ pub const KEPT: usize = 20;
 /// `backups\<stamp>`. Files whose bytes do not change are left alone. Gives
 /// the folder of the copies, if any was made.
 pub fn commit(backups: &Path, stamp: &str, files: &[(PathBuf, Vec<u8>)]) -> Result<Option<PathBuf>, String> {
+    commit_by_blood(backups, stamp, files).unwrap_or_else(|| commit_in_rust(backups, stamp, files))
+}
+
+/// Blood's (`blood/store.blood`); `None` while Rust is to do the work.
+pub(crate) fn commit_by_blood(backups: &Path, stamp: &str, files: &[(PathBuf, Vec<u8>)]) -> Option<Result<Option<PathBuf>, String>> {
+    let backups = blood::files_on().then(|| backups.to_str()).flatten()?;
+    let mut records = String::new();
+    for (path, new) in files {
+        let path = path.to_str()?;
+        let text = Text::decode(new).ok().filter(|t| &t.encode() == new)?;
+        if !blood::unmarked(&[path, &text.text]) {
+            return None;
+        }
+        let flag = |on: bool| if on { "1" } else { "0" };
+        records += &[path, flag(text.bom), flag(text.crlf), flag(text.bytes), &text.text].join("\u{1f}");
+        records.push('\u{1e}');
+    }
+    Some(blood::commit(backups, stamp, &records).map(|d| d.map(PathBuf::from)))
+}
+
+pub(crate) fn commit_in_rust(backups: &Path, stamp: &str, files: &[(PathBuf, Vec<u8>)]) -> Result<Option<PathBuf>, String> {
     let said = |what: &str, path: &Path, e: std::io::Error| format!("{what} {}: {e}", path.display());
     let mut changed = Vec::new();
     for (path, new) in files {

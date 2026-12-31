@@ -1,6 +1,6 @@
-# The launcher's decisions, in Blood
+# The launcher's work, in Blood
 
-An experiment: some of what the launcher decides is written in [Blood](https://github.com/anomalyco/blood) 0.0.28.
+An experiment: most of what the launcher decides, and most of what it does to files, is written in [Blood](https://github.com/anomalyco/blood) 0.0.28.
 
 | File | What it does |
 |---|---|
@@ -21,11 +21,18 @@ An experiment: some of what the launcher decides is written in [Blood](https://g
 | `checks.blood` | driver age and advice, downloaded-file marks, upscaler notes, preset words, save names, mod settings |
 | `findings.blood` | the "Check this PC" lines, controller names, photo files |
 | `script.blood` | reading `launch.ps1` and the game's config |
+| `model.blood` | the settings page's rows and what a save writes to the three files |
+| `store.blood` | reading and writing files; a save with its copies of what was there |
+| `scrub.blood` | taking names and addresses out of logs; a log's first and last lines |
+| `cache.blood` | listing, moving and removing shader caches |
+| `saves.blood` | listing and restoring save copies |
+| `update.blood` | finding, downloading, checking and putting in an update; the ultrawide mod |
+| `files.blood` | paths, copying and removing |
 | `shared.blood` | small helpers the others use |
 
-Still in Rust: the window (`ui/`), everything that calls Windows or reads and writes files, the settings page's model (it is built on the game's own table), the shader cache mover, the scrubbing of logs, downloads and updates.
+Still in Rust: the window (`ui/`) and its commands, starting the game, the calls to Windows (registry, processes, controllers, file dialogs), the bug report's zip and upload, listing photos, the downloaded-file marks, and the table of the game's options (`larp_game`), which the game shares: Rust hands it to Blood.
 
-`export.blood` is where Rust comes in, and `../src/blood.rs` calls it. The Rust that did each job is still there and answers when the DLL does not. `LNX_BLOOD=0` turns it off. The window's header says `(blood)` while it is on.
+`export.blood` is where Rust comes in, and `../src/blood.rs` calls it. The Rust that did each job is still there and answers when the DLL does not. `LNX_BLOOD=0` turns it off. `LNX_BLOOD_FILES=0` keeps Rust for whatever reads, changes or downloads files (the cache, saves, updates, saving settings); Blood still decides the rest. A change that Blood stops in the middle of is reported, never done a second time by Rust. The window's header says `(blood)` while it is on.
 
 Build and test, from `launcher/app/blood` (Windows):
 

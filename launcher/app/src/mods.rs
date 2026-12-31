@@ -3,6 +3,7 @@
 //! DLL itself is not loaded here. What shall be on from the start goes into
 //! `Acheron.ini`, which it reads when the game starts.
 
+use crate::disk;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -76,7 +77,7 @@ pub fn look(bin: &Path, ini: &str) -> Mods {
         return Mods::default();
     }
     let mut mods = Mods { there: true, ..Mods::default() };
-    let list = std::fs::read_to_string(folder.join("Acheron.json"))
+    let list = disk::read_to_string(folder.join("Acheron.json"))
         .map_err(|_| "Acheron.json, the list of what it can do, is not beside Acheron.dll. The menu works without it, but nothing can be chosen here".to_owned())
         .and_then(|text| serde_json::from_str::<List>(text.trim_start_matches('\u{feff}')).map_err(|_| "Acheron.json cannot be read: take the one that came with the DLL".to_owned()));
     match list {

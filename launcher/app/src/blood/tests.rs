@@ -712,3 +712,83 @@ fn rows_of(all: Vec<crate::model::Category>) -> Vec<(String, Vec<crate::model::R
 fn blank_script() -> crate::install::Script {
     crate::install::Script { home: Default::default(), cache_pick: Default::default(), rate_from_options: false, rates: Vec::new(), options: Vec::new(), safe: false }
 }
+
+/// Every file under `dir`, by its name from there, with what is in it.
+fn tree(dir: &std::path::Path) -> Vec<(String, Option<Vec<u8>>)> {
+    let mut out = Vec::new();
+    let mut left = vec![dir.to_owned()];
+    while let Some(d) = left.pop() {
+        for e in std::fs::read_dir(d).unwrap().map(Result::unwrap) {
+            let name = e.path().strip_prefix(dir).unwrap().display().to_string();
+            if e.path().is_dir() {
+                left.push(e.path());
+                out.push((name, None));
+            } else {
+                out.push((name, Some(std::fs::read(e.path()).unwrap())));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+#[test]
+#[ignore = "needs LNX_BLOOD_DLL"]
+fn saving_files_as_rust_does() {
+    use crate::store::{commit_by_blood, commit_in_rust};
+    assert!(files_on(), "no DLL");
+    let pieces: [&[u8]; 9] = [b"a = 1", b"\n", b"\r\n", b"\xef\xbb\xbf", b"\xc3\xa9", b"\xe9", b"\xff", b" ", b"x"];
+    let names = ["a.ini", r"bin\b.txt", "é c.ini", r"deep\new\d.ini", "e"];
+    let (ours, theirs) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    for dir in [ours.path(), theirs.path()] {
+        std::fs::create_dir_all(dir.join("copies").join("mine")).unwrap();
+        std::fs::create_dir(dir.join("bin")).unwrap();
+    }
+    let mut dice = Dice(22);
+    let mut blood_saves = 0;
+    for round in 0..600 {
+        let files: Vec<(&str, Vec<u8>)> = (0..dice.roll(4))
+            .map(|_| {
+                let name = names[dice.roll(names.len() as u64) as usize];
+                let bytes = (0..dice.roll(4)).flat_map(|_| pieces[dice.roll(9) as usize].to_vec()).collect();
+                (name, bytes)
+            })
+            .collect();
+        let at = |dir: &std::path::Path| files.iter().map(|(n, b)| (dir.join(n), b.clone())).collect::<Vec<_>>();
+        // Few stamps, so that they meet; enough copies that old ones go.
+        let stamp = format!("20260101-0000{:02}", dice.roll(30));
+        let by_blood = commit_by_blood(&ours.path().join("copies"), &stamp, &at(ours.path()));
+        // Bytes no text gives back (a lone CR before CR LF) are Rust's to write.
+        blood_saves += u32::from(by_blood.is_some());
+        let a = by_blood.unwrap_or_else(|| commit_in_rust(&ours.path().join("copies"), &stamp, &at(ours.path())));
+        let b = commit_in_rust(&theirs.path().join("copies"), &stamp, &at(theirs.path()));
+        let named = |r: Result<Option<std::path::PathBuf>, String>, dir: &std::path::Path| r.map(|d| d.map(|d| d.strip_prefix(dir).unwrap().to_owned())).map_err(|_| ());
+        assert_eq!(named(a, ours.path()), named(b, theirs.path()), "{round}: {files:?}");
+        assert_eq!(tree(ours.path()), tree(theirs.path()), "{round}: {files:?}");
+    }
+    assert!(blood_saves > 400, "Blood did the saving: {blood_saves}");
+}
+
+#[test]
+#[ignore = "needs LNX_BLOOD_DLL"]
+fn reads_and_writes_as_rust_does() {
+    use crate::disk;
+    assert!(files_on(), "no DLL");
+    let dir = tempfile::tempdir().unwrap();
+    for (n, size) in [0, 1, 4095, 4096, 65535, 65536, 65537, 3 << 20].into_iter().enumerate() {
+        let file = dir.path().join(format!("é {n}"));
+        let bytes: Vec<u8> = (0..size).map(|i| (i * 31 % 256) as u8).collect();
+        assert_eq!(super::write_file(file.to_str().unwrap(), &bytes, false), Some(Ok(())));
+        assert_eq!(std::fs::read(&file).unwrap(), bytes, "{size}");
+        assert_eq!(super::read_file(file.to_str().unwrap()).unwrap().unwrap(), bytes, "{size}");
+    }
+    let none = dir.path().join("none");
+    assert_eq!(disk::read(&none).unwrap_err().kind(), std::io::ErrorKind::NotFound);
+    assert!(disk::read(dir.path()).is_err(), "a folder is not a file");
+    let deep = dir.path().join(r"one\two\file");
+    assert!(disk::write(&deep, "x").is_err(), "no folder is made unasked");
+    disk::write_in(&deep, "x").unwrap();
+    assert_eq!(disk::read_to_string(&deep).unwrap(), "x");
+    disk::write(&deep, b"\xff").unwrap();
+    assert_eq!(disk::read_to_string(&deep).unwrap_err().kind(), std::io::ErrorKind::InvalidData);
+}

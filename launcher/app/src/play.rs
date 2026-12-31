@@ -1,10 +1,10 @@
 //! Starting the game through the package's own script, so that a start from
 //! here and one from the script itself are the same.
 
+use crate::disk;
 use crate::docs;
 use crate::install::Install;
 use crate::log;
-use std::fs;
 use std::path::{Path, PathBuf};
 
 /// What a start is asked for besides the files: kept in last-choice.txt.
@@ -171,15 +171,15 @@ pub struct Outlook {
 /// last finished build.
 pub fn outlook(cache: &Path, exe: &Path, env: &Path, kept: &Path) -> Outlook {
     let time = |p: &Path| p.metadata().and_then(|m| m.modified()).ok();
-    let switches = shader_switches(&fs::read_to_string(env).unwrap_or_default());
+    let switches = shader_switches(&disk::read_to_string(env).unwrap_or_default());
     let line = switches.join("\n");
-    let before = fs::read_to_string(kept).ok().map(|k| k.trim().replace("\r\n", "\n"));
+    let before = disk::read_to_string(kept).ok().map(|k| k.trim().replace("\r\n", "\n"));
     let state = shaders(cache, exe);
     let env_old = time(env) <= time(&cache.join("shaders-ready.txt"));
     let (shaders, why, keep) = crate::blood::outlook(state, env_old, before.as_deref(), &line)
         .unwrap_or_else(|| verdict_in_rust(state, env_old, before.as_deref(), &line));
     if keep {
-        let _ = fs::write(kept, &line);
+        let _ = disk::write(kept, &line);
     }
     Outlook { shaders, why, switches }
 }
@@ -232,6 +232,7 @@ pub fn exe_name(install: &Install) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     #[cfg(windows)]
     use crate::install::Script;
 

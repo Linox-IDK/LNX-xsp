@@ -2,6 +2,7 @@
 //! script is read rather than its paths repeated here, so that the launcher
 //! edits the files the game will read.
 
+use crate::disk;
 use regex::Regex;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -96,7 +97,7 @@ fn named(dir: &Path, name: &str) -> PathBuf {
 
 /// A one-line file's path.
 fn named_path(file: &Path) -> Option<String> {
-    let text = fs::read(file).ok()?;
+    let text = disk::read(file).ok()?;
     let text = String::from_utf8_lossy(&text);
     let line = text.trim_start_matches('\u{FEFF}').lines().next()?.trim();
     (!line.is_empty()).then(|| line.to_owned())
@@ -112,7 +113,7 @@ pub struct Install {
 impl Install {
     pub fn open(root: &Path, appdata: &Path) -> Result<Install, String> {
         let file = root.join("bin").join("launch.ps1");
-        let text = fs::read(&file).map_err(|_| format!("no bin\\launch.ps1 in {}", root.display()))?;
+        let text = disk::read(&file).map_err(|_| format!("no bin\\launch.ps1 in {}", root.display()))?;
         Ok(Install { root: root.to_owned(), script: Script::read(&String::from_utf8_lossy(&text), appdata) })
     }
 
@@ -128,7 +129,7 @@ impl Install {
 
     /// The game in `dir`, or why there is none.
     pub fn check_game_dir(dir: &Path) -> Result<(PathBuf, String), String> {
-        let xml = fs::read(named(dir, "MicrosoftGame.config"))
+        let xml = disk::read(named(dir, "MicrosoftGame.config"))
             .map_err(|_| format!("{} is not the game's folder: it has no MicrosoftGame.config", dir.display()))?;
         let (exe, id) = game_config(&String::from_utf8_lossy(&xml)).ok_or("MicrosoftGame.config names no game")?;
         let exe = dir.join(exe);

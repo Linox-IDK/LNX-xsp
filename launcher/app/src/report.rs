@@ -1,6 +1,7 @@
 //! A report of a problem: the logs without names, in one zip. It is made
 //! here and shown first; it goes nowhere until the player sends it.
 
+use crate::disk;
 use crate::check;
 use crate::install::Install;
 use crate::log::{self, Scrubber};
@@ -110,7 +111,7 @@ fn gather(i: &Install, to: &Path, most: u64, scrub: &Scrubber) -> Result<Vec<Str
         if fs::metadata(&file).is_ok_and(|m| m.len() > most) {
             text = format!("{}\n[...]\n{text}", log::head(&file, 120).map_err(failed)?);
         }
-        fs::write(to.join(&name), clean(scrub, &text)).map_err(|e| format!("could not write {name}: {e}"))?;
+        disk::write(to.join(&name), clean(scrub, &text)).map_err(|e| format!("could not write {name}: {e}"))?;
         names.push(name);
     }
     Ok(names)
@@ -193,7 +194,7 @@ pub fn make(i: &Install, work: &Path, stamp: &str, text: [String; 3], scrub: &Sc
             let _ = fs::remove_dir_all(&report.dir);
             return Err("there are no logs yet: start the game once first".into());
         }
-        fs::write(report.dir.join("system.txt"), &system).map_err(|e| e.to_string())?;
+        disk::write(report.dir.join("system.txt"), &system).map_err(|e| e.to_string())?;
         files.push("system.txt".into());
         report.files = files;
         report.bytes = zip(&report)?;
@@ -218,7 +219,7 @@ fn zip(r: &Report) -> Result<u64, String> {
 
 /// The developer's address for reports, if this package has one.
 pub fn address(bin: &Path) -> Option<String> {
-    let text = fs::read_to_string(bin.join("webhook.url")).ok()?;
+    let text = disk::read_to_string(bin.join("webhook.url")).ok()?;
     let line = text.trim_start_matches('\u{FEFF}').lines().next()?.trim().to_owned();
     Regex::new(r"^https://(discord|discordapp|fluxer)\.com/api/webhooks/\d+/[\w-]+$").unwrap().is_match(&line).then_some(line)
 }
@@ -234,7 +235,7 @@ pub fn wait(i: &Install) -> Option<u64> {
 }
 
 pub fn sent(i: &Install, stamp: &str) {
-    let _ = fs::write(last(i), stamp);
+    let _ = disk::write(last(i), stamp);
 }
 
 fn message(r: &Report) -> String {
@@ -254,7 +255,7 @@ fn message(r: &Report) -> String {
 /// Sends the report. The address goes in by the pipe, so that it is in no
 /// list of running programs and in no error.
 pub fn send(r: &Report, address: &str) -> Result<(), String> {
-    fs::write(r.dir.join("message.json"), message(r)).map_err(|e| e.to_string())?;
+    disk::write(r.dir.join("message.json"), message(r)).map_err(|e| e.to_string())?;
     let zip = r.zip_name();
     let config = format!(
         "url = \"{address}\"\nform = \"payload_json=<message.json;type=application/json\"\nform = \"files[0]=@{zip};type=application/zip\"\n"

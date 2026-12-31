@@ -1,6 +1,7 @@
 //! The launcher's logic, apart from its window (`main.rs`).
 
 pub mod blood;
+pub mod disk;
 pub mod cache;
 pub mod card;
 pub mod check;

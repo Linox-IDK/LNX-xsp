@@ -2,6 +2,7 @@
 //! its own (`GA411_1239870215`): a header, the JPEG, then room left over and a few
 //! facts as JSON. They are only read here; what is exported is the JPEG as it is.
 
+use crate::disk;
 use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -164,7 +165,7 @@ fn read(path: &Path) -> io::Result<Vec<u8>> {
     if fs::metadata(path)?.len() > LARGEST {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    fs::read(path)
+    disk::read(path)
 }
 
 fn look_at(dir: &Path, id: &str) -> Option<Found> {

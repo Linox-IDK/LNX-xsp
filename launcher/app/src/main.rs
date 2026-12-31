@@ -12,6 +12,7 @@ use lnx_launcher::install::Install;
 mod single;
 use lnx_launcher::keys::{self, Action, Tune};
 use lnx_launcher::log::{self, Fact, Scrubber};
+use lnx_launcher::disk;
 use lnx_launcher::model::{self, Category, Change, Files, SwitchChange};
 use lnx_launcher::mods::{self, Mods};
 use lnx_launcher::photos::{self, Photos};
@@ -112,7 +113,7 @@ fn find_root() -> Option<PathBuf> {
     if let Some(root) = exe.ancestors().skip(1).take(3).find(|p| is(p)) {
         return Some(root.to_owned());
     }
-    let last = fs::read_to_string(own_dir().join("root.txt")).ok().map(|t| PathBuf::from(t.trim()))?;
+    let last = disk::read_to_string(own_dir().join("root.txt")).ok().map(|t| PathBuf::from(t.trim()))?;
     is(&last).then_some(last)
 }
 
@@ -185,7 +186,7 @@ fn stamp() -> String {
 
 /// A file as text; one that is not there is empty.
 fn read(path: &Path) -> Result<Text, String> {
-    match fs::read(path) {
+    match disk::read(path) {
         Ok(bytes) => Text::decode(&bytes).map_err(|e| format!("{}: {e}", path.display())),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Text::default()),
         Err(e) => Err(format!("{}: {e}", path.display())),
@@ -278,7 +279,7 @@ fn state() -> State {
     let mut s = State {
         root: None,
         page: argument("--page"),
-        credit: art_file("credit.txt").and_then(|f| fs::read_to_string(f).ok()).unwrap_or_default().trim().into(),
+        credit: art_file("credit.txt").and_then(|f| disk::read_to_string(f).ok()).unwrap_or_default().trim().into(),
         game: None,
         game_problem: None,
         cache: None,
@@ -354,7 +355,7 @@ fn art_file(name: &str) -> Option<PathBuf> {
 /// The picture; empty with none.
 #[tauri::command(async)]
 fn art() -> tauri::ipc::Response {
-    let own = ["wallpaper.jpg", "wallpaper.png", "wallpaper.webp"].iter().find_map(|n| fs::read(art_file(n)?).ok());
+    let own = ["wallpaper.jpg", "wallpaper.png", "wallpaper.webp"].iter().find_map(|n| disk::read(art_file(n)?).ok());
     tauri::ipc::Response::new(own.unwrap_or_default())
 }
 
@@ -428,7 +429,7 @@ fn set_launch(launch: Launch) -> Result<(), String> {
     }
     let _one = APP.writing.lock().unwrap();
     let file = paths(&install()?).choice;
-    fs::create_dir_all(file.parent().unwrap()).and_then(|()| fs::write(&file, launch.line() + "\r\n")).map_err(|e| e.to_string())
+    disk::write_in(&file, launch.line() + "\r\n").map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
@@ -582,9 +583,9 @@ fn read_log(which: String, whole: bool) -> Result<Log, String> {
 #[tauri::command(async)]
 fn clean_log(which: String) -> Result<String, String> {
     let i = install()?;
-    let bytes = fs::read(log_file(&i, &which)?).map_err(|_| "no log yet: the first start writes it")?;
+    let bytes = disk::read(log_file(&i, &which)?).map_err(|_| "no log yet: the first start writes it")?;
     let to = paths(&i).log.with_file_name("play-clean.log");
-    fs::write(&to, Scrubber::here().clean(&String::from_utf8_lossy(&bytes))).map_err(|e| e.to_string())?;
+    disk::write(&to, Scrubber::here().clean(&String::from_utf8_lossy(&bytes))).map_err(|e| e.to_string())?;
     show(&to);
     Ok("play-clean.log".into())
 }
@@ -662,7 +663,7 @@ fn browse(url: &str) -> Result<(), String> {
 /// `LARP_NO_UPDATE_CHECK=1`, set outside or among the package's switches.
 fn update_check_off(i: &Install) -> bool {
     std::env::var("LARP_NO_UPDATE_CHECK").is_ok_and(|v| v == "1")
-        || fs::read_to_string(i.root.join("bin").join("extra-env.txt")).is_ok_and(|t| t.lines().any(|l| l.trim().trim_start_matches('\u{feff}') == "LARP_NO_UPDATE_CHECK=1"))
+        || disk::read_to_string(i.root.join("bin").join("extra-env.txt")).is_ok_and(|t| t.lines().any(|l| l.trim().trim_start_matches('\u{feff}') == "LARP_NO_UPDATE_CHECK=1"))
 }
 
 /// The newer release there is, if any. Updates are for Windows packages.
@@ -719,7 +720,7 @@ fn update_restart(app: tauri::AppHandle) -> Result<(), String> {
 fn choose_package() -> Result<bool, String> {
     let Some(dir) = rfd::FileDialog::new().set_title("The package's folder (the one with the bin folder in it)").pick_folder() else { return Ok(false) };
     Install::open(&dir, &appdata())?;
-    let _ = fs::create_dir_all(own_dir()).and_then(|()| fs::write(own_dir().join("root.txt"), dir.display().to_string()));
+    let _ = disk::write_in(own_dir().join("root.txt"), dir.display().to_string());
     *APP.root.lock().unwrap() = Some(dir);
     Ok(true)
 }
@@ -819,7 +820,7 @@ fn settings_export() -> Result<Option<String>, String> {
     let text = share::export(&settings.text, &read(&p.keys)?.text);
     let ask = rfd::FileDialog::new().set_title("Save the settings to share").set_file_name("larp-settings-export.ini").add_filter("Settings", &["ini"]);
     let Some(file) = ask.save_file() else { return Ok(None) };
-    fs::write(&file, text.replace('\n', "\r\n")).map_err(|e| format!("could not write {}: {e}", file.display()))?;
+    disk::write(&file, text.replace('\n', "\r\n")).map_err(|e| format!("could not write {}: {e}", file.display()))?;
     show(&file);
     Ok(file.file_name().map(|n| n.to_string_lossy().into_owned()))
 }
@@ -910,7 +911,7 @@ fn photo_export(photos: Vec<(String, String)>) -> Result<Option<String>, String>
             let bytes = photos::jpeg(&dir, id)?;
             let Some(to) = ask.set_title("Save the photo").set_file_name(format!("{name}.jpg")).add_filter("JPEG picture", &["jpg"]).save_file() else { return Ok(None) };
             photos::outside(&i.data(), to.parent().unwrap_or(&to))?;
-            fs::write(&to, bytes).map_err(|e| format!("could not write {}: {e}", to.display()))?;
+            disk::write(&to, bytes).map_err(|e| format!("could not write {}: {e}", to.display()))?;
             vec![to]
         }
         _ => {
@@ -950,7 +951,7 @@ fn warnings() -> Vec<Warning> {
     let installed = install().ok();
     let missing = installed.as_ref().is_some_and(|i| nvidia::status(i).state == nvidia::State::Missing);
     // Before the first start there is no settings.ini: the game then writes and uses the defaults.
-    let settings = installed.and_then(|i| i.settings_file()).and_then(|f| fs::read_to_string(f).ok());
+    let settings = installed.and_then(|i| i.settings_file()).and_then(|f| disk::read_to_string(f).ok());
     warn::here(card(), missing, &settings.unwrap_or_else(larp_game::settings::file::default_text))
 }
 
@@ -1046,7 +1047,7 @@ fn report_save(id: String) -> Result<bool, String> {
         ask = ask.set_directory(desktop);
     }
     let Some(to) = ask.save_file() else { return Ok(false) };
-    fs::copy(r.zip(), &to).map_err(|e| format!("could not write {}: {e}", to.display()))?;
+    disk::read(r.zip()).and_then(|zip| disk::write(&to, zip)).map_err(|e| format!("could not write {}: {e}", to.display()))?;
     show(&to);
     Ok(true)
 }

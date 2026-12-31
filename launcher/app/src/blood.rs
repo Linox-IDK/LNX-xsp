@@ -116,6 +116,9 @@ exports! {
     start_rows: fn(*const u8, usize, *const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
     frame_gen: fn(*const u8, usize, *mut u8, usize) -> u64;
     dlss_frame_gen: fn(*const u8, usize, *mut u8, usize) -> u64;
+    read_file: fn(*const u8, usize, *mut u8, usize) -> u64;
+    write_file: fn(*const u8, usize, *const u8, usize, u64, *mut u8, usize) -> u64;
+    commit: fn(*const u8, usize, *const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
     saves_list: fn(*const u8, usize, *mut u8, usize) -> u64;
     saves_restore: fn(*const u8, usize, *const u8, usize, *const u8, usize, *const u8, usize, *mut u8, usize) -> u64;
     plain_path: fn(*const u8, usize, *mut u8, usize) -> u64;
@@ -319,6 +322,11 @@ fn answer(f: impl Fn(&Blood, *mut u8, usize) -> u64) -> Option<String> {
 
 /// The same, with room for `likely` bytes: a longer answer is worked out twice.
 fn answer_of(likely: usize, f: impl Fn(&Blood, *mut u8, usize) -> u64) -> Option<String> {
+    String::from_utf8(bytes_of(likely, f)?).ok()
+}
+
+/// An answer's bytes as they are.
+fn bytes_of(likely: usize, f: impl Fn(&Blood, *mut u8, usize) -> u64) -> Option<Vec<u8>> {
     let mut out = vec![0u8; likely];
     let mut length = call(|b| f(b, out.as_mut_ptr(), out.len()))? as usize;
     if length > out.len() {
@@ -326,7 +334,7 @@ fn answer_of(likely: usize, f: impl Fn(&Blood, *mut u8, usize) -> u64) -> Option
         length = call(|b| f(b, out.as_mut_ptr(), out.len()))? as usize;
     }
     out.truncate(length.min(out.len()));
-    String::from_utf8(out).ok()
+    Some(out)
 }
 
 /// Values as one text of fields.
@@ -858,6 +866,7 @@ pub fn cache_choose(root: &str, to: &str, pick: &str) -> Result<(), String> {
 }
 
 /// The files (name under `root`, size, time) and the folders.
+#[allow(clippy::type_complexity)]
 pub fn cache_list(root: &str) -> Result<(Vec<(String, u64, u64)>, Vec<String>), String> {
     // SAFETY: a text with its length, only read; `p` is writable for `n`.
     let out = answer(|b, p, n| unsafe { (b.cache_list)(root.as_ptr(), root.len(), p, n) }).ok_or(STOPPED)?;
@@ -1125,6 +1134,36 @@ pub fn frame_gen(settings: &str) -> Option<u32> {
 pub fn dlss_frame_gen(settings: &str) -> Option<bool> {
     // SAFETY: a text with its length, only read; `p` is writable for `n`.
     Some(answer(|b, p, n| unsafe { (b.dlss_frame_gen)(settings.as_ptr(), settings.len(), p, n) })? == "1")
+}
+
+/// A file's bytes (`blood/store.blood`), or why not.
+pub fn read_file(path: &str) -> Option<std::io::Result<Vec<u8>>> {
+    // SAFETY: a text with its length, only read; `p` is writable for `n`.
+    let mut out = bytes_of(1 << 16, |b, p, n| unsafe { (b.read_file)(path.as_ptr(), path.len(), p, n) })?;
+    if out.first() == Some(&b'1') {
+        out.remove(0);
+        return Some(Ok(out));
+    }
+    let why = String::from_utf8_lossy(out.get(1..)?).into_owned();
+    Some(Err(if why == "NotFound" { std::io::ErrorKind::NotFound.into() } else { std::io::Error::other(why) }))
+}
+
+/// `None`: Rust is to do it. A write Blood stopped in is not done again.
+pub fn write_file(path: &str, bytes: &[u8], folders: bool) -> Option<Result<(), String>> {
+    let folders = u64::from(folders);
+    // SAFETY: a text and bytes with their lengths, only read; `p` is writable for `n`.
+    Some(done(once(|b, p, n| unsafe { (b.write_file)(path.as_ptr(), path.len(), bytes.as_ptr(), bytes.len(), folders, p, n) })))
+}
+
+/// The folder of the copies of what was there, if any was made.
+pub fn commit(backups: &str, stamp: &str, files: &str) -> Result<Option<String>, String> {
+    // SAFETY: texts with their lengths, only read; `p` is writable for `n`.
+    let out = once(|b, p, n| unsafe { (b.commit)(backups.as_ptr(), backups.len(), stamp.as_ptr(), stamp.len(), files.as_ptr(), files.len(), p, n) });
+    match out.as_deref().map(|o| o.split_once(FIELD)) {
+        Some(Some(("ok", folder))) => Ok((!folder.is_empty()).then(|| folder.to_owned())),
+        Some(Some(("no", why))) => Err(why.to_owned()),
+        _ => Err(STOPPED.into()),
+    }
 }
 
 #[cfg(test)]
