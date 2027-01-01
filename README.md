@@ -12,7 +12,7 @@
 
 ## Launcher preview
 
-The new launcher, the one written in Blood.
+The new launcher, the one written in Blood. It is not in a release yet.
 
 ![The LNX-XSP launcher](docs/launcher-preview.png)
 
