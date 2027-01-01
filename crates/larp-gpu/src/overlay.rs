@@ -44,7 +44,7 @@ pub use wipe::Wipe;
 /// Release shown by the in-game panels and their dialogs.
 pub const RELEASE_VERSION: &str = "V4.5.2";
 /// LNX-xsp: this fork's release, on the F9 panel.
-pub const LNX_VERSION: &str = "2.2.0";
+pub const LNX_VERSION: &str = "2.3.0";
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};

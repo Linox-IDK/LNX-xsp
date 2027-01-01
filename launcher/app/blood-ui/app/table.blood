@@ -467,5 +467,5 @@ pub fn first_settings() -> str {
 
 // This package's version.
 pub fn version() -> str {
-    "2.2.0"
+    "2.3.0"
 }

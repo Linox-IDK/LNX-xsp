@@ -10,7 +10,10 @@
 # -Exe      the program itself, if it is not in -Target.
 # It builds the launcher, checks that nothing needed is missing and nothing private is in, and writes only to -Out.
 param([Parameter(Mandatory)][string]$Version, [Parameter(Mandatory)][string]$Runtime, [Parameter(Mandatory)][string]$Out,
-    [string]$Target, [string]$Exe)
+    [string]$Target, [string]$Exe,
+    # -Blood   the launcher written in Blood (blood-ui\build.cmd), put beside LNX-xsp.exe as LNX-xsp-blood.exe.
+    # -Native  a folder with the second engine, laid out as in bin\native\.
+    [string]$Blood, [string]$Native)
 $ErrorActionPreference = 'Stop'
 $from = $PSScriptRoot
 $repo = Split-Path -Parent $from
@@ -43,6 +46,9 @@ Copy-Item -LiteralPath $Exe -Destination (Join-Path $bin 'lnx.exe') -Force
 $shaders = Join-Path $repo 'target\shader-replace'
 if (Test-Path -LiteralPath $shaders) { Copy-Item -LiteralPath $shaders -Destination $bin -Recurse -Force }
 Copy-Item -LiteralPath $launcher -Destination (Join-Path $pkg 'LNX-xsp.exe')
+# The new programs look for Microsoft's files beside themselves, not in bin\.
+if ($Blood) { Copy-Item -LiteralPath $Blood -Destination (Join-Path $pkg 'LNX-xsp-blood.exe'); Copy-Item -Path (Join-Path $Runtime 'vcruntime140*.dll') -Destination $pkg }
+if ($Native) { Copy-Item -LiteralPath $Native -Destination (Join-Path $bin 'native') -Recurse; Copy-Item -Path (Join-Path $Runtime 'vcruntime140*.dll'), (Join-Path $Runtime 'msvcp140.dll') -Destination (Join-Path $bin 'native') }
 Copy-Item -LiteralPath (Join-Path $from 'options.ini'), (Join-Path $from 'README.txt') -Destination $pkg
 Copy-Item -LiteralPath (Join-Path $repo 'LICENSE') -Destination (Join-Path $pkg 'LICENSE.txt')
 Copy-Item -LiteralPath (Join-Path $repo 'docs\THIRD-PARTY-NOTICES.txt'), (Join-Path $repo 'docs\COPYRIGHT-GIMZZY.txt') -Destination $pkg

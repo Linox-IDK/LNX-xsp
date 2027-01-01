@@ -3,6 +3,10 @@ LNX-xsp
 
 Start LNX-xsp.exe. It does everything: the game's folder, the shader cache, settings, keys, checks and reports.
 
+New, to try: LNX-xsp-blood.exe, the launcher written in Blood. Set up the game's folder in LNX-xsp.exe first.
+Only the new one can choose the second engine, LNX-native (experimental): Play, Engine. It needs an RTX card or a
+Radeon RX 6000 or newer with 8 GB or more, and about 11 GB free. Its first start takes long.
+
 1. Unpack the whole zip into a folder of its own first (right-click it, Extract All). Do not start it from
    inside the zip.
 2. Start LNX-xsp.exe and choose the game's folder (the one with MicrosoftGame.config).

@@ -12,7 +12,7 @@
 
 ## Launcher preview
 
-The new launcher, the one written in Blood. It is not in a release yet.
+The new launcher, the one written in Blood.
 
 ![The LNX-XSP launcher](docs/launcher-preview.png)
 
@@ -28,17 +28,17 @@ The previous LNX-xsp code (the VIctory-based one) is kept on the [`deprecated`](
 
 ## What's new
 
-**LNX-xsp 2.2.0** (29 Dec 2026), with a ready-to-run Windows package. **Hardly tried in the game:** most of it was written and tested in the cloud, and it has had two short runs (2 and 8 minutes) on one PC with an RTX 5060 Ti 8 GB. Back up your saves, and keep 2.1.1 until this one works for you. It needs a processor with AVX2, and the first start builds the shaders once more.
+**LNX-xsp 2.3.0** (1 Jan 2027), with a ready-to-run Windows package. **This package has not been tried in the game as a whole.** LNX-native has run on one PC with an RTX 5060 Ti 8 GB. Back up your saves, and keep 2.2.0 until this one works for you.
 
-- **Warnings before you play:** what the PC is short of, from Low to [Extreme](https://github.com/Linox-IDK/LNX-xsp/blob/main/docs/warnings.md), with a fix button where there is one.
-- **FPS mode on by default:** fewer people and cars and a shorter draw distance, with an `off`, a `max` and your own amounts. F10 > Extras > FPS mode > off brings everything back.
-- **DLSS model picked by your card** (`Auto`): K on RTX 20 and 30; on newer cards K, M or L by the quality mode.
-- **Fixes for crashes of the game's own:** explosions, very busy scenes, an overloaded processor, missing parts and interiors. Each can be turned off. None was confirmed in the game.
-- **Phone, water and missions:** photos without a white veil, clear glass under water, no endless waits without a frame limit.
-- **Textures keep their detail at high speed**, and the texture cache on the drive is held to 16 GB in place of 256.
-- **To try, off by default:** full-size sun shadows, steadier soft light and steadier glass reflections, under Shadows and Lighting in F10.
-- **A log you can read:** which build on what PC, every line timed, and [how the run ended](https://github.com/Linox-IDK/LNX-xsp/blob/main/docs/log.md).
-- **Launcher:** updates the package, says why the game crashed, restores a save, copies your PC's details.
+- **A second engine, LNX-native (experimental):** made from the "Native" engine of the port Mandy. On the one PC tried it used much less video memory than LNX-legacy, our own engine, which stays the default.
+- **A new launcher**, `LNX-xsp-blood.exe`, written in Blood, beside the usual `LNX-xsp.exe`. The engine is chosen there, and each engine has its own settings and presets, with a Custom one of your own.
+- **Shared saves:** your progress follows you from one engine to the other, with a copy kept before each change.
+- **Our F9 panel and F10 menu in LNX-native**, with less bloom, sharp textures at high speed, no Sticky Keys question and full-size sun shadows.
+- **Discord status:** LNX-xsp, the engine and the time. Play > Discord > Off turns it off.
+- **No cap** on the frame rate as a choice, and a new icon.
+- **Never tried:** AMD Anti-Lag 2 (off by default).
+
+LNX-native has no trainer, no online play and no Lua mods. It needs an RTX card or a Radeon RX 6000 or newer with 8 GB or more and about 11 GB of free space, and its first start takes long.
 
 Older updates and every detail: **[full changelog](docs/CHANGELOG.md)**.
 
@@ -169,7 +169,7 @@ This repository has no game files, keys or assets, and never will.
 
 ## The launcher
 
-Everything is in `LNX-xsp.exe`. There are no `.cmd` files any more.
+There are two: `LNX-xsp.exe`, the usual one, and `LNX-xsp-blood.exe`, the new one, where the engine is chosen. The table is what both have. There are no `.cmd` files any more.
 
 | Place | What is there |
 | --- | --- |

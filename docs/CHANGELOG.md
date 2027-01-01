@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## LNX-xsp 2.3.0 (1 Jan 2027)
+
+**A second engine to try, LNX-native, and a new launcher.** LNX-native is experimental and has run on one PC (RTX 5060 Ti 8 GB, 6 cores). This package as a whole has not been tried in the game: back up your saves, and keep 2.2.0 until this one works for you.
+
+LNX-native needs an RTX card or a Radeon RX 6000 or newer with 8 GB or more, and about 11 GB of free space. Its first start takes long, and new places can stutter the first time.
 
 ### Added
 - A second engine, LNX-native (the "Native" engine of the port Mandy), to try (experimental, off): launcher, Play, Engine, or `LNX_NATIVE=1`. It has its own cache. If it cannot play, LNX-legacy (our own engine) starts and the log says why. While it makes its shaders and pipelines, the Play page shows the step, the percent and the time left (`LNX_NATIVE_LOADING=0`: not). What it lacks: [docs/native-engine.md](native-engine.md).
